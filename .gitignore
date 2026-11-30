@@ -1,0 +1,12 @@
+run/
+pmu_helper
+__pycache__/
+bench/bench
+bench/membench
+bench/uarch
+bench/freq
+bench/fscale
+bench/coreml/run
+bench/coreml/*.mlmodel
+bench/coreml/*.mlmodelc/
+bench/simd

@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac 负载看板</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#f6f5f1;--panel:#fff;--line:#e3e1da;--text:#1d1c19;--muted:#77746b;
+  --p:#c2571a;--e:#2f7f86;--idle:#a9a69c;--cpu:#2e7d4f;--stall:#b3261e;
+  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#161614;--panel:#1f1f1c;--line:#33322d;--text:#eceae3;--muted:#99968c;
+  --p:#f08a4b;--e:#5fb8bf;--idle:#6f6c64;--cpu:#62c088;--stall:#f2766d;
+  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"PingFang SC",sans-serif;padding:20px 16px 40px}
+main{max-width:1180px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
+h1{font-size:19px;margin:0;font-weight:650}
+.sub{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font-size:12px;letter-spacing:.04em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:24px;font-weight:650}
+.cores{display:flex;gap:5px;align-items:flex-end;height:64px}
+.core{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;background:var(--track);border-radius:4px;overflow:hidden}
+.core i{display:block;width:100%;transition:height .4s}
+.corelab{display:flex;gap:5px;margin-top:4px;font-size:11px;color:var(--muted);text-align:center}
+.corelab span{flex:1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right}
+.stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
+.stack i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.legend b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:860px}
+th{font-size:12px;color:var(--muted);font-weight:600;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.name{font-weight:600}.np{color:var(--muted);font-weight:400;font-size:12px;margin-left:5px}
+.chip{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;color:#fff}
+@media (prefers-color-scheme:dark){.chip{color:#161614}}
+.bar{display:inline-flex;width:110px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
+.bar i{display:block;height:100%}
+.why{color:var(--muted);font-size:12px;white-space:normal;max-width:300px;text-align:left}
+.dim{color:var(--muted)}
+.note{color:var(--muted);font-size:12.5px;margin-top:10px}
+code{font:12px ui-monospace,Menlo,monospace;background:var(--track);padding:1px 5px;border-radius:4px}
+details.arch{margin-top:12px}
+details.arch summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px}
+details.arch summary::-webkit-details-marker{display:none}
+details.arch summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
+details.arch[open] summary::before{transform:rotate(90deg)}
+.sumt{font-weight:650;font-size:15px}
+.arch h3{font-size:14px;margin:22px 0 8px}
+.srcs{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--muted);margin-top:14px}
+.src{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.s-m{background:var(--cpu)}.s-a{background:var(--mixed)}.s-t{background:var(--sched)}.s-u{background:var(--idle)}
+.svgwrap{overflow-x:auto}.svgwrap svg{min-width:860px;width:100%;height:auto;display:block}
+svg text{fill:var(--text);font-family:-apple-system,"PingFang SC",sans-serif}
+svg .th{font-size:14px;font-weight:650}svg .ts{font-size:12px;fill:var(--muted)}
+svg .tc{font-size:12px;text-anchor:middle;font-weight:600}
+svg .tcm{font-size:13.5px;text-anchor:middle;font-weight:650}svg .tcs{font-size:11.5px;text-anchor:middle;fill:var(--muted)}
+svg .tbig{font-size:22px;font-weight:650}
+svg .soc{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:5 4}
+svg .blk{fill:var(--bg);stroke:var(--line);stroke-width:1.2}
+svg .gp .blk{stroke:var(--p)}svg .ge .blk{stroke:var(--e)}svg .gm .blk{stroke:var(--mem)}
+svg .gp .core rect{fill:var(--p);opacity:.22}svg .ge .core rect{fill:var(--e);opacity:.22}
+svg .cache{fill:var(--track);stroke:var(--line)}
+svg .bus{fill:var(--track);stroke:var(--muted);stroke-width:1.2}
+svg .wire{stroke:var(--muted);stroke-width:1.6;fill:none}
+svg .arr{stroke:var(--text);stroke-width:1.4;fill:none}svg .arr.dash{stroke-dasharray:5 4;stroke:var(--muted)}
+svg .ahp{fill:var(--text)}
+svg .zone{fill:none;stroke-width:1.4;stroke-dasharray:6 4}
+svg .zf{stroke:var(--mixed)}svg .zb{stroke:var(--stall)}svg .zft{fill:var(--mixed)}svg .zbt{fill:var(--stall)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:6px 0 12px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums}.tile span{font-size:12px;color:var(--muted)}
+button{font:inherit;padding:5px 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+svg .grid{stroke:var(--line);stroke-width:1}svg .guide{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 4}
+svg .ax{font-size:11.5px;fill:var(--muted)}
+.bwbar{display:inline-block;width:120px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
+.bwbar i{display:block;height:100%}
+table.spec{min-width:640px;margin-top:10px}
+table.spec td{white-space:normal;font-size:13px}table.spec td:first-child{white-space:nowrap;font-weight:600}table.spec td:last-child{white-space:nowrap}table.spec tbody tr td:nth-child(3):not(:has(.src)){white-space:normal}
+#uarchTable td:last-child{white-space:normal}
+svg.sp{vertical-align:middle}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Mac 负载看板</h1>
+  <span class="sub" id="hw"></span>
+  <span class="sub" id="status">等待第一份采样…</span>
+</header>
+
+<div class="grid">
+  <section class="card">
+    <h2>每核占用</h2>
+    <div class="cores" id="cores"></div>
+    <div class="corelab" id="corelab"></div>
+    <dl class="kv" style="margin-top:10px">
+      <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
+      <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>内存</h2>
+    <div><span class="big num" id="memPress"></span></div>
+    <dl class="kv" style="margin-top:8px">
+      <dt>空闲</dt><dd class="num" id="memFree"></dd>
+      <dt>压缩器占用</dt><dd class="num" id="memComp"></dd>
+      <dt>联动内存（wired）</dt><dd class="num" id="memWired"></dd>
+      <dt>压缩 / 解压</dt><dd class="num" id="memCd"></dd>
+      <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>全系统 TOP-DOWN（硬件 PMU）</h2>
+    <div id="pmu"></div>
+  </section>
+</div>
+
+<section class="card">
+  <h2>各 App</h2>
+  <div class="tablewrap">
+  <table>
+    <thead><tr>
+      <th>App</th><th class="l">判定</th><th class="l">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
+      <th>近 5 分钟</th><th>IPC P</th><th>IPC E</th><th>等效 GHz</th><th>CPU 功耗</th><th>内存</th><th>排队</th><th class="l">依据</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  </div>
+  <p class="note">CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例。</p>
+</section>
+
+<details class="card arch" id="arch">
+  <summary><span class="sumt">M5 的系统架构与核的微架构</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
+
+  <div class="srcs">
+    <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、PMU 事件库、实测）</span>
+    <span><i class="src s-a"></i>Apple 公布</span>
+    <span><i class="src s-t"></i>第三方测量，且是 M1 或 M4 的数</span>
+    <span><i class="src s-u"></i>未公开</span>
+  </div>
+
+  <h3>系统：谁和谁相连</h3>
+  <div class="svgwrap">
+  <svg viewBox="0 0 1100 470" role="img" aria-label="M5 系统架构图">
+    <rect x="8" y="26" width="836" height="436" rx="12" class="soc"/>
+    <text x="24" y="50" class="th">Apple M5 SoC</text><text x="140" y="50" class="ts">第三代 3 nm 工艺 · 单封装</text>
+
+    <g class="gp">
+      <rect x="28" y="66" width="262" height="196" rx="8" class="blk"/>
+      <text x="42" y="90" class="th">P 簇 · <tspan data-hw="n_p">4</tspan> 个 Super 核</text>
+      <g class="core"><rect x="42" y="102" width="52" height="40" rx="5"/><rect x="102" y="102" width="52" height="40" rx="5"/><rect x="162" y="102" width="52" height="40" rx="5"/><rect x="222" y="102" width="52" height="40" rx="5"/></g>
+      <text x="68" y="127" class="tc">P6</text><text x="128" y="127" class="tc">P7</text><text x="188" y="127" class="tc">P8</text><text x="248" y="127" class="tc">P9</text>
+      <text x="42" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_p_kb">192</tspan> KB · L1D <tspan data-hw="l1d_p_kb">128</tspan> KB</text>
+      <text x="42" y="182" class="ts">调频 <tspan data-hw="fp_range">1.31–4.46</tspan> GHz，跑满时 4.46</text>
+      <rect x="42" y="196" width="232" height="50" rx="6" class="cache"/>
+      <text x="158" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_p_mb">16</tspan> MB</text>
+      <text x="158" y="236" class="tcs">4 个核共用一份</text>
+    </g>
+
+    <g class="ge">
+      <rect x="304" y="66" width="296" height="196" rx="8" class="blk"/>
+      <text x="318" y="90" class="th">E 簇 · <tspan data-hw="n_e">6</tspan> 个 Efficiency 核</text>
+      <g class="core"><rect x="318" y="102" width="38" height="40" rx="5"/><rect x="363" y="102" width="38" height="40" rx="5"/><rect x="408" y="102" width="38" height="40" rx="5"/><rect x="453" y="102" width="38" height="40" rx="5"/><rect x="498" y="102" width="38" height="40" rx="5"/><rect x="543" y="102" width="38" height="40" rx="5"/></g>
+      <text x="337" y="127" class="tc">E0</text><text x="382" y="127" class="tc">E1</text><text x="427" y="127" class="tc">E2</text><text x="472" y="127" class="tc">E3</text><text x="517" y="127" class="tc">E4</text><text x="562" y="127" class="tc">E5</text>
+      <text x="318" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_e_kb">128</tspan> KB · L1D <tspan data-hw="l1d_e_kb">64</tspan> KB</text>
+      <text x="318" y="182" class="ts">调频 <tspan data-hw="fe_range">0.97–3.05</tspan> GHz，日常约 1.2–1.3</text>
+      <rect x="318" y="196" width="264" height="50" rx="6" class="cache"/>
+      <text x="450" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_e_mb">6</tspan> MB</text>
+      <text x="450" y="236" class="tcs">6 个核共用一份</text>
+    </g>
+
+    <g class="gx">
+      <rect x="614" y="66" width="212" height="92" rx="8" class="blk"/>
+      <text x="628" y="90" class="th">GPU · <tspan data-hw="gpu_cores">10</tspan> 核</text>
+      <text x="628" y="110" class="ts">每核带一个 Neural Accelerator</text>
+      <text x="628" y="128" class="ts">没有独立显存，直接用统一内存</text>
+      <rect x="614" y="170" width="212" height="92" rx="8" class="blk"/>
+      <text x="628" y="194" class="th">Neural Engine · 16 核</text>
+      <text x="628" y="214" class="ts">专用的神经网络推理加速器</text>
+      <text x="628" y="232" class="ts">和 CPU、GPU 共用同一份内存</text>
+    </g>
+
+    <path class="wire" d="M158 262V300 M450 262V300 M720 262V300"/>
+    <rect x="28" y="300" width="798" height="52" rx="8" class="bus"/>
+    <text x="427" y="322" class="tcm">片上互连 + 系统级缓存（SLC）+ 内存控制器</text>
+    <text x="427" y="340" class="tcs">统一内存：CPU、GPU、Neural Engine 看到的是同一份物理内存，数据在它们之间传递不需要拷贝</text>
+
+    <path class="wire" d="M130 352V382 M330 352V382 M530 352V382 M726 352V382"/>
+    <g class="gx">
+      <rect x="28" y="382" width="188" height="62" rx="8" class="blk"/><text x="122" y="408" class="tcm">SSD 控制器</text><text x="122" y="427" class="tcs">NVMe，主控在 SoC 里</text>
+      <rect x="230" y="382" width="188" height="62" rx="8" class="blk"/><text x="324" y="408" class="tcm">显示引擎</text><text x="324" y="427" class="tcs">内屏 + 外接显示器</text>
+      <rect x="432" y="382" width="188" height="62" rx="8" class="blk"/><text x="526" y="408" class="tcm">媒体引擎</text><text x="526" y="427" class="tcs">视频硬件编解码</text>
+      <rect x="634" y="382" width="192" height="62" rx="8" class="blk"/><text x="730" y="408" class="tcm">Thunderbolt / USB</text><text x="730" y="427" class="tcs">外设与安全隔区等</text>
+    </g>
+
+    <path class="wire" d="M826 326H872"/>
+    <g class="gm">
+      <rect x="872" y="66" width="220" height="286" rx="8" class="blk"/>
+      <text x="886" y="90" class="th">统一内存</text>
+      <text x="886" y="116" class="tbig"><tspan data-hw="mem_gb">32</tspan> GB</text>
+      <text x="886" y="140" class="ts"><tspan data-hw="mem_type">LPDDR5</tspan> · <tspan data-hw="mem_vendor">Micron</tspan></text>
+      <text x="886" y="170" class="ts">1 个控制器 · 8 通道 × 16 位</text>
+      <text x="886" y="188" class="ts">带宽上限 153 GB/s（Apple 公布）</text>
+      <text x="886" y="218" class="ts">页大小 <tspan data-hw="page_kb">16</tspan> KB</text>
+      <text x="886" y="236" class="ts">缓存行 <tspan data-hw="cacheline">128</tspan> 字节</text>
+      <text x="886" y="254" class="ts">虚拟地址 <tspan data-hw="va_bits">47</tspan> 位</text>
+      <text x="886" y="296" class="ts">内存颗粒和 SoC 封装在一起，</text>
+      <text x="886" y="314" class="ts">走线短，所以带宽高</text>
+    </g>
+    <g class="gm"><rect x="872" y="382" width="220" height="62" rx="8" class="blk"/><text x="982" y="408" class="tcm">NAND 闪存 · 1 TB</text><text x="982" y="427" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
+    <path class="wire" d="M826 413H872"/>
+  </svg>
+  </div>
+
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>模块</th><th class="l">关键参数</th><th class="l">来源</th></tr></thead>
+    <tbody>
+      <tr><td>P 核（Super）</td><td class="l"><span data-hw="n_p">4</span> 个，L1I <span data-hw="l1i_p_kb">192</span> KB、L1D <span data-hw="l1d_p_kb">128</span> KB 每核私有；L2 <span data-hw="l2_p_mb">16</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>E 核（Efficiency）</td><td class="l"><span data-hw="n_e">6</span> 个，L1I <span data-hw="l1i_e_kb">128</span> KB、L1D <span data-hw="l1d_e_kb">64</span> KB 每核私有；L2 <span data-hw="l2_e_mb">6</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>工作频率</td><td class="l">P 簇有 <span data-hw="fp_n">19</span> 档，<span data-hw="fp_range">1.31–4.46</span> GHz；E 簇有 <span data-hw="fe_n">8</span> 档，<span data-hw="fe_range">0.97–3.05</span> GHz。实测：P 核只要有线程跑满就直接升到最高档 4.46 GHz，日常零星负载时平均 2 到 3.9 GHz；E 核日常平均 1.2 到 1.3 GHz，后台 QoS 的线程跑满时也停在 1.2 GHz 左右，只有短时突发才冲到 3.05 GHz</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>L2 之后</td><td class="l">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。这是 SLAC、EXAM 两篇侧信道论文在 M1 上逆向出来的（M1 上约 8 MB，比 P 簇的 L2 还小）。M5 的 SLC 容量没有公开。本机 PMU 事件库里的 <code>LD_SRC_LL_CACHE</code> 和它对得上；延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i>论文（M1）<br><i class="src s-u"></i>M5 容量</td></tr>
+      <tr><td>内存</td><td class="l"><span data-hw="mem_gb">32</span> GB <span data-hw="mem_type">LPDDR5</span>（<span data-hw="mem_vendor">Micron</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>内存带宽</td><td class="l">153 GB/s，M4 是 120 GB/s。实测 CPU 最多跑到约 133 GB/s</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
+      <tr><td>内存控制器</td><td class="l">1 个内存控制器（设备树里 <code>amcc-count</code> = 1），下面挂 8 个通道（<code>dcs-count-per-amcc</code> = 8，8 个全部启用）。LPDDR5 每个通道 16 根数据线，合计 128 根。每根线最高 9600 Mb/s，128 × 9600 ÷ 8 = 153.6 GB/s，正好是 Apple 公布的带宽。内存接口自己也会调频：设备树里有 8 档按带宽需求升降的阈值</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-u"></i>9600 是推算</td></tr>
+      <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">10</span> 核，支持 Metal 4；每核带 Neural Accelerator</td><td class="l"><i class="src s-m"></i>核数　<i class="src s-a"></i>其余</td></tr>
+      <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+      <tr><td>指令集扩展</td><td class="l">SME2（流式向量长度 <span data-hw="sme_bits">512</span> 位）、MTE 内存标记、指针认证（PAuth）、BTI</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>工艺</td><td class="l">第三代 3 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>核内部：一条指令走过的路</h3>
+  <p class="note" style="margin-top:0">图里带“/周期”和“周期”的数字都是在这台机器上用微基准测出来的（<code>bench/uarch.c</code>、<code>bench/membench.c</code>），不是公开资料。Apple 没有公布过 M5 任何一种核的这些参数。</p>
+  <div class="svgwrap" id="coreP"></div>
+  <div class="svgwrap" id="coreE" style="margin-top:14px"></div>
+
+  <h3>P 核与 E 核对比（本机实测）</h3>
+  <div class="tablewrap"><table class="spec" id="uarchTable"></table></div>
+  <p class="note">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限。它反映的是整条流水线里最窄的那一环，所以“整数加法 7.7 条/周期”说明至少有 8 个整数执行单元，也可能更多但被别处限制。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
+
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>看板上的指标</th><th class="l">对应图里的哪一段</th><th class="l">数字偏高时意味着什么</th></tr></thead>
+    <tbody>
+      <tr><td>前端停顿</td><td class="l">分支预测、取指、译码</td><td class="l">后端有空位，前端却送不出指令。常见原因是代码体量大造成 L1I 或指令 TLB 缺失</td></tr>
+      <tr><td>L1I MPKI</td><td class="l">取指</td><td class="l">热代码装不进 <span data-hw="l1i_p_kb">192</span> KB 的指令缓存</td></tr>
+      <tr><td>误预测、分支 MPKI</td><td class="l">分支预测，以及回到取指的那条虚线</td><td class="l">每次预测错都要冲刷流水线，乱序窗口越深浪费越多</td></tr>
+      <tr><td>后端停顿</td><td class="l">乱序窗口、执行单元、Load / Store 单元</td><td class="l">窗口被一条迟迟完不成的指令堵住，多数情况是在等访存</td></tr>
+      <tr><td>L1D、L2 MPKI</td><td class="l">L1D 和 L2</td><td class="l">数据局部性差。L2 缺失之后要去共享缓存或内存取，代价是上百个周期</td></tr>
+      <tr><td>dTLB MPKI</td><td class="l">数据 TLB</td><td class="l">访问的页太分散。页是 16 KB，同样的条目数能覆盖 x86 上 4 KB 页的 4 倍地址范围</td></tr>
+      <tr><td>IPC</td><td class="l">退休</td><td class="l">偏低才是问题。它是以上所有环节的综合结果</td></tr>
+    </tbody>
+  </table></div>
+
+  <p class="note">作为参照，第三方对前几代的测量是：M1 的 P 核（Firestorm）每周期 8 条、乱序窗口约 630 条，出自 Dougall Johnson 的逆向；M4 的 P 核译码宽度 10，出自极客湾的测试。本机测到 M5 的 P 核也是每周期 10 条。分支预测器的规模和 TLB 的条目数这里没有测。SME 引擎不在核里：每个簇有一个，簇内的核共用，它和核之间通过共享的 L2 交换数据。这一点出自对 M4 的两份分析（Deng 等人的 arXiv 论文和 tzakharko 的 m4-sme-exploration），和本机 PMU 事件库里 <code>CORE_WAITING_SME_ENGINE_CYCLE</code> 这类事件名一致；M5 上没有人专门测过。</p>
+</details>
+
+<details class="card arch" id="mem">
+  <summary><span class="sumt">内存延时与带宽（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
+    <button id="memRun">重新测量</button>
+    <span class="sub" id="memMsg">约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存</span>
+  </div>
+
+  <h3>延时：一次访存要等多久</h3>
+  <div class="tiles" id="memTiles"></div>
+  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化"></svg></div>
+  <div class="legend" style="margin-top:6px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核，全随机（含 TLB 缺失）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> P 核，页内随机（TLB 命中）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，全随机</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> E 核，页内随机</span>
+  </div>
+  <p class="note">测法是追指针：每个节点占一整条 128 字节的缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失；虚线在一页之内随机跳完再换页，TLB 基本命中，剩下的就是 cache 和内存本身的延时。两条线之间的差距就是页表遍历的代价。纵轴是对数刻度，每个点取多段里最快的一段。</p>
+
+  <h3>核降频时，谁跟着降</h3>
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>访存落在哪一层</th><th class="l">P 核</th><th class="l">E 核</th><th class="l">结论</th></tr></thead>
+    <tbody>
+      <tr><td>L1</td><td class="l num">6.0 周期，2.0 到 4.5 GHz 下不变</td><td class="l num">5.2 周期，1.0 到 3.0 GHz 下不变</td><td class="l" style="white-space:normal">跟核同一个时钟。核降一半频率，L1 延时按纳秒算就长一倍</td></tr>
+      <tr><td>L2</td><td class="l num">13.5 周期，2.0 到 2.8 GHz 下不变</td><td class="l num">17 到 19 周期，1.0 到 2.8 GHz 下基本不变</td><td class="l" style="white-space:normal">也跟着簇的时钟走。L2 是整簇共用的，整簇又是同一个频率</td></tr>
+      <tr><td>内存</td><td class="l num">约 48 周期 + 35 ns</td><td class="l num">约 36 周期 + 103 ns</td><td class="l" style="white-space:normal">分成两段：核这边的几十个周期跟着核降频；内存那边是固定的纳秒数，不随核的频率变</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">测法（<code>bench/fscale.c</code>）：同一段追指针，中间插不同长度的休眠，让系统把核调到不同频率，每一小段记下频率和每次访存的周期数，再拟合成“周期数 = 固定周期 + 固定纳秒 × 频率”。内存那段固定纳秒数自己也有状态：P 核连续猛跑时整次访存只要约 27 ns，断断续续跑时约 50 ns，歇了 10 毫秒以上再访问要约 137 ns；E 核在后台 QoS 下一直是 117 到 140 ns。这说明内存接口有自己的调频和省电状态，由访存需求决定，不由核的频率决定。</p>
+
+  <h3>带宽：每秒能搬多少数据</h3>
+  <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
+  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 153 GB/s。这个数正好等于 9600 Mb/s × 128 根数据线 ÷ 8：设备树显示有 8 个通道，每个通道 16 根数据线；9600 Mb/s 是每根线的速率，按数值推算得出。所以它是内存接口的理论上限，不是 CPU 实际能跑到的值。E 核的线程用的是后台 QoS，系统可能同时压了它的频率，所以 E 核的数只能当下限看。</p>
+</details>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d);
+const hist = new Map();
+const ema = new Map();   // 平滑后的 CPU 占用，只用来决定行的先后，避免每次刷新都换位
+let period = 5000;
+const TONE = {idle:'--idle', cpu:'--cpu', stall:'--stall', mem:'--mem', sched:'--sched', mixed:'--mixed', light:'--light'};
+const PRESS = {1:['正常','--cpu'], 2:['警告','--sched'], 4:['危急','--stall']};
+
+function spark(arr){
+  const w = 84, h = 20, max = Math.max(100, ...arr);
+  const pts = arr.map((v, i) => `${(i * w / 59).toFixed(1)},${(h - 1 - v / max * (h - 2)).toFixed(1)}`).join(' ');
+  return `<svg class="sp" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--text)" stroke-width="1.2" opacity=".65"/></svg>`;
+}
+
+function renderPmu(pmu, hw){
+  if (!pmu){
+    $('pmu').innerHTML = `<p class="dim" style="margin:0 0 8px">未检测到 PMU 采集器。cache、TLB 和分支误预测只有 root 能读，在另一个终端里运行：</p>
+      <code>sudo ./pmu_helper run/pmu.json 2</code>
+      <p class="note">它读的是每个核的计数器，所以结果按 P/E 簇汇总，不能归到某个 App。</p>`;
+    return;
+  }
+  const seg = [['retiring','退休','--cpu'],['frontend','前端停顿','--mixed'],['bad_spec','误预测','--sched'],['backend','后端停顿','--stall']];
+  let html = '';
+  for (const k of ['P','E']){
+    const c = pmu[k]; if (!c) continue;
+    html += `<div style="display:flex;justify-content:space-between;font-size:13px"><b>${k} 簇</b><span class="num dim">IPC ${c.ipc.toFixed(2)}</span></div>
+      <div class="stack">${seg.map(s => `<i style="width:${(100*c[s[0]]).toFixed(1)}%;background:var(${s[2]})" title="${s[1]} ${(100*c[s[0]]).toFixed(0)}%"></i>`).join('')}</div>
+      <div class="num dim" style="font-size:12px;margin-bottom:8px">MPKI　L1D ${f(c.l1d_mpki)}　L2 ${f(c.l2_mpki)}　dTLB ${f(c.dtlb_mpki)}　L1I ${f(c.l1i_mpki)}　分支 ${f(c.br_mpki)}</div>`;
+  }
+  html += `<div class="legend">${seg.map(s => `<span><b style="background:var(${s[2]})"></b>${s[1]}</span>`).join('')}</div>`;
+  $('pmu').innerHTML = html;
+}
+
+function render(s){
+  if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
+  const hw = s.hw, sys = s.system, m = sys.mem;
+  $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
+  $('status').textContent = `每 ${s.dt.toFixed(1)} s 采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
+
+  $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('');
+  $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('');
+  $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
+  $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
+
+  const pr = PRESS[m.pressure_level] || ['未知','--idle'];
+  $('memPress').innerHTML = `<span style="color:var(${pr[1]})">压力${pr[0]}</span>`;
+  $('memFree').textContent = m.free_gb.toFixed(1) + ' GB';
+  $('memComp').textContent = m.compressed_gb.toFixed(1) + ' GB';
+  $('memWired').textContent = m.wired_gb.toFixed(1) + ' GB';
+  $('memCd').textContent = `${(m.compressions_s||0).toFixed(1)} / ${(m.decompressions_s||0).toFixed(1)} MB/s`;
+  $('memSwap').textContent = `${(m.swapins_s||0).toFixed(1)} / ${(m.swapouts_s||0).toFixed(1)} MB/s`;
+  renderPmu(s.pmu, hw);
+  if (!render.hwDone){
+    const rng = t => t && t.length ? (t[0]/1000).toFixed(2) + '–' + (t[t.length-1]/1000).toFixed(2) : null;
+    hw.fp_range = rng(hw.freq_p_mhz) || '1.31–4.46'; hw.fe_range = rng(hw.freq_e_mhz) || '0.97–3.05';
+    hw.fp_n = (hw.freq_p_mhz || []).length || 19; hw.fe_n = (hw.freq_e_mhz || []).length || 8;   // 架构卡片里的数字用本机读出的值覆盖，读不到就保留页面里写的默认值
+    document.querySelectorAll('[data-hw]').forEach(el => { const v = hw[el.dataset.hw]; if (v != null && v !== '' && v !== 0) el.textContent = typeof v === 'number' ? Math.round(v) : v; });
+    render.hwDone = true; memHw = hw; loadMem(); loadUarch();
+  }
+
+  const seen = new Set();
+  period = Math.max(1000, s.dt * 1000);
+  for (const a of s.apps){
+    const prev = ema.get(a.name);
+    ema.set(a.name, prev == null ? a.cpu_pct : 0.75 * prev + 0.25 * a.cpu_pct);
+  }
+  const apps = s.apps.slice().sort((x, y) => ema.get(y.name) - ema.get(x.name)).slice(0, 25);
+  const scale = Math.max(100, ...apps.map(a => a.cpu_pct));
+  $('rows').innerHTML = apps.map(a => {
+    seen.add(a.name);
+    const h = hist.get(a.name) || Array(60).fill(0);
+    h.push(a.cpu_pct); h.shift(); hist.set(a.name, h);
+    const ps = a.p_share || 0, w = 100 * a.cpu_pct / scale;
+    return `<tr>
+      <td><span class="name">${esc(a.name)}</span><span class="np">${a.nproc} 进程</span></td>
+      <td class="l"><span class="chip" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
+      <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
+      <td>${spark(h)}</td>
+      <td class="num">${f(a.ipc_p,2)}</td><td class="num">${f(a.ipc_e,2)}</td>
+      <td class="num">${f(a.ghz,2)}</td>
+      <td class="num">${(a.power_w*1000).toFixed(0)} mW</td>
+      <td class="num">${a.mem_gb.toFixed(2)} GB</td>
+      <td class="num">${(100*a.sched_wait).toFixed(0)}%</td>
+      <td class="why">${esc(a.why)}</td></tr>`;
+  }).join('');
+  for (const k of hist.keys()) if (!seen.has(k)) hist.delete(k);
+  const live = new Set(s.apps.map(a => a.name));
+  for (const k of ema.keys()) if (!live.has(k)) ema.delete(k);
+}
+
+
+
+// ---- 核的流水线图（P、E 各一张，数字来自实测） -------------------------------
+let uarch = null, membenchRes = null;
+function coreSVG(k, hw, u, mb){
+  const P = k === 'P', col = P ? '--p' : '--e', name = (P ? 'P 核（Super）' : 'E 核（Efficiency）') + ' · ' + (P ? hw.fp_range : hw.fe_range) + ' GHz';
+  const l1i = P ? hw.l1i_p_kb : hw.l1i_e_kb, l1d = P ? hw.l1d_p_kb : hw.l1d_e_kb, l2 = P ? hw.l2_p_mb : hw.l2_e_mb, nshare = P ? hw.n_p : hw.n_e;
+  const r = v => v == null ? '?' : (Math.abs(v - Math.round(v)) < 0.06 ? String(Math.round(v)) : v.toFixed(1));
+  const lat = (mode, bytes) => { const v = mb && mb.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) : null; };
+  const l1c = lat('paged', 32 * 1024), l2c = lat('paged', 2 ** 20);
+  const wa = u.win_add, wn = u.win_nop;
+  const win = w => !w ? '?' : w[1] == null ? `至少 ${w[0]} 条` : `${w[0]}–${w[1]} 条`;
+  const id = 'ah' + k;
+  return `<svg viewBox="0 0 1100 352" role="img" aria-label="${name}流水线">
+    <defs><marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ahp"/></marker></defs>
+    <text x="8" y="16" class="th" style="fill:var(${col})">${name}</text>
+    <rect x="8" y="56" width="424" height="150" rx="10" class="zone zf"/><text x="22" y="48" class="th zft">前端：把指令送进来</text>
+    <rect x="446" y="56" width="646" height="288" rx="10" class="zone zb"/><text x="460" y="48" class="th zbt">后端：乱序执行并按序退休</text>
+    <g class="gx">
+      <rect x="22" y="78" width="124" height="108" rx="8" class="blk"/><text x="84" y="104" class="tcm">分支预测</text><text x="84" y="124" class="tcs">不跳转分支 ${r(u.br_nt)} 条/周期</text><text x="84" y="142" class="tcs">连续跳转 ${r(1 / u.br_t)} 周期一条</text><text x="84" y="168" class="tcs">误预测代价约 ${u.mispredict} 周期</text>
+      <rect x="162" y="78" width="124" height="108" rx="8" class="blk"/><text x="224" y="104" class="tcm">取指</text><text x="224" y="124" class="tcs">L1I ${l1i} KB</text><text x="224" y="142" class="tcs">指令 TLB</text>
+      <rect x="302" y="78" width="116" height="108" rx="8" class="blk"/><text x="360" y="104" class="tcm">译码</text><text x="360" y="128" class="tbig" style="text-anchor:middle;fill:var(${col})">${r(u.nop)}</text><text x="360" y="148" class="tcs">条/周期</text>
+      <rect x="460" y="78" width="128" height="108" rx="8" class="blk"/><text x="524" y="104" class="tcm">重命名与分发</text><text x="524" y="124" class="tcs">每周期 ${r(u.nop)} 条</text><text x="524" y="150" class="tcs">可用整数物理寄存器</text><text x="524" y="166" class="tcs">约 ${wa && wa[0] ? wa[0] : '?'} 个</text>
+      <rect x="604" y="78" width="156" height="108" rx="8" class="blk"/><text x="682" y="104" class="tcm">乱序窗口</text><text x="682" y="124" class="tcs">写寄存器的指令：</text><text x="682" y="140" class="tcs">${win(wa)}</text><text x="682" y="158" class="tcs">不写寄存器的（nop）：</text><text x="682" y="174" class="tcs">${win(wn)}</text>
+      <rect x="776" y="78" width="140" height="108" rx="8" class="blk"/><text x="846" y="104" class="tcm">执行单元</text><text x="846" y="124" class="tcs">整数加法 ${r(u.add)} 条/周期</text><text x="846" y="140" class="tcs">乘法 ${r(u.mul)} 条/周期</text><text x="846" y="156" class="tcs">浮点加法 ${r(u.fadd)} 条/周期</text><text x="846" y="172" class="tcs">分支 ${r(u.br_nt)} 条/周期</text>
+      <rect x="932" y="78" width="146" height="108" rx="8" class="blk"/><text x="1005" y="104" class="tcm">退休</text><text x="1005" y="124" class="tcs">按程序顺序提交</text><text x="1005" y="150" class="tcs">每周期最多 ${r(u.nop)} 条</text>
+      <rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">SME 引擎</text><text x="524" y="276" class="tcs">矩阵运算单元</text><text x="524" y="292" class="tcs">整簇共用一个，在核外</text><text x="524" y="308" class="tcs">经 L2 和核交换数据</text>
+      <rect x="604" y="228" width="156" height="100" rx="8" class="blk"/><text x="682" y="256" class="tcm">Load / Store 单元</text><text x="682" y="276" class="tcs">load ${r(u.load)} 条/周期</text><text x="682" y="292" class="tcs">store ${r(u.store)} 条/周期</text>
+      <rect x="776" y="228" width="140" height="100" rx="8" class="blk"/><text x="846" y="256" class="tcm">L1D ${l1d} KB</text><text x="846" y="276" class="tcs">${l1c ? '追指针 ' + l1c + ' 周期一次' : '数据 TLB'}</text><text x="846" y="292" class="tcs">页 ${hw.page_kb} KB</text>
+      <rect x="932" y="228" width="146" height="100" rx="8" class="blk"/><text x="1005" y="256" class="tcm">L2 ${l2} MB</text><text x="1005" y="276" class="tcs">${nshare} 个核共享</text><text x="1005" y="292" class="tcs">${l2c ? '命中约 ' + l2c + ' 周期' : ''}</text>
+    </g>
+    ${[[146,132,160],[286,132,300],[418,132,458],[588,132,602],[760,132,774],[916,132,930]].map(a => `<path class="arr" marker-end="url(#${id})" d="M${a[0]} ${a[1]}H${a[2]}"/>`).join('')}
+    <path class="arr" marker-end="url(#${id})" d="M700 186V226"/><path class="arr" marker-end="url(#${id})" d="M760 278H774"/><path class="arr" marker-end="url(#${id})" d="M916 278H930"/>
+    <path class="arr dash" marker-end="url(#${id})" d="M604 278H590"/>
+    <path class="arr dash" marker-end="url(#${id})" d="M846 186V216H84V190"/>
+    <text x="228" y="236" class="tcs">预测错了：冲刷流水线，回到正确的地址重新取指</text>
+  </svg>`;
+}
+function drawCores(){
+  if (!uarch || !memHw) return;
+  const r = v => v == null ? '–' : (Math.abs(v - Math.round(v)) < 0.06 ? String(Math.round(v)) : v.toFixed(1));
+  const win = w => !w ? '–' : w[1] == null ? `至少 ${w[0]} 条` : `${w[0]}–${w[1]} 条`;
+  for (const k of ['P','E']) if (uarch[k]) $('core' + k).innerHTML = coreSVG(k, memHw, uarch[k], membenchRes);
+  const lat = (k, mode, bytes) => { const v = membenchRes && membenchRes.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) + ' 周期' : '–'; };
+  const P = uarch.P, E = uarch.E, hw = memHw;
+  const rows = [
+    ['流水线宽度（每周期取指、译码、退休）', r(P.nop) + ' 条', r(E.nop) + ' 条', '几千条 nop 的循环能跑到的 IPC'],
+    ['整数加法', r(P.add) + ' 条/周期', r(E.add) + ' 条/周期', '整数执行单元的个数'],
+    ['整数乘法', r(P.mul) + ' 条/周期', r(E.mul) + ' 条/周期', '乘法器的个数'],
+    ['浮点加法', r(P.fadd) + ' 条/周期', r(E.fadd) + ' 条/周期', '浮点与 SIMD 执行单元的个数'],
+    ['load', r(P.load) + ' 条/周期', r(E.load) + ' 条/周期', '读端口的个数'],
+    ['store', r(P.store) + ' 条/周期', r(E.store) + ' 条/周期', '写端口的个数'],
+    ['不跳转的条件分支', r(P.br_nt) + ' 条/周期', r(E.br_nt) + ' 条/周期', '分支执行单元的个数'],
+    ['连续的跳转分支', r(1/P.br_t) + ' 周期一条', r(1/E.br_t) + ' 周期一条', '每跳一次，取指要重新定向'],
+    ['乱序窗口，填充指令写寄存器', win(P.win_add), win(E.win_add), '受整数物理寄存器的数量限制'],
+    ['乱序窗口，填充指令是 nop', win(P.win_nop), win(E.win_nop), 'nop 不占寄存器，受退休队列容量限制'],
+    ['分支误预测代价', '约 ' + P.mispredict + ' 周期', '约 ' + E.mispredict + ' 周期', '从取指到发现预测错的流水线深度'],
+    ['调频范围', `${hw.fp_range} GHz，${hw.fp_n} 档`, `${hw.fe_range} GHz，${hw.fe_n} 档`, '系统的调频档位表；跑满的 P 核在最高档，E 核日常在 1.2 GHz 左右'],
+    ['L1I / L1D', `${hw.l1i_p_kb} / ${hw.l1d_p_kb} KB`, `${hw.l1i_e_kb} / ${hw.l1d_e_kb} KB`, '每核私有'],
+    ['L2', `${hw.l2_p_mb} MB，${hw.n_p} 核共享`, `${hw.l2_e_mb} MB，${hw.n_e} 核共享`, '整簇一份'],
+    ['追指针命中 L1 的延时', lat('P','paged',32*1024), lat('E','paged',32*1024), '含算地址的 1 到 2 个周期'],
+    ['追指针命中 L2 的延时', lat('P','paged',2**20), lat('E','paged',2**20), '工作集 1 MB'],
+  ];
+  $('uarchTable').innerHTML = `<thead><tr><th>项目</th><th class="l" style="color:var(--p)">P 核</th><th class="l" style="color:var(--e)">E 核</th><th class="l">这个数说明什么</th></tr></thead><tbody>` +
+    rows.map(x => `<tr><td>${x[0]}</td><td class="l num" style="white-space:nowrap">${x[1]}</td><td class="l num" style="white-space:nowrap">${x[2]}</td><td class="l" style="white-space:normal;color:var(--muted)">${x[3]}</td></tr>`).join('') + '</tbody>';
+}
+async function loadUarch(){
+  try { const p = await (await fetch('/api/uarch')).json(); uarch = p.result; drawCores(); } catch (e) {}
+}
+
+// ---- 内存基准卡片 -----------------------------------------------------------
+const fmtSize = b => b >= 2**30 ? (b/2**30)+' GB' : b >= 2**20 ? (b/2**20)+' MB' : (b/1024)+' KB';
+let memHw = null;
+function drawLatency(d){
+  const L = d.latency, sizes = [...new Set(L.map(x => x.bytes))].sort((a,b) => a-b);
+  const X0 = 64, X1 = 1010, Y0 = 20, Y1 = 350, lo = Math.log2(sizes[0]), hi = Math.log2(sizes[sizes.length-1]);
+  const ymax = Math.max(300, ...L.map(x => x.ns)) * 1.15, ly0 = Math.log10(1), ly1 = Math.log10(ymax);
+  const x = b => X0 + (Math.log2(b) - lo) / (hi - lo) * (X1 - X0);
+  const y = ns => Y1 - (Math.log10(Math.max(1, ns)) - ly0) / (ly1 - ly0) * (Y1 - Y0);
+  let h = '';
+  for (const t of [1,2,5,10,20,50,100,200].filter(t => t <= ymax))
+    h += `<path class="grid" d="M${X0} ${y(t)}H${X1}"/><text class="ax" x="${X0-8}" y="${y(t)+4}" text-anchor="end">${t} ns</text>`;
+  sizes.forEach((b,i) => { if (i % 2 === 0 || i === sizes.length-1) h += `<text class="ax" x="${x(b)}" y="${Y1+18}" text-anchor="middle">${fmtSize(b)}</text>`; });
+  h += `<text class="ax" x="${(X0+X1)/2}" y="${Y1+38}" text-anchor="middle">工作集大小</text>`;
+  if (memHw){
+    const guides = [[memHw.l1d_e_kb*1024,'E 核 L1D','--e',0],[memHw.l1d_p_kb*1024,'P 核 L1D','--p',14],[memHw.l2_e_mb*2**20,'E 簇 L2','--e',0],[memHw.l2_p_mb*2**20,'P 簇 L2','--p',14]];
+    for (const [b,label,c,dy] of guides) if (b >= sizes[0] && b <= sizes[sizes.length-1])
+      h += `<path class="guide" d="M${x(b)} ${Y0}V${Y1}"/><text class="ax" x="${x(b)+4}" y="${Y0+10+dy}" style="fill:var(${c})">${label} ${fmtSize(b)}</text>`;
+  }
+  const ends = [];
+  const series = [['P','random','--p',''],['P','paged','--p','5 4'],['E','random','--e',''],['E','paged','--e','5 4']];
+  for (const [cl,mode,c,dash] of series){
+    const pts = L.filter(v => v.cluster === cl && v.mode === mode).sort((a,b) => a.bytes-b.bytes);
+    if (!pts.length) continue;
+    h += `<polyline fill="none" stroke="var(${c})" stroke-width="2.2" ${dash?`stroke-dasharray="${dash}"`:''} points="${pts.map(v => x(v.bytes).toFixed(1)+','+y(v.ns).toFixed(1)).join(' ')}"/>`;
+    for (const v of pts) h += `<circle cx="${x(v.bytes).toFixed(1)}" cy="${y(v.ns).toFixed(1)}" r="3.2" fill="var(${c})"><title>${cl} 核 ${mode==='random'?'全随机':'页内随机'} · ${fmtSize(v.bytes)}：${v.ns.toFixed(2)} ns，${v.cycles.toFixed(0)} 周期</title></circle>`;
+    const last = pts[pts.length-1];
+    ends.push({y: y(last.ns) + 4, c, t: last.ns.toFixed(0) + ' ns'});
+  }
+  ends.sort((a, b) => a.y - b.y);   // 末端标注靠得太近时往下错开，免得叠在一起
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i-1].y < 14) ends[i].y = ends[i-1].y + 14;
+  for (const e of ends) h += `<text class="ax" x="${X1+8}" y="${e.y}" style="fill:var(${e.c})">${e.t}</text>`;
+  $('latChart').innerHTML = h;
+
+  const at = (cl,mode,b) => { const v = L.find(v => v.cluster===cl && v.mode===mode && v.bytes===b); return v ? v.ns : null; };
+  const big = sizes[sizes.length-1], tile = (v,label) => v == null ? '' : `<div class="tile"><b>${v < 10 ? v.toFixed(2) : v.toFixed(0)} ns</b><span>${label}</span></div>`;
+  $('memTiles').innerHTML =
+    tile(at('P','paged',32*1024),'P 核 · L1 命中') + tile(at('P','paged',4*2**20),'P 核 · L2 命中（4 MB）') +
+    tile(at('P','paged',big),'P 核 · 到内存，TLB 命中') + tile(at('P','random',big),'P 核 · 到内存，TLB 缺失') +
+    tile(at('E','paged',32*1024),'E 核 · L1 命中') + tile(at('E','paged',2**20),'E 核 · L2 命中（1 MB）');
+}
+function drawBandwidth(d){
+  const ks = [['read','顺序读'],['write','顺序写'],['copy','拷贝'],['triad','triad']], FULL = 153.6;
+  $('bwTable').innerHTML = `<thead><tr><th>配置</th>${ks.map(k => `<th class="l">${k[1]}</th>`).join('')}<th>实际落在 P 核</th></tr></thead><tbody>` +
+    d.bandwidth.map(r => `<tr><td>${esc(r.label)}</td>${ks.map(k => `<td class="l" style="white-space:nowrap"><span class="bwbar"><i style="width:${Math.min(100,100*r[k[0]]/FULL).toFixed(1)}%;background:var(${r.cluster==='E'?'--e':r.cluster==='P'?'--p':'--mixed'})"></i></span><span class="num">${r[k[0]].toFixed(0)} GB/s</span></td>`).join('')}<td class="num">${(100*r.p_share).toFixed(0)}%</td></tr>`).join('') + '</tbody>';
+}
+async function loadMem(){
+  let p;
+  try { p = await (await fetch('/api/membench')).json(); } catch (e) { return; }
+  $('memRun').disabled = p.running;
+  $('memMsg').textContent = p.running ? '正在测量，约 20 秒…' : p.error ? '上次测量出错：' + p.error : '约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存';
+  if (p.result){
+    $('memWhen').textContent = '测于 ' + new Date(p.result.ts*1000).toLocaleString();
+    drawLatency(p.result); drawBandwidth(p.result); membenchRes = p.result; drawCores();
+  } else if (!p.running) $('memWhen').textContent = '还没有测量结果，点开后按“重新测量”';
+  if (p.running) setTimeout(loadMem, 2000);
+}
+$('memRun').onclick = async () => {
+  $('memRun').disabled = true;
+  await fetch('/api/membench/run', {method:'POST', headers:{'X-Requested-By':'dashboard'}});
+  loadMem();
+};
+loadMem();
+
+async function tick(){
+  try { render(await (await fetch('/api/snapshot')).json()); }
+  catch (e) { $('status').textContent = '后端没有响应'; }
+}
+(async function loop(){ await tick(); setTimeout(loop, period); })();
+</script>
+</body>
+</html>
