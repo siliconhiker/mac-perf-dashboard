@@ -10,8 +10,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import appinfo
 import collector
-from classify import classify
+from classify import classify, verdict_help
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PMU_FILE = os.path.join(ROOT, "run", "pmu.json")
@@ -149,8 +150,25 @@ def loop(interval):
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure)
             snap["apps"] = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1][:60]
+            budget = 12         # 每个采样周期最多新查 12 个，免得第一次把采样线程卡住；查过的走缓存
+            for app in snap["apps"]:
+                key = app.pop("key")
+                path = app.pop("path")
+                ck = (key.lstrip("· "), path)
+                if ck not in appinfo._cache:
+                    if budget == 0:
+                        continue
+                    budget -= 1
+                info = appinfo.describe(*ck)
+                app["info"] = info
+                # 行内显示名：我们自己起的别名优先，其次是包里的本地化名称
+                if app["name"] == key and info["display"]:
+                    app["name"] = info["display"]
+                if app["name"] != key and not key.startswith("· "):
+                    app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
+            snap["verdicts"] = verdict_help()
             snap["ready"] = True
             with lock:
                 latest = snap

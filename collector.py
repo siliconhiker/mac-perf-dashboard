@@ -239,11 +239,20 @@ def _own_app(path):
     return None
 
 
+def _own_path(path):
+    """这一组的代表路径：最外层 .app 包；没有包的就是可执行文件自己。"""
+    i = path.find(".app/") if path else -1
+    if i > 0 and not (os.path.basename(path) == "claude"):
+        return path[: i + 4]
+    return path
+
+
 class Sampler:
     def __init__(self):
         self.prev = {}      # (pid, start) -> (rusage 计数 tuple)
         self.meta = {}      # (pid, start) -> (path, ppid)
         self.prev_t = None
+        self.group_path = {}   # 组名 -> 代表路径，给 appinfo 查说明用
         self.prev_abs = 0   # 上次采样时的 mach_absolute_time，用来识别窗口内新启动的进程
         self.prev_ticks = []
         self.prev_mem = None
@@ -292,11 +301,14 @@ class Sampler:
             path, ppid = self.meta[k]
             own = _own_app(path)
             if own:
+                self.group_path.setdefault(own, _own_path(path))
                 return own
             k = by_pid.get(ppid) if ppid > 1 else None
             seen += 1
         path = self.meta[key][0]
-        return "· " + (os.path.basename(path) if path else "?")
+        name = "· " + (os.path.basename(path) if path else "?")
+        self.group_path.setdefault(name, path)
+        return name
 
     def _diff(self, cur, foot, dt):
         by_pid = {k[0]: k for k in cur}
@@ -330,6 +342,7 @@ class Sampler:
             eins = a["instructions"] - a["pinstructions"]
             out.append({
                 "name": ALIASES.get(name, name),
+                "key": name, "path": self.group_path.get(name, ""),
                 "nproc": a["nproc"],
                 "cpu_pct": 100 * cpu_s / dt,                  # 100 = 一个核跑满
                 "peak_proc_pct": 100 * a["peak"] * TICK_NS / 1e9 / dt,  # 最忙的那个进程

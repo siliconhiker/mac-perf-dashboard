@@ -18,7 +18,7 @@
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"PingFang SC",sans-serif;padding:20px 16px 40px}
-main{max-width:1180px;margin:0 auto}
+main{max-width:1400px;margin:0 auto}
 header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
 h1{font-size:19px;margin:0;font-weight:650}
 .sub{color:var(--muted);font-size:13px}
@@ -47,8 +47,20 @@ tr:last-child td{border-bottom:0}
 .name{font-weight:600}.np{color:var(--muted);font-weight:400;font-size:12px;margin-left:5px}
 .chip{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;color:#fff}
 @media (prefers-color-scheme:dark){.chip{color:#161614}}
-.bar{display:inline-flex;width:110px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
+.bar{display:inline-flex;width:76px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
 .bar i{display:block;height:100%}
+tr[data-app] td:first-child{cursor:help}
+th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
+#tip.wide{max-width:520px}#tip ul{margin:0;padding:0;list-style:none}#tip li{margin:0 0 7px;line-height:1.45}
+#tip li .chip{margin-right:6px}#tip .tp b{color:var(--text)}
+#tip{position:fixed;z-index:20;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:13px;display:none;pointer-events:none}
+#tip h4{margin:0 0 2px;font-size:15px}#tip .tp{color:var(--muted);font-size:12px;margin-bottom:8px}
+#tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
+#tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
+/* 列宽固定：每次刷新内容都在变，自动布局会跟着内容重新分配列宽，表格就会忽宽忽窄 */
+#appTable{table-layout:fixed;min-width:1080px}
+#appTable td:first-child{overflow:hidden;text-overflow:ellipsis}
+#appTable .why{max-width:none}
 .why{color:var(--muted);font-size:12px;white-space:normal;max-width:300px;text-align:left}
 .dim{color:var(--muted)}
 .note{color:var(--muted);font-size:12.5px;margin-top:10px}
@@ -75,7 +87,7 @@ svg .gp .blk{stroke:var(--p)}svg .ge .blk{stroke:var(--e)}svg .gm .blk{stroke:va
 svg .gp .core rect{fill:var(--p);opacity:.22}svg .ge .core rect{fill:var(--e);opacity:.22}
 svg .cache{fill:var(--track);stroke:var(--line)}
 svg .bus{fill:var(--track);stroke:var(--muted);stroke-width:1.2}
-svg .wire{stroke:var(--muted);stroke-width:1.6;fill:none}
+svg .wire{stroke:var(--muted);stroke-width:1.6;fill:none}svg .wire.coh{stroke:var(--text);stroke-width:2.6}svg .wire.dma{stroke-dasharray:5 4}svg .dart{fill:var(--panel);stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 3}
 svg .arr{stroke:var(--text);stroke-width:1.4;fill:none}svg .arr.dash{stroke-dasharray:5 4;stroke:var(--muted)}
 svg .ahp{fill:var(--text)}
 svg .zone{fill:none;stroke-width:1.4;stroke-dasharray:6 4}
@@ -96,6 +108,7 @@ svg.sp{vertical-align:middle}
 </style>
 </head>
 <body>
+<div id="tip" role="tooltip"></div>
 <main>
 <header>
   <h1>Mac 负载看板</h1>
@@ -133,15 +146,16 @@ svg.sp{vertical-align:middle}
 <section class="card">
   <h2>各 App</h2>
   <div class="tablewrap">
-  <table>
+  <table id="appTable">
+    <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:60px"><col style="width:60px"><col style="width:78px"><col style="width:84px"><col style="width:54px"><col></colgroup>
     <thead><tr>
-      <th>App</th><th class="l">判定</th><th class="l">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th>近 5 分钟</th><th>IPC P</th><th>IPC E</th><th>等效 GHz</th><th>CPU 功耗</th><th>内存</th><th>排队</th><th class="l">依据</th>
+      <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
+      <th data-help="spark">近 5 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th class="l" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
-  <p class="note">CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例。</p>
 </section>
 
 <details class="card arch" id="arch">
@@ -156,8 +170,8 @@ svg.sp{vertical-align:middle}
 
   <h3>系统：谁和谁相连</h3>
   <div class="svgwrap">
-  <svg viewBox="0 0 1100 470" role="img" aria-label="M5 系统架构图">
-    <rect x="8" y="26" width="836" height="436" rx="12" class="soc"/>
+  <svg viewBox="0 0 1100 512" role="img" aria-label="M5 系统架构图">
+    <rect x="8" y="26" width="836" height="478" rx="12" class="soc"/>
     <text x="24" y="50" class="th">Apple M5 SoC</text><text x="140" y="50" class="ts">第三代 3 nm 工艺 · 单封装</text>
 
     <g class="gp">
@@ -188,29 +202,35 @@ svg.sp{vertical-align:middle}
       <rect x="614" y="66" width="212" height="92" rx="8" class="blk"/>
       <text x="628" y="90" class="th">GPU · <tspan data-hw="gpu_cores">10</tspan> 核</text>
       <text x="628" y="110" class="ts">每核带一个 Neural Accelerator</text>
-      <text x="628" y="128" class="ts">没有独立显存，直接用统一内存</text>
-      <rect x="614" y="170" width="212" height="92" rx="8" class="blk"/>
-      <text x="628" y="194" class="th">Neural Engine · 16 核</text>
-      <text x="628" y="214" class="ts">专用的神经网络推理加速器</text>
-      <text x="628" y="232" class="ts">和 CPU、GPU 共用同一份内存</text>
+      <text x="628" y="128" class="ts">地址转换用 UAT，不经 DART</text>
+      <text x="628" y="146" class="ts">读内存会填进 SLC，与 CPU 一致</text>
+      <rect x="614" y="170" width="176" height="92" rx="8" class="blk"/>
+      <text x="626" y="194" class="th">Neural Engine · 16 核</text>
+      <text x="626" y="214" class="ts">只能经 Core ML 使用</text>
+      <text x="626" y="232" class="ts">经独立的 DART 访问内存</text>
+      <text x="626" y="250" class="ts">是否进 SLC：未公开</text>
     </g>
 
-    <path class="wire" d="M158 262V300 M450 262V300 M720 262V300"/>
-    <rect x="28" y="300" width="798" height="52" rx="8" class="bus"/>
-    <text x="427" y="322" class="tcm">片上互连 + 系统级缓存（SLC）+ 内存控制器</text>
-    <text x="427" y="340" class="tcs">统一内存：CPU、GPU、Neural Engine 看到的是同一份物理内存，数据在它们之间传递不需要拷贝</text>
+    <path class="wire coh" d="M158 262V340 M450 262V340 M808 158V340"/>
+    <text x="166" y="306" class="ts">在缓存一致性域内</text><text x="458" y="306" class="ts">在缓存一致性域内</text>
+    <path class="wire dma" d="M702 262V282 M702 306V340"/>
+    <rect x="650" y="282" width="104" height="24" rx="12" class="dart"/><text x="702" y="298" class="tcs">DART（IOMMU）</text>
+    <rect x="28" y="340" width="798" height="52" rx="8" class="bus"/>
+    <text x="427" y="362" class="tcm">片上互连 + 系统级缓存（SLC）+ 内存控制器</text>
+    <text x="427" y="380" class="tcs">物理内存只有一份，谁都不用拷贝；但只有 CPU 两个簇和 GPU 确认共用 SLC 并保持缓存一致</text>
 
-    <path class="wire" d="M130 352V382 M330 352V382 M530 352V382 M726 352V382"/>
+    <path class="wire dma" d="M122 392V424 M324 392V424 M526 392V424"/>
+    <path class="wire" d="M730 392V424"/>
     <g class="gx">
-      <rect x="28" y="382" width="188" height="62" rx="8" class="blk"/><text x="122" y="408" class="tcm">SSD 控制器</text><text x="122" y="427" class="tcs">NVMe，主控在 SoC 里</text>
-      <rect x="230" y="382" width="188" height="62" rx="8" class="blk"/><text x="324" y="408" class="tcm">显示引擎</text><text x="324" y="427" class="tcs">内屏 + 外接显示器</text>
-      <rect x="432" y="382" width="188" height="62" rx="8" class="blk"/><text x="526" y="408" class="tcm">媒体引擎</text><text x="526" y="427" class="tcs">视频硬件编解码</text>
-      <rect x="634" y="382" width="192" height="62" rx="8" class="blk"/><text x="730" y="408" class="tcm">Thunderbolt / USB</text><text x="730" y="427" class="tcs">外设与安全隔区等</text>
+      <rect x="28" y="424" width="188" height="62" rx="8" class="blk"/><text x="122" y="450" class="tcm">显示引擎</text><text x="122" y="469" class="tcs">内屏 + 外接显示器 · 经 DART</text>
+      <rect x="230" y="424" width="188" height="62" rx="8" class="blk"/><text x="324" y="450" class="tcm">媒体引擎</text><text x="324" y="469" class="tcs">视频编解码 · 经 DART</text>
+      <rect x="432" y="424" width="188" height="62" rx="8" class="blk"/><text x="526" y="450" class="tcm">Thunderbolt / USB</text><text x="526" y="469" class="tcs">外设 · 经 DART</text>
+      <rect x="634" y="424" width="192" height="62" rx="8" class="blk"/><text x="730" y="450" class="tcm">SSD 控制器</text><text x="730" y="469" class="tcs">NVMe，主控在 SoC 里</text>
     </g>
 
-    <path class="wire" d="M826 326H872"/>
+    <path class="wire coh" d="M826 366H872"/>
     <g class="gm">
-      <rect x="872" y="66" width="220" height="286" rx="8" class="blk"/>
+      <rect x="872" y="66" width="220" height="326" rx="8" class="blk"/>
       <text x="886" y="90" class="th">统一内存</text>
       <text x="886" y="116" class="tbig"><tspan data-hw="mem_gb">32</tspan> GB</text>
       <text x="886" y="140" class="ts"><tspan data-hw="mem_type">LPDDR5</tspan> · <tspan data-hw="mem_vendor">Micron</tspan></text>
@@ -222,9 +242,14 @@ svg.sp{vertical-align:middle}
       <text x="886" y="296" class="ts">内存颗粒和 SoC 封装在一起，</text>
       <text x="886" y="314" class="ts">走线短，所以带宽高</text>
     </g>
-    <g class="gm"><rect x="872" y="382" width="220" height="62" rx="8" class="blk"/><text x="982" y="408" class="tcm">NAND 闪存 · 1 TB</text><text x="982" y="427" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
-    <path class="wire" d="M826 413H872"/>
+    <g class="gm"><rect x="872" y="424" width="220" height="62" rx="8" class="blk"/><text x="982" y="450" class="tcm">NAND 闪存 · 1 TB</text><text x="982" y="469" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
+    <path class="wire" d="M826 455H872"/>
   </svg>
+  </div>
+  <div class="legend" style="margin:6px 0 4px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--text)" stroke-width="2.6"/></svg> 在缓存层次里：共用 SLC，硬件保持缓存一致（CPU 两个簇、GPU）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/></svg> 按外设方式接入：经各自的 DART（IOMMU）读写内存</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6"/></svg> 设备树里没看到对应的 DART</span>
   </div>
 
   <div class="tablewrap"><table class="spec">
@@ -239,6 +264,7 @@ svg.sp{vertical-align:middle}
       <tr><td>内存控制器</td><td class="l">1 个内存控制器（设备树里 <code>amcc-count</code> = 1），下面挂 8 个通道（<code>dcs-count-per-amcc</code> = 8，8 个全部启用）。LPDDR5 每个通道 16 根数据线，合计 128 根。每根线最高 9600 Mb/s，128 × 9600 ÷ 8 = 153.6 GB/s，正好是 Apple 公布的带宽。内存接口自己也会调频：设备树里有 8 档按带宽需求升降的阈值</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-u"></i>9600 是推算</td></tr>
       <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">10</span> 核，支持 Metal 4；每核带 Neural Accelerator</td><td class="l"><i class="src s-m"></i>核数　<i class="src s-a"></i>其余</td></tr>
       <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+      <tr><td>GPU 与 Neural Engine 怎么接内存</td><td class="l">GPU：设备树里没有对应的 DART，带的是 <code>uat-*</code> 属性，用另一套地址转换；论文在 M1 上测到它的读操作会填进 SLC，CPU 的 L2 里有的数据它直接取，和 CPU 保持缓存一致。Neural Engine：前面挂着专属的 <code>dart-ane</code>，和显示、视频编解码、USB 一样按外设方式接入；它是否经过 SLC、是否和 CPU 保持硬件缓存一致，没有公开资料</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-t"></i>SLC 行为（M1）<br><i class="src s-u"></i>ANE 一致性</td></tr>
       <tr><td>指令集扩展</td><td class="l">SME2（流式向量长度 <span data-hw="sme_bits">512</span> 位）、MTE 内存标记、指针认证（PAuth）、BTI</td><td class="l"><i class="src s-m"></i>本机</td></tr>
       <tr><td>工艺</td><td class="l">第三代 3 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
     </tbody>
@@ -309,13 +335,14 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d);
 const hist = new Map();
+const appByName = new Map();
 const ema = new Map();   // 平滑后的 CPU 占用，只用来决定行的先后，避免每次刷新都换位
 let period = 5000;
 const TONE = {idle:'--idle', cpu:'--cpu', stall:'--stall', mem:'--mem', sched:'--sched', mixed:'--mixed', light:'--light'};
 const PRESS = {1:['正常','--cpu'], 2:['警告','--sched'], 4:['危急','--stall']};
 
 function spark(arr){
-  const w = 84, h = 20, max = Math.max(100, ...arr);
+  const w = 80, h = 20, max = Math.max(100, ...arr);
   const pts = arr.map((v, i) => `${(i * w / 59).toFixed(1)},${(h - 1 - v / max * (h - 2)).toFixed(1)}`).join(' ');
   return `<svg class="sp" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--text)" stroke-width="1.2" opacity=".65"/></svg>`;
 }
@@ -342,6 +369,7 @@ function renderPmu(pmu, hw){
 function render(s){
   if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
   const hw = s.hw, sys = s.system, m = sys.mem;
+  verdicts = s.verdicts || verdicts;
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
   $('status').textContent = `每 ${s.dt.toFixed(1)} s 采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
 
@@ -379,14 +407,14 @@ function render(s){
     const h = hist.get(a.name) || Array(60).fill(0);
     h.push(a.cpu_pct); h.shift(); hist.set(a.name, h);
     const ps = a.p_share || 0, w = 100 * a.cpu_pct / scale;
-    return `<tr>
-      <td><span class="name">${esc(a.name)}</span><span class="np">${a.nproc} 进程</span></td>
+    appByName.set(a.name, a);
+    return `<tr data-app="${esc(a.name)}">
+      <td><span class="name">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}<span class="np">${a.nproc} 进程</span></td>
       <td class="l"><span class="chip" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
       <td class="num">${f(a.ipc_p,2)}</td><td class="num">${f(a.ipc_e,2)}</td>
       <td class="num">${f(a.ghz,2)}</td>
-      <td class="num">${(a.power_w*1000).toFixed(0)} mW</td>
       <td class="num">${a.mem_gb.toFixed(2)} GB</td>
       <td class="num">${(100*a.sched_wait).toFixed(0)}%</td>
       <td class="why">${esc(a.why)}</td></tr>`;
@@ -529,6 +557,62 @@ $('memRun').onclick = async () => {
   loadMem();
 };
 loadMem();
+
+// ---- 悬浮说明：这一行到底是什么 ------------------------------------------------
+let tipFor = null;
+function showTip(name, x, y){
+  const a = appByName.get(name), tip = $('tip');
+  if (!a) { tip.style.display = 'none'; return; }
+  const i = a.info || {};
+  const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
+  tip.className = '';
+  tip.innerHTML = `<h4>${esc(a.name)}</h4>
+    <div class="tp">${a.proc_name && a.proc_name !== a.name ? '进程名 ' + esc(a.proc_name) + ' · ' : ''}${a.nproc} 个进程合并显示</div>
+    <p>${i.what ? esc(i.what) : '还没有查到说明，稍等几秒再看'}</p>
+    <dl>${row('类别', i.category)}${row('版权方', i.vendor)}${row('包标识', i.bundle_id)}${row('位置', i.path)}${row('说明来源', i.source)}</dl>`;
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(x + 16, window.innerWidth - r.width - 12) + 'px';
+  tip.style.top = (y + 18 + r.height > window.innerHeight ? Math.max(8, y - r.height - 12) : y + 18) + 'px';
+}
+$('rows').addEventListener('mousemove', e => {
+  const tr = e.target.closest('tr[data-app]');
+  if (!tr || !e.target.closest('td:first-child')) { $('tip').style.display = 'none'; tipFor = null; return; }
+  tipFor = tr.dataset.app;
+  showTip(tipFor, e.clientX, e.clientY);
+});
+$('rows').addEventListener('mouseleave', () => { $('tip').style.display = 'none'; tipFor = null; });
+
+// ---- 表头的悬浮说明：每一列是什么意思 ----------------------------------------
+let verdicts = [];
+const HELP = {
+  app: ['App', '同一个 App 的所有进程合并成一行，包括它的 Helper 进程和它启动的子进程。前面带“·”的是没有 App 包的后台进程。把鼠标停在某一行的名称上可以看它是什么。'],
+  verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
+    verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
+  cpu: ['CPU', '这 5 秒里 App 占用的 CPU 时间除以 5 秒。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。'],
+  spark: ['近 5 分钟', '最近 60 次采样的 CPU 占用走势，每 5 秒一个点。纵轴最少到 100%，超过时自动放大。'],
+  ipcp: ['IPC P', '在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。P 核最多每周期 10 条。显示“–”表示这 5 秒里它没上过 P 核。'],
+  ipce: ['IPC E', '在 E 核上每个时钟周期平均退休多少条指令。E 核最多每周期 6 条，所以它和 IPC P 不能直接比大小。'],
+  ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p>'],
+  mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
+  wait: ['排队', '<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p>'],
+  why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
+};
+function showHelp(th){
+  const h = HELP[th.dataset.help], tip = $('tip');
+  if (!h) return;
+  const body = typeof h[1] === 'function' ? h[1]() : (h[1].startsWith('<') ? h[1] : '<p>' + h[1] + '</p>');
+  tip.className = 'wide';
+  tip.innerHTML = `<h4>${h[0]}</h4>` + body;
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect(), b = th.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(b.left, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = (b.bottom + 8 + r.height > window.innerHeight ? Math.max(8, b.top - r.height - 8) : b.bottom + 8) + 'px';
+}
+document.querySelectorAll('#appTable th[data-help]').forEach(th => {
+  th.addEventListener('mouseenter', () => showHelp(th));
+  th.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
+});
 
 async function tick(){
   try { render(await (await fetch('/api/snapshot')).json()); }

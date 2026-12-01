@@ -1,6 +1,6 @@
 # Mac 负载看板
 
-按 App 汇总 CPU、P/E 核占比、IPC、功耗、内存和排队时间，并给出瓶颈判定。只用 Python 标准库，无需安装依赖。
+按 App 汇总 CPU、P/E 核占比、IPC、等效频率、内存和排队时间，并给出瓶颈判定。只用 Python 标准库，无需安装依赖。
 
 ![截图](docs/screenshot.png)
 
@@ -23,6 +23,17 @@ sudo ./pmu_helper run/pmu.json 2      # 需要 root
 采集器会调用 `kpc_force_all_ctrs_set(1)`，把系统留给电源管理用的那几个计数器也占掉，运行期间和 Instruments 的 CPU Counters 互斥；退出时会还回去。
 
 采集器在运行时，页面右上角的面板会自动从提示变成 top-down 条形图。停掉它（Ctrl-C）面板就退回提示。
+
+## 每一行是什么
+
+把鼠标停在 App 名称上会弹出说明。信息由 `appinfo.py` 提供，按下面的顺序找，都不靠猜：
+
+1. 有 `.app` 包的，从包自己的信息里读本地化名称、类别、版权方和包标识（`mdls`）。比如 `QQLive` 显示为“腾讯视频”，`VideoFusion-macOS` 显示为“剪映专业版”。
+2. 没有包的系统进程，先查 `appinfo.py` 里内置的中文说明表（`cfprefsd`、`mdworker_shared`、`WindowServer` 等约 70 个）。
+3. 查不到的，取 man 手册 NAME 一行的英文原文。
+4. 再不行，按可执行文件所在的目录说明它属于哪一类。
+
+弹窗里的“说明来源”一栏标明了用的是哪一种。想给某个进程补说明，往 `SYSTEM` 字典里加一行即可。
 
 ## 数据从哪来
 
@@ -149,6 +160,7 @@ cd bench/coreml && python3 make_model.py big.mlmodel 128 192 12 && xcrun coremlc
 ## 有论文佐证、但不是在 M5 上测的
 
 - **L2 之后有一层系统级缓存（SLC）。** [SLAC](https://arxiv.org/abs/2608.09075)（Xu 等，2026）在 M1 上逆向出：SLC 由两个 CPU 簇和 GPU 共用，和 CPU 缓存互斥，4096 组；CPU 的数据被挤出 L2 后落进 SLC。[EXAM](https://dl.acm.org/doi/10.1145/3708821.3710844) 给出 M1 的 SLC 约 8 MB，比 P 簇 12 MB 的 L2 还小。本机事件库里的 `LD_SRC_LL_CACHE` 与此对应。M5 的 SLC 容量没有公开。
+- **GPU 和 Neural Engine 接内存的方式不同。** 本机设备树里，GPU（`sgx` 节点）没有对应的 DART，带的是 `uat-*` 属性；Neural Engine 前面挂着专属的 `dart-ane`，和显示、视频编解码、USB 一样按外设方式接入。SLAC 在 M1 上测到 GPU 的读操作会填进 SLC，并且和 CPU 保持缓存一致；论文通篇没有提 Neural Engine，它是否经过 SLC、是否保持硬件缓存一致没有公开资料。架构卡片的系统图按这个区别画了三种连线。
 - **SME 引擎在核外，每簇一个。** [Deng 等人的论文](https://arxiv.org/abs/2512.21473)（M4 Pro）写明每个簇有一个共用的 SME 单元，它和核共用 L2。
 
 延时曲线上看不出 SLC 的单独台阶，这和它的结构是相容的：互斥且比 L2 小的缓存只是把 L2 的容量往外延了一截。之前 README 里写的“实测不支持有这一层”说得过头了。
