@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""本地看板后端：python3 server.py [--port 8765] [--interval 5]
+"""本地看板后端：python3 server.py [--port 8765] [--interval 30]
 
 只用标准库。采样线程每个周期出一份快照，HTTP 端只读最新的那份。
 """
@@ -142,21 +142,26 @@ def loop(interval):
     global latest
     sampler = collector.Sampler()
     sampler.sample()
+    first = True
     while True:
-        time.sleep(interval)
+        # 启动后的第一份数据只等 3 秒，免得页面空着等一整个窗口；之后按设定的间隔
+        time.sleep(min(3.0, interval) if first else interval)
+        first = False
         try:
             snap = sampler.sample()
             pressure = snap["system"]["mem"]["pressure_level"]
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure)
             snap["apps"] = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1][:60]
-            budget = 12         # 每个采样周期最多新查 12 个，免得第一次把采样线程卡住；查过的走缓存
-            for app in snap["apps"]:
+            budget = 40         # 每个采样周期最多新查 40 个，免得第一次把采样线程卡住；查过的走缓存
+            for rank, app in enumerate(snap["apps"]):
                 key = app.pop("key")
                 path = app.pop("path")
                 ck = (key.lstrip("· "), path)
                 if ck not in appinfo._cache:
-                    if budget == 0:
+                    # 只给排在前面、页面上会显示的行查说明。后面那些多是一闪而过的系统小进程，
+                    # 每个新名字都要起一次 man，累计下来比采样本身还费 CPU
+                    if budget == 0 or rank >= 35:
                         continue
                     budget -= 1
                 info = appinfo.describe(*ck)
@@ -168,6 +173,7 @@ def loop(interval):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
+            snap["interval"] = interval
             snap["verdicts"] = verdict_help()
             snap["ready"] = True
             with lock:
@@ -225,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--interval", type=float, default=5.0)
+    ap.add_argument("--interval", type=float, default=30.0)
     args = ap.parse_args()
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")

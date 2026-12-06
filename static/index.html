@@ -150,7 +150,7 @@ svg.sp{vertical-align:middle}
     <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:60px"><col style="width:60px"><col style="width:78px"><col style="width:84px"><col style="width:54px"><col></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark">近 5 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th class="l" data-help="why">依据</th>
+      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th class="l" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -371,7 +371,7 @@ function render(s){
   const hw = s.hw, sys = s.system, m = sys.mem;
   verdicts = s.verdicts || verdicts;
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
-  $('status').textContent = `每 ${s.dt.toFixed(1)} s 采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
+  $('status').textContent = `每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
 
   $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('');
   $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('');
@@ -396,6 +396,8 @@ function render(s){
 
   const seen = new Set();
   period = Math.max(1000, s.dt * 1000);
+  cfgInterval = s.interval || cfgInterval;
+  $('sparkTh').textContent = '近 ' + secs() + ' 分钟';   // 60 个点 × 每点 N 秒 = N 分钟
   for (const a of s.apps){
     const prev = ema.get(a.name);
     ema.set(a.name, prev == null ? a.cpu_pct : 0.75 * prev + 0.25 * a.cpu_pct);
@@ -585,13 +587,15 @@ $('rows').addEventListener('mouseleave', () => { $('tip').style.display = 'none'
 
 // ---- 表头的悬浮说明：每一列是什么意思 ----------------------------------------
 let verdicts = [];
+let cfgInterval = 30;
+const secs = () => Math.round(cfgInterval);
 const HELP = {
   app: ['App', '同一个 App 的所有进程合并成一行，包括它的 Helper 进程和它启动的子进程。前面带“·”的是没有 App 包的后台进程。把鼠标停在某一行的名称上可以看它是什么。'],
   verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
-  cpu: ['CPU', '这 5 秒里 App 占用的 CPU 时间除以 5 秒。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。'],
-  spark: ['近 5 分钟', '最近 60 次采样的 CPU 占用走势，每 5 秒一个点。纵轴最少到 100%，超过时自动放大。'],
-  ipcp: ['IPC P', '在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。P 核最多每周期 10 条。显示“–”表示这 5 秒里它没上过 P 核。'],
+  cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
+  spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
+  ipcp: ['IPC P', '在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。P 核最多每周期 10 条。显示“–”表示这个采样窗口里它没上过 P 核。'],
   ipce: ['IPC E', '在 E 核上每个时钟周期平均退休多少条指令。E 核最多每周期 6 条，所以它和 IPC P 不能直接比大小。'],
   ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p>'],
   mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
