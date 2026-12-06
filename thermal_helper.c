@@ -4,8 +4,8 @@
 //   ./thermal_helper 5          # 每 5 秒一行，Ctrl-C 停止
 //
 // 三个来源：
-//   1. 热压力等级：notify 键 com.apple.system.thermalpressurelevel，和 powermetrics 的
-//      “Current pressure level” 是同一个值（0 Nominal、1 Moderate、2 Heavy、3 Trapping、4 Sleeping）。
+//   1. 热压力等级：notify 键 com.apple.system.thermalpressurelevel，powermetrics 的
+//      “Current pressure level” 读的也是它（0 Nominal、1 Moderate、2 Heavy、3 Trapping、4 Sleeping）。
 //   2. 各簇、各核在每个调频档位上停留的时间：私有库 IOReport 的 “CPU Stats” 组。
 //   3. 温度和功率：AppleSMC 里的一部分 T* 键和 PSTR。
 //

@@ -168,7 +168,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
-  <p class="note">主信号是系统的热压力等级，和 <code>powermetrics</code> 里的 Current pressure level 是同一个值，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；“用到的最高档”下降而负载没变，就是被限频了；下面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。P 核、E 核功率只算得到当前用户的进程，会比实际偏小；整机功率是 SMC 的 <code>PSTR</code>。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；“用到的最高档”下降而负载没变，就是被限频了；下面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。P 核、E 核功率只算得到当前用户的进程，会比实际偏小；整机功率是 SMC 的 <code>PSTR</code>。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
 </section>
 
 <section class="card">

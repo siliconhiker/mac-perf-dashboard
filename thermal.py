@@ -1,6 +1,6 @@
 """散热与降频：启动 thermal_helper（不需要 root），把它每个周期的一行输出攒成时间序列。
 
-主信号是热压力等级，和 `powermetrics` 的 “Current pressure level” 是同一个值。频率、功率、
+主信号是热压力等级，也就是 `powermetrics` 的 “Current pressure level” 的来源。频率、功率、
 温度是用来解释“等级变了之后发生了什么”的旁证。历史留在后端内存里，页面没开着的时候也在记；
 等级的每一次变化另外追加到 run/thermal_events.jsonl，重启后还能看到之前什么时候热过。
 """
@@ -126,7 +126,8 @@ def _run(interval):
     energy.sample()
     hw = collector.HW
     tables = {"P": hw.get("freq_p_mhz"), "E": hw.get("freq_e_mhz")}
-    prev_level = None
+    # 上次运行记下的最后一个等级。停机期间等级变了的话，第一个点就能补记一笔（时间只能记成现在）
+    prev_level = events[-1]["to"] if events else None
     for line in proc.stdout:
         d = json.loads(line)
         dt = d["dt"] or interval
@@ -152,7 +153,7 @@ def _run(interval):
         if e:
             row["w_p"], row["w_e"] = e[0] / dt, e[1] / dt
         with lock:
-            # 第一个点没有“之前”可比。之后每次变化都记一笔，包括回到 Nominal
+            # 每次变化都记一笔，包括回到 Nominal。从没记录过的话，第一个点没有“之前”可比
             if prev_level is not None and d["level"] is not None and d["level"] != prev_level:
                 _record(prev_level, d["level"], d["ts"])
             if d["level"] is not None:
