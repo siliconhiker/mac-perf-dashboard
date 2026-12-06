@@ -163,12 +163,15 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <h2><span>散热与降频</span>
     <span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
   <div class="tiles" id="thTiles"></div>
-  <svg id="thChart" role="img" aria-label="热压力等级、各簇频率、功率和温度随时间的变化"></svg>
+  <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
+  <details id="thMore">
+    <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
   <div class="thcols">
     <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
-  <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；“用到的最高档”下降而负载没变，就是被限频了；下面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。P 核、E 核功率只算得到当前用户的进程，会比实际偏小；整机功率是 SMC 的 <code>PSTR</code>。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  </details>
 </section>
 
 <section class="card">
@@ -675,9 +678,9 @@ function thDraw(){
   const svg = $('thChart'), W = Math.max(640, svg.clientWidth || 900), L = 40, R = 10, pw = W - L - R;
   const B = thBuckets(), x = t => L + (t - B.t0) / (B.t1 - B.t0) * pw;
   const panels = [
-    {title: '频率 GHz', h: 104, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_cap', '--p', 'P 簇用到的最高档', '3 3'], ['p_ghz', '--p', 'P 簇平均'], ['e_ghz', '--e', 'E 簇平均']]},
-    {title: '功率 W', h: 84, lines: [['w_sys', '--text', '整机'], ['w_p', '--p', 'P 核（当前用户的进程）'], ['w_e', '--e', 'E 核（当前用户的进程）']]},
-    {title: '温度 ℃', h: 104, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
+    // 功率和“用到的最高档”不画成曲线（太乱），鼠标移上去的浮窗和下面的表里还有
+    {title: '频率 GHz', h: 84, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_ghz', '--p', 'P 簇平均'], ['e_ghz', '--e', 'E 簇平均']]},
+    {title: '温度 ℃', h: 84, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
   ];
   let y = 16, g = '', bands = '';
   const top = y;
