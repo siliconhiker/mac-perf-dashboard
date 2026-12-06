@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""本地看板后端：python3 server.py [--port 8765] [--interval 30]
+"""本地看板后端：python3 server.py [--port 8765] [--interval 30] [--thermal-interval 5]
 
 只用标准库。采样线程每个周期出一份快照，HTTP 端只读最新的那份。
 """
@@ -9,9 +9,11 @@ import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import appinfo
 import collector
+import thermal
 from classify import classify, verdict_help
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -189,6 +191,13 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 body = json.dumps(latest).encode()
             ctype = "application/json"
+        elif self.path.startswith("/api/thermal"):
+            try:
+                since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
+            except ValueError:
+                since = 0.0
+            body = json.dumps(thermal.payload(since)).encode()
+            ctype = "application/json"
         elif self.path.startswith("/api/uarch"):
             body = json.dumps(uarch_payload()).encode()
             ctype = "application/json"
@@ -232,7 +241,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--interval", type=float, default=30.0)
+    ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
+    thermal.start(args.thermal_interval)
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

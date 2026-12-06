@@ -1,0 +1,185 @@
+// 散热面板的采集器，不需要 root。每个周期往标准输出写一行 JSON，由 server.py 启动并读取。
+//
+//   clang -O2 -o thermal_helper thermal_helper.c -framework CoreFoundation -framework IOKit -lIOReport
+//   ./thermal_helper 5          # 每 5 秒一行，Ctrl-C 停止
+//
+// 三个来源：
+//   1. 热压力等级：notify 键 com.apple.system.thermalpressurelevel，和 powermetrics 的
+//      “Current pressure level” 是同一个值（0 Nominal、1 Moderate、2 Heavy、3 Trapping、4 Sleeping）。
+//   2. 各簇、各核在每个调频档位上停留的时间：私有库 IOReport 的 “CPU Stats” 组。
+//   3. 温度和功率：AppleSMC 里的一部分 T* 键和 PSTR。
+//
+// IOReport 的 “Energy Model” 组（各簇的能耗）在本机不带 root 读到的是冻结的旧值，所以这里不读它。
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <notify.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+typedef struct IOReportSubscription *IOReportSubscriptionRef;
+extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
+extern void IOReportMergeChannels(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
+extern IOReportSubscriptionRef IOReportCreateSubscription(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef, CFMutableDictionaryRef, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
+extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
+extern int32_t IOReportStateGetCount(CFDictionaryRef);
+extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
+extern int64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
+
+// ---- SMC -------------------------------------------------------------------
+typedef struct { char major, minor, build, reserved[1]; uint16_t release; } smc_vers_t;
+typedef struct { uint16_t version, length; uint32_t cpuPLimit, gpuPLimit, memPLimit; } smc_plimit_t;
+typedef struct { uint32_t dataSize, dataType; char dataAttributes; } smc_keyinfo_t;
+typedef struct {
+    uint32_t key; smc_vers_t vers; smc_plimit_t pLimitData; smc_keyinfo_t keyInfo;
+    char result, status, data8; uint32_t data32; unsigned char bytes[32];
+} smc_t;
+enum { SMC_READ_BYTES = 5, SMC_READ_INDEX = 8, SMC_READ_KEYINFO = 9 };
+#define FOURCC(a, b, c, d) (((uint32_t)(a) << 24) | ((b) << 16) | ((c) << 8) | (d))
+#define MAX_KEYS 128
+
+static io_connect_t smc_conn;
+static struct { uint32_t key; smc_keyinfo_t info; } smc_keys[MAX_KEYS];
+static int n_smc_keys;
+
+static int smc_call(smc_t *in, smc_t *out) {
+    size_t n = sizeof(*out);
+    return IOConnectCallStructMethod(smc_conn, 2, in, sizeof(*in), out, &n) || out->result;
+}
+
+static int smc_read(uint32_t key, smc_keyinfo_t *info, unsigned char *bytes) {
+    smc_t in = {0}, out = {0};
+    in.key = key;
+    if (info->dataSize == 0) {
+        in.data8 = SMC_READ_KEYINFO;
+        if (smc_call(&in, &out)) return -1;
+        *info = out.keyInfo;
+    }
+    in.keyInfo = *info;
+    in.data8 = SMC_READ_BYTES;
+    if (smc_call(&in, &out)) return -1;
+    memcpy(bytes, out.bytes, 32);
+    return 0;
+}
+
+// 启动时把要用的键（类型都是 flt：温度 ℃、功率 W）找出来，之后每个周期只读这些。
+static void smc_init(void) {
+    io_service_t svc = IOServiceGetMatchingService(0, IOServiceMatching("AppleSMC"));
+    if (!svc || IOServiceOpen(svc, mach_task_self(), 0, &smc_conn)) { smc_conn = 0; return; }
+    smc_keyinfo_t ki = {0};
+    unsigned char b[32];
+    if (smc_read(FOURCC('#', 'K', 'E', 'Y'), &ki, b)) return;
+    uint32_t total = ((uint32_t)b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+    for (uint32_t i = 0; i < total && n_smc_keys < MAX_KEYS; i++) {
+        smc_t in = {0}, out = {0};
+        in.data8 = SMC_READ_INDEX;
+        in.data32 = i;
+        if (smc_call(&in, &out)) continue;
+        // 只留面板用得到的：Tp*/Te* 管芯、TVS* 和 Ts* 机身、TB* 电池、PSTR 整机功率。
+        // 全部 T*、P* 键有两百多个，每个周期都读一遍没有必要
+        static const char *KEEP[] = {"Tp", "Te", "TVS", "Ts", "TB", "PSTR"};
+        char name[5] = {(char)(out.key >> 24), (char)(out.key >> 16), (char)(out.key >> 8), (char)out.key, 0};
+        bool keep = false;
+        for (size_t k = 0; k < sizeof(KEEP) / sizeof(KEEP[0]); k++) keep |= strncmp(name, KEEP[k], strlen(KEEP[k])) == 0;
+        if (!keep) continue;
+        smc_keyinfo_t info = {0};
+        if (smc_read(out.key, &info, b) || info.dataType != FOURCC('f', 'l', 't', ' ')) continue;
+        smc_keys[n_smc_keys].key = out.key;
+        smc_keys[n_smc_keys++].info = info;
+    }
+}
+
+// ---- 主循环 -----------------------------------------------------------------
+static const char *cstr(CFStringRef s, char *buf, size_t n) {
+    if (!s || !CFStringGetCString(s, buf, n, kCFStringEncodingUTF8)) buf[0] = 0;
+    return buf;
+}
+
+static double now(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec + tv.tv_usec / 1e6;
+}
+
+int main(int argc, char **argv) {
+    double interval = argc >= 2 ? atof(argv[1]) : 5.0;
+    if (interval < 0.5) interval = 0.5;
+
+    int tok = 0;
+    bool have_level = notify_register_check("com.apple.system.thermalpressurelevel", &tok) == NOTIFY_STATUS_OK;
+
+    IOReportSubscriptionRef sub = NULL;
+    CFMutableDictionaryRef subbed = NULL;
+    CFDictionaryRef cpu = IOReportCopyChannelsInGroup(CFSTR("CPU Stats"), CFSTR("CPU Complex Performance States"), 0, 0, 0);
+    if (cpu) {
+        CFMutableDictionaryRef ch = CFDictionaryCreateMutableCopy(NULL, 0, cpu);
+        // 每个核自己的档位停留时间（ECPU0、PCPU0…），用来算平均有几个核在跑
+        CFDictionaryRef core = IOReportCopyChannelsInGroup(CFSTR("CPU Stats"), CFSTR("CPU Core Performance States"), 0, 0, 0);
+        if (core) IOReportMergeChannels(ch, core, NULL);
+        sub = IOReportCreateSubscription(NULL, ch, &subbed, 0, NULL);
+    }
+    smc_init();
+
+    CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+    double t_prev = now();
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    for (;;) {
+        usleep((useconds_t)(interval * 1e6));
+        if (getppid() == 1) break;      // 启动它的 server.py 已经退出
+
+        double t = now();
+        printf("{\"ts\":%.3f,\"dt\":%.3f", t, t - t_prev);
+        t_prev = t;
+
+        uint64_t level = 0;
+        if (have_level && notify_get_state(tok, &level) == NOTIFY_STATUS_OK) printf(",\"level\":%llu", level);
+        else printf(",\"level\":null");
+
+        // 每个通道一个数组：[[档位名, 这个周期里停留的时间], ...]。时间的单位各通道自己一致，只用来算比例。
+        printf(",\"res\":{");
+        CFDictionaryRef cur = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+        if (prev && cur) {
+            CFDictionaryRef delta = IOReportCreateSamplesDelta(prev, cur, NULL);
+            CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+            int first = 1;
+            for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+                CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+                char name[64], st[64];
+                cstr(IOReportChannelGetChannelName(it), name, sizeof name);
+                // ECPU / PCPU 是按核的口径（簇里有核在跑时处于哪一档）；ECPM / PCPM 是簇电源域的口径，不要
+                if (strstr(name, "CPU") == NULL) continue;
+                printf("%s\"%s\":[", first ? "" : ",", name);
+                first = 0;
+                int32_t ns = IOReportStateGetCount(it);
+                for (int32_t k = 0; k < ns; k++)
+                    printf("%s[\"%s\",%lld]", k ? "," : "", cstr(IOReportStateGetNameForIndex(it, k), st, sizeof st),
+                           (long long)IOReportStateGetResidency(it, k));
+                printf("]");
+            }
+            if (delta) CFRelease(delta);
+        }
+        if (prev) CFRelease(prev);
+        prev = cur;
+        printf("}");
+
+        printf(",\"smc\":{");
+        int first = 1;
+        for (int i = 0; smc_conn && i < n_smc_keys; i++) {
+            unsigned char b[32];
+            float f;
+            if (smc_read(smc_keys[i].key, &smc_keys[i].info, b)) continue;
+            memcpy(&f, b, 4);
+            if (!(f > -200 && f < 2000)) continue;       // 顺带滤掉 NaN
+            uint32_t k = smc_keys[i].key;
+            printf("%s\"%c%c%c%c\":%.2f", first ? "" : ",", k >> 24, (k >> 16) & 255, (k >> 8) & 255, k & 255, f);
+            first = 0;
+        }
+        printf("}}\n");
+        if (ferror(stdout)) break;      // 读的一方关掉了管道
+    }
+    return 0;
+}

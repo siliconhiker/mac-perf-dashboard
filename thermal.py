@@ -1,0 +1,195 @@
+"""散热与降频：启动 thermal_helper（不需要 root），把它每个周期的一行输出攒成时间序列。
+
+主信号是热压力等级，和 `powermetrics` 的 “Current pressure level” 是同一个值。频率、功率、
+温度是用来解释“等级变了之后发生了什么”的旁证。历史留在后端内存里，页面没开着的时候也在记；
+等级的每一次变化另外追加到 run/thermal_events.jsonl，重启后还能看到之前什么时候热过。
+"""
+import collections
+import json
+import os
+import subprocess
+import threading
+import time
+
+import collector
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+HELPER = os.path.join(ROOT, "thermal_helper")
+HELPER_SRC = HELPER + ".c"
+EVENTS_FILE = os.path.join(ROOT, "run", "thermal_events.jsonl")
+
+# 取值来自 SDK 的 libkern/OSThermalNotification.h（macOS 分支）
+LEVELS = ["Nominal", "Moderate", "Heavy", "Trapping", "Sleeping"]
+HISTORY_SECONDS = 6 * 3600
+
+# 历史里每个点是一个定长数组，列的含义在这里；页面按列名取数。
+COLS = ["ts", "level",
+        "p_ghz", "p_cap", "p_busy",     # 簇里有核在跑时的平均频率、用到的最高档、有核在跑的时间比例
+        "e_ghz", "e_cap", "e_busy",
+        "p_cores", "e_cores",           # 平均同时有几个核在跑
+        "t_p", "t_e", "t_skin", "t_palm", "t_batt",
+        "w_sys", "w_p", "w_e"]
+
+# SMC 的温度键没有官方文档。分组只按键名的前缀，每组取最大值；页面上会把键名原样标出来。
+TEMPS = {
+    "t_p": lambda k: k.startswith("Tp"),                    # P 核附近的管芯传感器，负载一上来几秒内就跟着变
+    "t_e": lambda k: k.startswith("Te"),
+    "t_skin": lambda k: k in ("TVS0", "TVS1"),              # 见 README：变化慢，离开 Nominal 时在 42–45 ℃
+    "t_palm": lambda k: k in ("Ts0P", "Ts1P"),
+    "t_batt": lambda k: len(k) == 4 and k.startswith("TB") and k.endswith("T"),
+}
+
+history = collections.deque()
+events = []                      # [{"ts", "from", "to"}]，最近的在后
+state = {"error": None, "interval": None, "detail": None}
+lock = threading.Lock()
+
+
+def _build():
+    if os.path.exists(HELPER) and os.path.getmtime(HELPER) >= os.path.getmtime(HELPER_SRC):
+        return
+    subprocess.run(["clang", "-O2", "-o", HELPER, HELPER_SRC, "-framework", "CoreFoundation",
+                    "-framework", "IOKit", "-lIOReport"], check=True, capture_output=True, timeout=120)
+
+
+def _cluster(states, table_mhz):
+    """一个簇在各调频档位上的停留时间 -> (平均频率 GHz, 用到的最高档 GHz, 有核在跑的时间比例)。
+
+    states 的第一项是 IDLE，后面按 V0、V1…从低到高排，和 ioreg 里读出的档位表一一对应。
+    档位数对不上（换了机型）就不给频率，只给占用。
+    """
+    idle, res = states[0][1], [v for _, v in states[1:]]
+    active = sum(res)
+    total = idle + active
+    if total <= 0:
+        return None, None, None
+    busy = active / total
+    if not table_mhz or len(table_mhz) != len(res) or busy < 0.02:
+        return None, None, busy          # 几乎没在跑的时候平均频率只是噪声，留空
+    mean = sum(r * f for r, f in zip(res, table_mhz)) / active / 1000
+    # “用到的最高档”要求至少占运行时间的 2%，免得偶尔蹭一下最高档就算数
+    cap = max((f for r, f in zip(res, table_mhz) if r >= 0.02 * active), default=None)
+    return mean, cap and cap / 1000, busy
+
+
+class _Energy:
+    """可读进程的能耗增量，拆成 P 核和 E 核两部分（rusage 的 ri_energy_nj / ri_penergy_nj）。
+
+    IOReport 里各簇的能耗计数器在本机不带 root 是冻结的，所以用这个代替。读不到的进程
+    （其他用户的，约三成）和内核不在里面，数会偏小。
+    """
+
+    def __init__(self):
+        self.prev = None
+
+    def sample(self):
+        cur = {}
+        for pid in collector.list_pids():
+            ru = collector.rusage(pid)
+            if ru is not None:
+                cur[(pid, ru.proc_start_abstime)] = (ru.energy_nj, ru.penergy_nj)
+        out = None
+        if self.prev is not None:
+            total = p = 0
+            for key, (e, pe) in cur.items():
+                e0, pe0 = self.prev.get(key, (0, 0))       # 新出现的进程，累计值整份算进这个周期
+                total += max(0, e - e0)
+                p += max(0, pe - pe0)
+            out = (p / 1e9, max(0, total - p) / 1e9)
+        self.prev = cur
+        return out
+
+
+def _load_events():
+    try:
+        with open(EVENTS_FILE) as f:
+            return [json.loads(line) for line in f.readlines()[-200:] if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def _record(prev_level, level, ts):
+    ev = {"ts": ts, "from": prev_level, "to": level}
+    events.append(ev)
+    del events[:-200]
+    try:
+        with open(EVENTS_FILE, "a") as f:
+            f.write(json.dumps(ev) + "\n")
+    except OSError:
+        pass
+
+
+def _run(interval):
+    _build()
+    proc = subprocess.Popen([HELPER, str(interval)], stdout=subprocess.PIPE, text=True)
+    energy = _Energy()
+    energy.sample()
+    hw = collector.HW
+    tables = {"P": hw.get("freq_p_mhz"), "E": hw.get("freq_e_mhz")}
+    prev_level = None
+    for line in proc.stdout:
+        d = json.loads(line)
+        dt = d["dt"] or interval
+        row = dict.fromkeys(COLS)
+        row["ts"], row["level"] = d["ts"], d["level"]
+        for kind, chan in (("P", "PCPU"), ("E", "ECPU")):
+            if chan in d["res"]:
+                k = kind.lower()
+                row[k + "_ghz"], row[k + "_cap"], row[k + "_busy"] = _cluster(d["res"][chan], tables[kind])
+            # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
+            cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
+            if cores:
+                row[kind.lower() + "_cores"] = sum(1 - st[0][1] / max(1, sum(x for _, x in st)) for st in cores)
+        smc = d["smc"]
+        groups = {}
+        for name, pick in TEMPS.items():
+            # 没接上的传感器读出来是 0 或负数
+            vals = {k: v for k, v in smc.items() if pick(k) and 1 < v < 150}
+            groups[name] = vals
+            row[name] = max(vals.values()) if vals else None
+        row["w_sys"] = smc.get("PSTR")
+        e = energy.sample()
+        if e:
+            row["w_p"], row["w_e"] = e[0] / dt, e[1] / dt
+        with lock:
+            # 第一个点没有“之前”可比。之后每次变化都记一笔，包括回到 Nominal
+            if prev_level is not None and d["level"] is not None and d["level"] != prev_level:
+                _record(prev_level, d["level"], d["ts"])
+            if d["level"] is not None:
+                prev_level = d["level"]
+            history.append([row[c] if not isinstance(row[c], float) else round(row[c], 3) for c in COLS])
+            while history and history[0][0] < d["ts"] - HISTORY_SECONDS:
+                history.popleft()
+            state["detail"] = {"temps": groups}
+            state["error"] = None
+    raise RuntimeError(f"thermal_helper 退出了（返回码 {proc.wait()}）")
+
+
+def _loop(interval):
+    while True:
+        try:
+            _run(interval)
+        except Exception as e:      # 编译失败、helper 崩溃都带到页面上，过一会儿再试
+            with lock:
+                state["error"] = repr(e)
+        time.sleep(30)
+
+
+def start(interval):
+    state["interval"] = interval
+    events.extend(_load_events())
+    threading.Thread(target=_loop, args=(interval,), daemon=True).start()
+
+
+def payload(since=0.0):
+    """since 之后的点。页面第一次要全部，之后每次只要新增的那几个。"""
+    with lock:
+        return {
+            "cols": COLS, "levels": LEVELS,
+            "rows": [r for r in history if r[0] > since],
+            "events": events[-50:],
+            "interval": state["interval"], "error": state["error"], "detail": state["detail"],
+            "hw": {"n_p": collector.N_P, "n_e": collector.N_E,
+                   "p_max_ghz": max(collector.HW.get("freq_p_mhz") or [0]) / 1000,
+                   "e_max_ghz": max(collector.HW.get("freq_e_mhz") or [0]) / 1000},
+        }

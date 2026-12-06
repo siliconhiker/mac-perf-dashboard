@@ -10,3 +10,4 @@ bench/coreml/run
 bench/coreml/*.mlmodel
 bench/coreml/*.mlmodelc/
 bench/simd
+thermal_helper

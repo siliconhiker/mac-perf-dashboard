@@ -105,6 +105,22 @@ table.spec{min-width:640px;margin-top:10px}
 table.spec td{white-space:normal;font-size:13px}table.spec td:first-child{white-space:nowrap;font-weight:600}table.spec td:last-child{white-space:nowrap}table.spec tbody tr td:nth-child(3):not(:has(.src)){white-space:normal}
 #uarchTable td:last-child{white-space:normal}
 svg.sp{vertical-align:middle}
+
+#thermal{margin-bottom:12px}
+#thermal h2{display:flex;justify-content:space-between;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:none;padding:2px 10px;font-size:12px;color:var(--muted)}
+.seg button.on{background:var(--track);color:var(--text);font-weight:600}
+#thChart{display:block;width:100%;margin-top:4px}
+#thChart .ln{fill:none;stroke-width:1.6;stroke-linejoin:round}
+#thChart .lg{font-size:11.5px}
+.thcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:6px 28px;margin-top:6px}
+.thcols h3{font-size:12px;color:var(--muted);font-weight:600;margin:8px 0 4px}
+table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8px}
+.evt{font-size:13px;line-height:1.7}.evt .dim{margin-right:8px}
+.lv,.tile b .lv{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;font-weight:600;color:#fff}
+.tile b .lv{font-size:15px;padding:1px 10px}
+@media (prefers-color-scheme:dark){.lv,.tile b .lv{color:#161614}}
 </style>
 </head>
 <body>
@@ -142,6 +158,18 @@ svg.sp{vertical-align:middle}
     <div id="pmu"></div>
   </section>
 </div>
+
+<section class="card" id="thermal">
+  <h2><span>散热与降频</span>
+    <span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
+  <div class="tiles" id="thTiles"></div>
+  <svg id="thChart" role="img" aria-label="热压力等级、各簇频率、功率和温度随时间的变化"></svg>
+  <div class="thcols">
+    <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
+    <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
+  </div>
+  <p class="note">主信号是系统的热压力等级，和 <code>powermetrics</code> 里的 Current pressure level 是同一个值，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；“用到的最高档”下降而负载没变，就是被限频了；下面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。P 核、E 核功率只算得到当前用户的进程，会比实际偏小；整机功率是 SMC 的 <code>PSTR</code>。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+</section>
 
 <section class="card">
   <h2>各 App</h2>
@@ -617,6 +645,167 @@ document.querySelectorAll('#appTable th[data-help]').forEach(th => {
   th.addEventListener('mouseenter', () => showHelp(th));
   th.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
 });
+
+// ---- 散热与降频 --------------------------------------------------------------
+const TH = {rows: [], cols: {}, levels: [], events: [], win: 3600, interval: 5, hw: {}, detail: null, error: null, view: null};
+const LVC = ['--cpu', '--sched', '--stall', '--mem', '--mem'];     // 各等级的颜色：Nominal、Moderate、Heavy、Trapping、Sleeping
+const hm = (ts, sec) => new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
+const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || '未知'}</span>`;
+const span = s => s < 90 ? Math.round(s) + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时';
+
+// 把所选时间段压到最多 600 个点：数值取平均，等级取这一格里最高的，免得短暂的升级被平均掉
+function thBuckets(){
+  const c = TH.cols, t1 = TH.rows.length ? TH.rows[TH.rows.length - 1][0] : Date.now() / 1000;
+  // 记录还没攒满所选时间段时，横轴只画已有的部分（最少 5 分钟），免得曲线挤在右边一小条
+  const t0 = Math.max(t1 - TH.win, Math.min(t1 - 300, TH.rows.length ? TH.rows[0][0] - TH.interval : t1)), win = t1 - t0;
+  // 一格比采样间隔宽一半：采样有几十毫秒的漂移，格子和间隔一样宽的话偶尔会有一格落空
+  const n = Math.min(600, Math.max(1, Math.round(win / (TH.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
+  for (const r of TH.rows){
+    if (r[0] <= t0) continue;
+    const i = Math.min(n - 1, Math.floor((r[0] - t0) / w));
+    const b = out[i] || (out[i] = {n: 0, level: null, sum: {}, cnt: {}});
+    b.n++;
+    if (r[c.level] != null) b.level = Math.max(b.level ?? 0, r[c.level]);
+    for (const k in c){ if (k === 'ts' || k === 'level' || r[c[k]] == null) continue; b.sum[k] = (b.sum[k] || 0) + r[c[k]]; b.cnt[k] = (b.cnt[k] || 0) + 1; }
+  }
+  return {t0, t1, w, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w, level: b.level}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.cnt[k]}))))};
+}
+
+function thDraw(){
+  const svg = $('thChart'), W = Math.max(640, svg.clientWidth || 900), L = 40, R = 10, pw = W - L - R;
+  const B = thBuckets(), x = t => L + (t - B.t0) / (B.t1 - B.t0) * pw;
+  const panels = [
+    {title: '频率 GHz', h: 104, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_cap', '--p', 'P 簇用到的最高档', '3 3'], ['p_ghz', '--p', 'P 簇平均'], ['e_ghz', '--e', 'E 簇平均']]},
+    {title: '功率 W', h: 84, lines: [['w_sys', '--text', '整机'], ['w_p', '--p', 'P 核（当前用户的进程）'], ['w_e', '--e', 'E 核（当前用户的进程）']]},
+    {title: '温度 ℃', h: 104, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
+  ];
+  let y = 16, g = '', bands = '';
+  const top = y;
+  for (const p of panels){
+    const vals = B.pts.flatMap(b => b ? p.lines.map(l => b[l[0]]).filter(v => v != null) : []);
+    const lo = p.min ?? 0, raw = p.max || Math.max(1, ...vals), step = [1, 2, 5, 10, 20, 50].find(s => raw / s <= 5) || 50, hi = Math.ceil(raw / step) * step;
+    const y0 = y + 20, yy = v => y0 + p.h - (v - lo) / (hi - lo) * p.h;
+    g += `<text x="${L}" y="${y + 11}" class="lg" style="font-weight:600">${p.title}</text>`;
+    let lx = L + 62;
+    for (const [k, col, name, dash] of p.lines){
+      g += `<line x1="${lx}" x2="${lx + 16}" y1="${y + 7}" y2="${y + 7}" stroke="var(${col})" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ''}/><text x="${lx + 20}" y="${y + 11}" class="lg ax">${name}</text>`;
+      lx += 30 + name.length * 11.5;
+    }
+    for (let v = lo; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
+    for (const [k, col, name, dash] of p.lines){
+      let d = '', pen = false;
+      for (const b of B.pts){          // 没有数据的格子断开，不连成一条斜线
+        if (!b || b[k] == null){ pen = false; continue; }
+        d += `${pen ? 'L' : 'M'}${x(b.ts).toFixed(1)},${yy(Math.min(hi, b[k])).toFixed(1)}`; pen = true;
+      }
+      g += `<path class="ln" d="${d}" stroke="var(${col})" ${dash ? `stroke-dasharray="${dash}" stroke-width="1.1"` : ''}/>`;
+    }
+    p.y0 = y0; y = y0 + p.h + 14;
+  }
+  const bottom = y - 14;
+  // 热压力等级：顶上一条色带，离开 Nominal 的时段再铺一层贯穿三张图的底色
+  // 相邻同等级的格子并成一个矩形；一格一个半透明矩形的话，接缝处会叠出竖条纹
+  for (let i = 0; i < B.n; ){
+    const lv = B.pts[i] ? B.pts[i].level : null;
+    let j = i + 1;
+    while (j < B.n && (B.pts[j] ? B.pts[j].level : null) === lv) j++;
+    if (lv != null){
+      const bx = L + i * pw / B.n, bw = (j - i) * pw / B.n;
+      bands += `<rect x="${bx}" y="${top - 12}" width="${bw}" height="7" fill="var(${LVC[lv]})"/>`;
+      if (lv > 0) bands += `<rect x="${bx}" y="${top - 5}" width="${bw}" height="${bottom - top + 5}" fill="var(${LVC[lv]})" opacity="${lv > 1 ? .2 : .13}"/>`;
+    }
+    i = j;
+  }
+  const tick = [60, 120, 300, 600, 1800, 3600, 7200].find(s => (B.t1 - B.t0) / s <= 8);
+  const tz = new Date().getTimezoneOffset() * 60;
+  for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick)
+    g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${hm(t)}</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
+  svg.style.height = (bottom + 22) + 'px';
+  svg.innerHTML = bands + g + `<line id="thCur" class="guide" y1="${top - 12}" y2="${bottom}" style="display:none"/>`;
+  TH.view = {B, L, pw, W};
+}
+
+function thSummary(){
+  const c = TH.cols, last = TH.rows[TH.rows.length - 1];
+  if (TH.error && !last){ $('thTiles').innerHTML = `<div class="tile"><b>不可用</b><span>${esc(TH.error)}</span></div>`; return; }
+  if (!last) return;
+  const v = k => last[c[k]], tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
+  const since = TH.events.length ? TH.events[TH.events.length - 1].ts : null;
+  $('thTiles').innerHTML =
+    tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
+    tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
+    tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
+    tile(f(v('w_sys'), 1) + ' W', '整机功率') +
+    tile(f(v('t_p'), 0) + ' ℃', 'P 核最高温度') +
+    tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
+
+  // 每个等级：占了多少时间，以及 P 簇基本占满（平均至少四分之三的核在跑）时的频率。等级升高后这一栏变小，就是被限频的直接证据。
+  // 只看“有核在跑”不够：后台任务或者合盖前后只有一个核低频慢跑，那是调度的选择，不是被限
+  const t0 = last[0] - TH.win, acc = {};
+  for (const r of TH.rows){
+    if (r[0] <= t0 || r[c.level] == null) continue;
+    const a = acc[r[c.level]] || (acc[r[c.level]] = {n: 0, fn: 0, ghz: 0, cap: 0, w: 0, wn: 0});
+    a.n++;
+    if (r[c.p_cores] >= .75 * (TH.hw.n_p || 4) && r[c.p_ghz] != null){ a.fn++; a.ghz += r[c.p_ghz]; a.cap += r[c.p_cap]; }
+    if (r[c.w_sys] != null){ a.wn++; a.w += r[c.w_sys]; }
+  }
+  const tot = Object.values(acc).reduce((s, a) => s + a.n, 0);
+  $('thLevels').innerHTML = `<table class="mini"><thead><tr><th>等级</th><th>时间占比</th><th>P 簇占满时平均 GHz</th><th>占满时用到的最高档</th><th>整机平均 W</th></tr></thead><tbody>` +
+    Object.keys(acc).sort().map(l => { const a = acc[l]; return `<tr><td>${lvChip(+l)}</td><td class="num">${(100 * a.n / tot).toFixed(0)}%（${span(a.n * TH.interval)}）</td><td class="num">${a.fn ? (a.ghz / a.fn).toFixed(2) : '<span class="dim">没有占满过</span>'}</td><td class="num">${a.fn ? (a.cap / a.fn).toFixed(2) : '<span class="dim">–</span>'}</td><td class="num">${a.wn ? (a.w / a.wn).toFixed(1) : '–'}</td></tr>`; }).join('') + '</tbody></table>';
+
+  const ev = TH.events.slice(-8).reverse(), day = ts => new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ';
+  $('thEvents').innerHTML = ev.length ? ev.map((e, i) => {
+    const next = i === 0 ? null : ev[i - 1].ts;      // 这一档持续到下一次变化为止
+    return `<div><span class="dim num">${day(e.ts)}${hm(e.ts, true)}</span>${lvChip(e.from)} → ${lvChip(e.to)}<span class="dim" style="margin-left:8px">${next ? '持续 ' + span(next - e.ts) : '至今'}</span></div>`;
+  }).join('') : '<span class="dim">开始记录以来等级没有变过。</span>';
+}
+
+function thHover(ev){
+  const V = TH.view, svg = $('thChart'), tip = $('tip'), cur = document.getElementById('thCur');
+  if (!V || !cur) return;
+  const box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * V.W / box.width;
+  let i = Math.floor((px - V.L) / V.pw * V.B.n), b = null;
+  for (let d = 0; d < 6 && !b; d++) b = V.B.pts[i + d] || V.B.pts[i - d];       // 落在空格子上就取最近的一个
+  if (px < V.L || px > V.L + V.pw || !b){ thLeave(); return; }
+  const cx = V.L + (b.ts - V.B.t0) / (V.B.t1 - V.B.t0) * V.pw;
+  cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.style.display = '';
+  const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
+  tip.className = '';
+  tip.innerHTML = `<h4>${hm(b.ts, true)} ${b.level == null ? '' : lvChip(b.level)}</h4><dl>` +
+    row('P 簇频率', `${f(b.p_ghz, 2)} GHz，最高档 ${f(b.p_cap, 2)}，平均 ${f(b.p_cores, 1)} 个核在跑`) +
+    row('E 簇频率', `${f(b.e_ghz, 2)} GHz，最高档 ${f(b.e_cap, 2)}，平均 ${f(b.e_cores, 1)} 个核在跑`) +
+    row('功率', `整机 ${f(b.w_sys, 1)} W · P 核 ${f(b.w_p, 1)} · E 核 ${f(b.w_e, 1)}`) +
+    row('温度', `P 核 ${f(b.t_p, 0)} · E 核 ${f(b.t_e, 0)} · TVS ${f(b.t_skin, 1)} · 掌托 ${f(b.t_palm, 1)} · 电池 ${f(b.t_batt, 1)} ℃`) + '</dl>';
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = Math.max(8, Math.min(ev.clientY + 14, window.innerHeight - r.height - 12)) + 'px';
+}
+function thLeave(){ $('tip').style.display = 'none'; const cur = document.getElementById('thCur'); if (cur) cur.style.display = 'none'; }
+$('thChart').addEventListener('mousemove', thHover);
+$('thChart').addEventListener('mouseleave', thLeave);
+$('thWin').addEventListener('click', e => {
+  if (!e.target.dataset.s) return;
+  TH.win = +e.target.dataset.s;
+  $('thWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
+  thDraw(); thSummary();
+});
+window.addEventListener('resize', thDraw);
+
+async function thTick(){
+  try {
+    const since = TH.rows.length ? TH.rows[TH.rows.length - 1][0] : 0;
+    const p = await (await fetch('/api/thermal?since=' + since)).json();
+    p.cols.forEach((k, i) => TH.cols[k] = i);
+    Object.assign(TH, {levels: p.levels, events: p.events, interval: p.interval || 5, hw: p.hw, detail: p.detail, error: p.error});
+    TH.rows.push(...p.rows);
+    const cut = Date.now() / 1000 - 6 * 3600 - 60;
+    while (TH.rows.length && TH.rows[0][0] < cut) TH.rows.shift();
+    thDraw(); thSummary();
+  } catch (e) {}
+}
+(async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
 
 async function tick(){
   try { render(await (await fetch('/api/snapshot')).json()); }
