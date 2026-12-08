@@ -64,6 +64,7 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 .why{color:var(--muted);font-size:12px;white-space:normal;max-width:300px;text-align:left}
 .dim{color:var(--muted)}
 .note{color:var(--muted);font-size:12.5px;margin-top:10px}
+.clamp{border-left:3px solid var(--sched);padding:6px 10px;margin:0 0 10px;font-size:13px;line-height:1.6}
 code{font:12px ui-monospace,Menlo,monospace;background:var(--track);padding:1px 5px;border-radius:4px}
 details.arch{margin-top:12px}
 details.arch summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px}
@@ -176,6 +177,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
 <section class="card">
   <h2>各 App</h2>
+  <p id="clamp" class="clamp" hidden></p>
   <div class="tablewrap">
   <table id="appTable">
     <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:60px"><col style="width:60px"><col style="width:78px"><col style="width:84px"><col style="width:54px"><col></colgroup>
@@ -186,7 +188,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <tbody id="rows"></tbody>
   </table>
   </div>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。</p>
 </section>
 
 <details class="card arch" id="arch">
@@ -401,6 +403,9 @@ function render(s){
   if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
   const hw = s.hw, sys = s.system, m = sys.mem;
   verdicts = s.verdicts || verdicts;
+  const cl = s.clamp, clEl = $('clamp');
+  clEl.hidden = !cl;
+  if (cl) clEl.innerHTML = `<b>整机性能被限制：</b>至少从 ${new Date(cl.since*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} 起，P 簇整簇没有被使用，E 簇平均有 ${cl.e_cores.toFixed(1)} 个核在跑却一直停在最低档 ${cl.e_ghz.toFixed(2)} GHz。正常情况下有活干时 P 核会被唤醒、E 核也会升频。所以下面每个 App 的“排队”都偏高、等效 GHz 都是 ${cl.e_ghz.toFixed(2)}，这是系统层面的限速，不是某个 App 的问题。仪表盘读不到系统这样做的原因，常见的有低电量模式、电池供电能力不足、第三方电源管理工具。`;
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
   $('status').textContent = `每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
 
@@ -628,9 +633,9 @@ const HELP = {
   spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
   ipcp: ['IPC P', '在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。P 核最多每周期 10 条。显示“–”表示这个采样窗口里它没上过 P 核。'],
   ipce: ['IPC E', '在 E 核上每个时钟周期平均退休多少条指令。E 核最多每周期 6 条，所以它和 IPC P 不能直接比大小。'],
-  ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p>'],
+  ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p><p>调频是整簇一起调的，同一个簇里的核共用一个时钟和电压。所以几个只跑在 E 核上的 App 显示同一个数是正常的，那就是 E 簇当时所在的档位，最低档是 0.97。</p><p>轻的负载留在 E 核也是正常的：P 簇没活干时整簇断电，把它叫醒要付出唤醒延迟和漏电，调度器只在线程的 QoS 够高、或者 E 核忙不过来时才这样做。</p>'],
   mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
-  wait: ['排队', '<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p>'],
+  wait: ['排队', '<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p><p>如果几乎所有 App 的排队都在 90% 以上，问题在整机：要么可运行的线程远多于核数（终端里 <code>uptime</code> 的负载均值远大于 10），要么系统把 P 簇停用了，这时表格上方会有一条提示。</p>'],
   why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
 };
 function showHelp(th){

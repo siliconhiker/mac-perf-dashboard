@@ -33,7 +33,7 @@ def verdict_help():
     ]
 
 
-def user_rules(app, mem_pressure):
+def user_rules(app, mem_pressure, clamp=None):
     """先于默认规则执行的两条规则，返回 (标签, 颜色, 理由) 或 None。
 
     返回 None 时走下面的默认规则。app 的字段见 collector._diff。
@@ -46,7 +46,8 @@ def user_rules(app, mem_pressure):
         ghz = f"，等效 {app['ghz']:.2f} GHz" if app["ghz"] else ""
         return ("压在 E 核", "sched",
                 f"最忙的进程占一个核的 {app['peak_proc_pct']:.0f}%，但只有 {100 * p_share:.0f}% 时间在 P 核{ghz}；"
-                f"是 QoS 把它放在 E 核，换到 P 核大约快 2–3 倍")
+                + ("系统停用了整个 P 簇，所有 App 都一样，和它自己的 QoS 无关" if clamp
+                   else "是 QoS 把它放在 E 核，换到 P 核大约快 2–3 倍"))
 
     # 规则 2：P/E 两边都跑了不少，P 核 IPC 却没比 E 核高多少，而且绝对值很低。
     # bench/bench.c 实测：追指针（每次 load 都 miss 到内存）在 P 核和 E 核上都是 340–390 周期一次，
@@ -61,8 +62,9 @@ def user_rules(app, mem_pressure):
     return None
 
 
-def classify(app, mem_pressure=1):
-    custom = user_rules(app, mem_pressure)
+def classify(app, mem_pressure=1, clamp=None):
+    """clamp 是 thermal.clamp() 的结果：系统把 P 簇停用、E 簇压在最低档时不为 None。"""
+    custom = user_rules(app, mem_pressure, clamp)
     if custom:
         return custom
 
@@ -75,8 +77,11 @@ def classify(app, mem_pressure=1):
                 f"线程有 {app['pagewait_pct']:.0f}% 的墙钟时间卡在缺页上，属于内存容量瓶颈")
 
     if app["sched_wait"] > SCHED_WAIT_FRAC and cpu > 20:
-        return ("排队等核", "sched",
-                f"可运行时间里有 {100 * app['sched_wait']:.0f}% 在等调度，核不够用或被 QoS 压着")
+        if clamp:
+            cause = f"系统停用了 P 簇，所有线程挤在 {clamp['e_ghz']:.2f} GHz 的 E 核上，是整机被限速，不是这个 App 的问题"
+        else:
+            cause = "核不够用或被 QoS 压着"
+        return ("排队等核", "sched", f"可运行时间里有 {100 * app['sched_wait']:.0f}% 在等调度，{cause}")
 
     p_share = app["p_share"] or 0.0
     kind = "P" if p_share >= 0.5 else "E"

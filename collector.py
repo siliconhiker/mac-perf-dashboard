@@ -129,7 +129,8 @@ def _dvfs():
     import re
     import struct
     try:
-        out = subprocess.run(["ioreg", "-l", "-w0"], capture_output=True, text=True, timeout=15).stdout
+        out = subprocess.run(["ioreg", "-l", "-w0"], capture_output=True, timeout=15).stdout
+        out = out.decode("utf-8", "replace")    # 外设名里可能有非 UTF-8 字节，整段解码失败会让档位表读不出来
         tables = []
         for hexs in re.findall(r'"voltage-states\d+-sram" = <([0-9a-f]+)>', out):
             b = bytes.fromhex(hexs)

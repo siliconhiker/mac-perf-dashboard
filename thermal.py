@@ -182,6 +182,41 @@ def start(interval):
     threading.Thread(target=_loop, args=(interval,), daemon=True).start()
 
 
+CLAMP_SECONDS = 60
+
+
+def clamp_state(rows, e_floor, n_e, min_seconds=CLAMP_SECONDS):
+    """系统是否处在“性能被钳制”的状态：P 簇整簇不用，E 簇有活干却一直停在最低档。
+
+    平时 P 簇也会停几秒，E 簇没活干时也在最低档。所以分两步：先往回找“P 簇平均不到 0.05 个核
+    在跑、E 簇用到的最高档就是档位表最低档”连续成立的那一段，要够 min_seconds；再要求最近
+    min_seconds 里 E 簇平均至少有 1 个核在跑，也就是有活干却不升频（本机 6 小时的历史里，
+    平时只有 0.5 个核在跑时 E 簇每 5 秒也都会离开最低档）。返回 None 或
+    {"since", "e_ghz", "e_cores"}，since 是那一段的开头。
+    """
+    c = {n: i for i, n in enumerate(COLS)}
+    run = []
+    for r in reversed(rows):
+        if not ((r[c["p_cores"]] or 0) < 0.05 and r[c["e_cap"]] is not None and r[c["e_cap"]] <= e_floor * 1.01):
+            break
+        run.append(r)
+    if not run or run[0][0] - run[-1][0] < min_seconds:
+        return None
+    recent = [r[c["e_cores"]] or 0 for r in run if r[0] >= run[0][0] - min_seconds]
+    e_cores = sum(recent) / len(recent)
+    if e_cores < 1.0:
+        return None
+    return {"since": run[-1][0], "e_ghz": e_floor, "e_cores": e_cores}
+
+
+def clamp():
+    floor = min(collector.HW.get("freq_e_mhz") or [0]) / 1000
+    if not floor:
+        return None
+    with lock:
+        return clamp_state(list(history), floor, collector.N_E)
+
+
 def payload(since=0.0):
     """since 之后的点。页面第一次要全部，之后每次只要新增的那几个。"""
     with lock:

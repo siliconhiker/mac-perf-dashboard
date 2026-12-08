@@ -152,8 +152,10 @@ def loop(interval):
         try:
             snap = sampler.sample()
             pressure = snap["system"]["mem"]["pressure_level"]
+            clamp = thermal.clamp()
+            snap["clamp"] = clamp
             for app in snap["apps"]:
-                app["verdict"], app["tone"], app["why"] = classify(app, pressure)
+                app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
             snap["apps"] = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1][:60]
             budget = 40         # 每个采样周期最多新查 40 个，免得第一次把采样线程卡住；查过的走缓存
             for rank, app in enumerate(snap["apps"]):
