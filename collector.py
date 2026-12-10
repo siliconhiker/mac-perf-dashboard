@@ -325,8 +325,12 @@ class Sampler:
             else:   # 早就存在、只是刚变得可读：累计值不属于本窗口
                 d = dict.fromkeys(self._KEYS, 0)
             g = self._group_of(key, by_pid)
-            a = apps.setdefault(g, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0, "peak": 0})
+            a = apps.setdefault(g, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0, "peak": 0,
+                                                                  "wake_peak": 0, "wake_proc": ""})
             a["peak"] = max(a["peak"], d["user_time"] + d["system_time"])
+            if d["interrupt_wkups"] > a["wake_peak"]:     # 组里唤醒最多的那个进程，页面上点名用
+                a["wake_peak"] = d["interrupt_wkups"]
+                a["wake_proc"] = os.path.basename(self.meta[key][0])
             for k in self._KEYS:
                 a[k] += d[k]
             a["footprint"] += foot[key]
@@ -358,7 +362,12 @@ class Sampler:
                 "pagewait_pct": 100 * pgwait_s / dt,
                 "pageins_s": a["pageins"] / dt,
                 "disk_mb_s": (a["diskio_bytesread"] + a["diskio_byteswritten"]) / 2**20 / dt,
-                "wakeups_s": (a["pkg_idle_wkups"] + a["interrupt_wkups"]) / dt,
+                # interrupt_wkups 是全部唤醒；pkg_idle_wkups 是其中把整颗芯片从空闲叫醒的那部分，
+                # 是前者的子集（本机 850 个进程里没有一个后者更大），两者不能相加
+                "wakeups_s": a["interrupt_wkups"] / dt,
+                "idle_wakeups_s": a["pkg_idle_wkups"] / dt,
+                "wake_proc": a["wake_proc"], "wake_proc_s": a["wake_peak"] / dt,
+                "p_cpu_pct": 100 * pcpu_s / dt,
                 "mips": a["instructions"] / dt / 1e6,
             })
         out.sort(key=lambda r: -r["cpu_pct"])

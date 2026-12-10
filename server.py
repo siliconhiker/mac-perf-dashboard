@@ -156,7 +156,10 @@ def loop(interval):
             snap["clamp"] = clamp
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
-            snap["apps"] = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1][:60]
+            # 列表按 CPU 排好了。唤醒多的 App 往往 CPU 很低，单独保留前 20 个，免得被截掉
+            wakers = {id(a) for a in sorted(snap["apps"], key=lambda a: -a["wakeups_s"])[:20] if a["wakeups_s"] >= 1}
+            kept = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1 or id(a) in wakers]
+            snap["apps"] = [a for i, a in enumerate(kept) if i < 60 or id(a) in wakers]
             budget = 40         # 每个采样周期最多新查 40 个，免得第一次把采样线程卡住；查过的走缓存
             for rank, app in enumerate(snap["apps"]):
                 key = app.pop("key")
@@ -165,7 +168,7 @@ def loop(interval):
                 if ck not in appinfo._cache:
                     # 只给排在前面、页面上会显示的行查说明。后面那些多是一闪而过的系统小进程，
                     # 每个新名字都要起一次 man，累计下来比采样本身还费 CPU
-                    if budget == 0 or rank >= 35:
+                    if budget == 0 or (rank >= 35 and id(app) not in wakers):
                         continue
                     budget -= 1
                 info = appinfo.describe(*ck)
