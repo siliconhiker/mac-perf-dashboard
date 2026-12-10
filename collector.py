@@ -326,10 +326,15 @@ class Sampler:
                 d = dict.fromkeys(self._KEYS, 0)
             g = self._group_of(key, by_pid)
             a = apps.setdefault(g, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0, "peak": 0,
-                                                                  "wake_peak": 0, "wake_proc": ""})
+                                                                  "wake_peak": 0, "wake_proc": "", "p_wake": 0.0})
             a["peak"] = max(a["peak"], d["user_time"] + d["system_time"])
-            if d["interrupt_wkups"] > a["wake_peak"]:     # 组里唤醒最多的那个进程，页面上点名用
-                a["wake_peak"] = d["interrupt_wkups"]
+            # 内核不按核的类型分开记唤醒。这里按进程估算：它这段时间有多大比例的 CPU 时间花在 P 核上，
+            # 就认为有多大比例的唤醒落在 P 核上。完全没上过 P 核的进程是准的（0），两种核都跑的是估算。
+            ct = d["user_time"] + d["system_time"]
+            pw = d["interrupt_wkups"] * (d["user_ptime"] + d["system_ptime"]) / ct if ct > 0 else 0.0
+            a["p_wake"] += pw
+            if pw > a["wake_peak"]:     # 组里在 P 核上唤醒最多的那个进程，页面上点名用
+                a["wake_peak"] = pw
                 a["wake_proc"] = os.path.basename(self.meta[key][0])
             for k in self._KEYS:
                 a[k] += d[k]
@@ -366,6 +371,7 @@ class Sampler:
                 # 是前者的子集（本机 850 个进程里没有一个后者更大），两者不能相加
                 "wakeups_s": a["interrupt_wkups"] / dt,
                 "idle_wakeups_s": a["pkg_idle_wkups"] / dt,
+                "p_wakeups_s": a["p_wake"] / dt,
                 "wake_proc": a["wake_proc"], "wake_proc_s": a["wake_peak"] / dt,
                 "p_cpu_pct": 100 * pcpu_s / dt,
                 "mips": a["instructions"] / dt / 1e6,

@@ -182,18 +182,18 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 <section class="card">
   <h2>各 App</h2>
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="wake">唤醒</button><button data-sort="pcpu">P 核占用</button></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
   <div class="tablewrap">
   <table id="appTable">
     <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:60px"><col style="width:60px"><col style="width:78px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th data-help="wake">唤醒/秒</th><th class="l" data-help="why">依据</th>
+      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th data-help="wake">P 核唤醒/秒</th><th class="l" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“唤醒”或“P 核占用”。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
 </section>
 
 <details class="card arch" id="arch">
@@ -375,7 +375,7 @@ const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d
 const hist = new Map();
 const appByName = new Map();
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
-const SORTS = {cpu: a => a.cpu_pct, wake: a => a.wakeups_s, pcpu: a => a.p_cpu_pct};
+const SORTS = {cpu: a => a.cpu_pct, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
 let sortKey = localStorage.getItem('sortKey'), lastSnap = null;
 if (!SORTS[sortKey]) sortKey = 'cpu';
 let period = 5000;
@@ -468,7 +468,7 @@ function render(s){
       <td class="num">${f(a.ghz,2)}</td>
       <td class="num">${a.mem_gb.toFixed(2)} GB</td>
       <td class="num">${(100*a.sched_wait).toFixed(0)}%</td>
-      <td class="num wk" title="${a.wake_proc ? esc(a.wake_proc) + ' 最多，' + a.wake_proc_s.toFixed(0) + ' 次/秒' : ''}">${a.wakeups_s >= 0.5 ? a.wakeups_s.toFixed(0) + `<small>空闲 ${a.idle_wakeups_s.toFixed(0)}</small>` : '<span class="dim">–</span>'}</td>
+      <td class="num wk" title="${a.wake_proc ? esc(a.wake_proc) + ' 最多，约 ' + a.wake_proc_s.toFixed(0) + ' 次/秒' : ''}">${a.p_wakeups_s >= 0.5 ? a.p_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}<small>共 ${a.wakeups_s.toFixed(0)}</small></td>
       <td class="why">${esc(a.why)}</td></tr>`;
   }).join('');
   const live = new Set(s.apps.map(a => a.name));
@@ -650,7 +650,7 @@ const HELP = {
   ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p><p>调频是整簇一起调的，同一个簇里的核共用一个时钟和电压。所以几个只跑在 E 核上的 App 显示同一个数是正常的，那就是 E 簇当时所在的档位，最低档是 0.97。</p><p>轻的负载留在 E 核也是正常的：P 簇没活干时整簇断电，把它叫醒要付出唤醒延迟和漏电，调度器只在线程的 QoS 够高、或者 E 核忙不过来时才这样做。</p>'],
   mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
   wait: ['排队', '<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p><p>如果几乎所有 App 的排队都在 90% 以上，问题在整机：要么可运行的线程远多于核数（终端里 <code>uptime</code> 的负载均值远大于 10），要么系统把 P 簇停用了，这时表格上方会有一条提示。</p>'],
-  wake: ['唤醒/秒', () => `<p>这个 App 的进程每秒被中断或定时器叫醒多少次，是 ${secs()} 秒窗口里的平均值。后面小字“空闲”是其中把整颗芯片从空闲状态叫醒的次数，也就是没有别的活在跑、专门为它醒一次。</p><p>耗电主要看“空闲”这个数：核睡着时几乎不耗电，每被叫醒一次都要付出一次上电和重新入睡的开销，即使醒来只干几十微秒的活。CPU 占用很低、唤醒却上百的 App，就是让机器睡不踏实的那一类。</p><p>唤醒多不等于拉起了 P 核。要结合 CPU 条的橙色部分看，或者把排序切到“P 核占用”：唤醒多而且有明显 P 核时间的，才是频繁把 P 簇叫起来的。</p><p>数据来自内核给每个进程记的 <code>interrupt_wkups</code> 和 <code>pkg_idle_wkups</code>，不需要 sudo。小字“空闲”和 <code>top</code> 的 IDLEW、活动监视器的“闲置唤醒”是同一个数，在本机逐个进程对过，累计值完全相等。把鼠标停在数字上可以看 App 里是哪个进程唤醒最多。</p>`],
+  wake: ['P 核唤醒/秒', () => `<p>估算这个 App 每秒有多少次唤醒落在 P 核上，是 ${secs()} 秒窗口里的平均值。后面小字“共”是它在所有核上的唤醒总数。</p><p>为什么看这个：P 簇没活干时整簇断电，每把它叫起来一次都要付上电和重新入睡的开销，比叫醒 E 核贵得多。唤醒总数很高但这一列是“–”的 App，只是在不停地叫醒 E 核。</p><p><b>这是估算，不是直接读数。</b>内核只给每个进程记唤醒总数（<code>interrupt_wkups</code>），不按核的类型分开。这里按进程算：它这段时间的 CPU 时间有多大比例花在 P 核上，就认为有多大比例的唤醒落在 P 核上，再把 App 的各个进程加起来。完全没上过 P 核的进程是准的；P、E 两种核都跑的进程，如果它在 P 核上每次跑得久、在 E 核上每次跑得短，这个数会偏大。要精确的数只能用 root 抓调度事件。</p><p>把鼠标停在数字上可以看 App 里是哪个进程最多。</p>`],
   why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
 };
 function showHelp(th){

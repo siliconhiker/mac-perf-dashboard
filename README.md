@@ -83,7 +83,7 @@ sudo ./pmu_helper run/pmu.json 2      # 需要 root
 | 指标 | 来源 | 权限 |
 | --- | --- | --- |
 | 每进程周期数、指令数、P 核上的周期/指令、能耗、可运行时间、缺页等待 | `proc_pid_rusage(RUSAGE_INFO_V6)` | 自己的进程无需 sudo |
-| 每进程唤醒次数（表里的“唤醒/秒”） | 同上，`interrupt_wkups` 是全部唤醒，`pkg_idle_wkups` 是其中把芯片从空闲叫醒的部分（后者是前者的子集，不能相加）。实测 `pkg_idle_wkups` 的累计值和 `top -stats idlew` 逐进程完全相等，也就是活动监视器的“闲置唤醒”；没有 root，没有和 `sudo powermetrics --samplers tasks` 直接对比过 | 自己的进程无需 sudo |
+| 每进程唤醒次数（表里的“P 核唤醒/秒”和小字的总数） | 同上的 `interrupt_wkups`，是所有核上的唤醒总数；内核不按核的类型分开记。“P 核唤醒”是估算：逐进程用 唤醒总数 × P 核时间占比，再按 App 相加，没有 root 没法和调度事件对比。另一个字段 `pkg_idle_wkups` 是 `interrupt_wkups` 的子集，实测累计值和 `top -stats idlew` 逐进程完全相等 | 自己的进程无需 sudo |
 | 每核占用 | Mach `host_processor_info` | 无需 sudo |
 | 内存压力、压缩器、换页 | `vm_stat`、`kern.memorystatus_vm_pressure_level` | 无需 sudo |
 | 每核 PMU 事件（前后端停顿、L1D/L2/TLB miss、误预测） | 私有框架 kperf + kperfdata | root |
