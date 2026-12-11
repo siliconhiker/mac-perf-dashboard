@@ -202,7 +202,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <div><h3>其他已测电源轨（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">归属为推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
   </details>
 </section>
 
@@ -924,7 +924,7 @@ const PWL = [
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
 ];
-const PWTAG = {m: '实测', d: '差值', i: '归属为推断', x: '标定', e: '模型估算'};
+const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算'};
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
 
 function pwBuckets(){
