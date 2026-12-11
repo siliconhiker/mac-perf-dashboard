@@ -32,8 +32,9 @@ h1{font-size:19px;margin:0;font-weight:650}
 .core i{display:block;width:100%;transition:height .4s}
 .corelab{display:flex;gap:5px;margin-top:4px;font-size:11px;color:var(--muted);text-align:center}
 .corelab span{flex:1}
+.core.gpu,.corelab .gpu{margin-left:10px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
-.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right}
+.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;white-space:nowrap}
 .stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
 .stack i{display:block;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
@@ -152,31 +153,15 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <span class="sub" id="status">等待第一份采样…</span>
 </header>
 
-<section class="card" id="power">
-  <h2><span>整机功耗分解</span>
-    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
-  <div class="pwtree" id="pwTree"></div>
-  <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
-  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
-  <details id="pwMore">
-    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
-    <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
-    <div class="thcols">
-      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
-      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
-    </div>
-    <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
-  </details>
-</section>
-
 <div class="grid">
   <section class="card">
-    <h2>每核占用</h2>
+    <h2>每核占用 · GPU · 神经引擎</h2>
     <div class="cores" id="cores"></div>
     <div class="corelab" id="corelab"></div>
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
+      <dt>GPU 占用</dt><dd class="num" id="gpuUtil">–</dd>
+      <dt title="神经引擎没有公开的占用率读数，只能看芯片能耗模型给的功率，不干活时是 0">神经引擎功率</dt><dd class="num" id="aneW">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
     </dl>
   </section>
@@ -212,6 +197,24 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
   <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  </details>
+</section>
+
+<section class="card" id="power">
+  <h2><span>整机功耗分解</span>
+    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
+  <div class="pwtree" id="pwTree"></div>
+  <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
+  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
+  <details id="pwMore">
+    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
+    <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
+    <div class="thcols">
+      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
+      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
+    </div>
+    <div id="pwEnergy" class="note"></div>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
   </details>
 </section>
 
@@ -454,6 +457,14 @@ function renderPmu(pmu, hw){
   $('pmu').innerHTML = html;
 }
 
+// GPU 占用和神经引擎功率来自功耗采样（每 5 秒一个点），按给定时间段取平均；那边还没有数据时返回空
+function accelAvg(t0, t1){
+  const c = PW.cols, rows = (PW.rows || []).filter(r => r[0] > t0 - 3 && r[0] <= t1 + 3);
+  if (!c || !rows.length) return {gpu: null, ane: null};
+  const avg = k => { const v = rows.map(r => r[c[k]]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return {gpu: avg('gpu_util'), ane: avg('m_ane')};
+}
+
 function render(s){
   if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
   const hw = s.hw, sys = s.system, m = sys.mem;
@@ -464,8 +475,13 @@ function render(s){
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
   $('status').textContent = `每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
 
-  $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('');
-  $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('');
+  // 最后一根是 GPU：和 CPU 柱子同一个时间窗口，取这段时间里每 5 秒读一次的驱动占用率的平均
+  const g = accelAvg(s.ts - (s.interval || s.dt || 30), s.ts);
+  $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('') +
+    `<div class="core gpu" title="GPU: ${g.gpu == null ? '没有读数' : g.gpu.toFixed(0) + '%'}"><i style="height:${(g.gpu || 0).toFixed(1)}%;background:var(--mem)"></i></div>`;
+  $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span>';
+  $('gpuUtil').textContent = g.gpu == null ? '–' : `${g.gpu.toFixed(0)}%`;
+  $('aneW').textContent = g.ane == null ? '–' : `${g.ane.toFixed(2)} W`;
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
   $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
 
