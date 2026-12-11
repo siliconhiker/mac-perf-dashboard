@@ -908,7 +908,7 @@ function thDraw(){
 }
 
 // 电量和续航：剩余能量（电池管理芯片报的 mAh × 电压）除以最近 1 分钟的平均整机功率。
-// 整机功率用的是 PSTR，用电池且空闲时它比电池放电功率低 0.4–0.5 W，所以这里的时间略偏乐观
+// 用电池时整机功率就是电池放电功率 PPBR，和功耗分解同一个数
 function thBattery(c, last){
   const b = TH.battery;
   if (!b || b.percent == null) return '';

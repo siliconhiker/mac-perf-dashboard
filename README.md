@@ -36,7 +36,7 @@ sudo ./pmu_helper run/pmu.json 2      # 需要 root
 | --- | --- |
 | 热压力等级（Nominal / Moderate / Heavy / Trapping / Sleeping） | notify 键 `com.apple.system.thermalpressurelevel`，按公开资料它就是 `sudo powermetrics -s thermal` 里 Current pressure level 的来源；这里没有 root，没有直接对比过 |
 | P 簇、E 簇的平均频率和用到的最高档 | IOReport 的 `CPU Stats / CPU Complex Performance States`：各簇在每个调频档位上的停留时间，档位对应的频率用 ioreg 里的调频表 |
-| 整机功率 | SMC 键 `PSTR` |
+| 整机功率 | 用电池时是 SMC 键 `PPBR`（电池放电功率，和功耗分解同一个数）；接电源时退回 `PSTR` |
 | P 核、E 核功率 | 所有可读进程的 `ri_penergy_nj`、`ri_energy_nj` 增量之和，只包含当前用户的进程，比实际偏小 |
 | 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`TVS0/1`、`Ts0P/Ts1P`（掌托）、`TB*T`（电池），每组取最大值 |
 
