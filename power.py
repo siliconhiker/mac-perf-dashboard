@@ -5,8 +5,8 @@
     整机（实测）                    PPBR，电池放电功率
     ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
     │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
-    │   ├─ 内存（模型）              CLPC 隐藏能耗通道的 DRAM + DCS，芯片自己按模型算的，不是传感器
-    │   └─ 主轨其余（差值）          PMVC − 各路之和 − 内存：SSD、无线、转换损耗，没有单独的传感器
+    │   │   └─ 其中内存               PP4b + PP2b + PP9b，拷内存对纯计算时只有这三路跟着涨
+    │   └─ 主轨其余（差值）          PMVC − 各路之和：SSD、无线、转换损耗，没有单独的传感器
     ├─ USB-C 向外供电（实测）         电池管理芯片报的各口输出功率，从主轨之外取电
     └─ 屏幕及主轨之外（差值）         PPBR − PMVC − USB-C：实测只随亮度变，不随 CPU / GPU / SSD 负载变
 
@@ -30,16 +30,21 @@ HISTORY_SECONDS = 6 * 3600
 RAILS = {
     "cpu_p": "PP0b",    # 1 / 4 个 P 核跑满时 3.8 / 9.8 W，电压升到 1.0 V；E 核和 GPU 负载下不动
     "cpu_e": "PPbb",    # 10 个线程跑满（6 个落在 E 核）时 1.7 W，电压 0.65 → 0.95 V；只有 P 核跑时不动
-    "sram": "PP7b",     # 电压跟着 P 核那一路走，内存带宽压力下比纯计算高一倍（1.75 对 0.77 W）
+    "sram": "PP7b",     # 电压跟着 P 核那一路走。早先以为它随内存带宽涨，那次其实在换页，见 README
     "gpu": "PP1b",      # Core ML 跑在 GPU 上时 14.3 W，其他负载下停在 0.8 W
 }
+# 内存的电源轨。4 线程拷内存（80–104 GB/s）对 4 线程纯计算交替三轮，只有这三路跟着涨：
+# PP4b（1.03–1.05 V，几乎不随负载变，像 LPDDR5X 颗粒的 VDD2H）+1.8–2.2 W，PP2b（约 0.85 V）+0.8 W，
+# PP9b（0.85–0.91 V）+0.5–0.7 W。后两路分不清是颗粒还是 SoC 里的内存控制器 / 物理层，都算内存
+MEM_RAILS = ("PP4b", "PP2b", "PP9b")
 
 COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
         "bright", "disk_r", "disk_w", "net",        # 亮度 0–1；磁盘读、写和网络收发，MB/s
         "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
-        "dram", "m_cpu", "m_ane", "m_pkg",
-        "usb"]                                      # USB-C 口向外供电          # dram = DRAM + DCS（内存颗粒和内存控制器一侧）
+        "m_dram", "m_cpu", "m_ane", "m_pkg",        # m_dram = 模型的 DRAM + DCS，只用来对照
+        "usb",                                      # USB-C 口向外供电
+        "dram"]                                     # 内存，实测的三路电源轨之和
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None}
@@ -73,14 +78,15 @@ def split(smc, clpc=None, usb=0.0):
     out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac)}
     for name, key in RAILS.items():
         out[name] = rails.get(key, 0.0)
-    out["rails_other"] = sum(v for k, v in rails.items() if k not in RAILS.values())
+    out["dram"] = sum(rails.get(k, 0.0) for k in MEM_RAILS)
+    named = set(RAILS.values()) | set(MEM_RAILS)
+    out["rails_other"] = sum(v for k, v in rails.items() if k not in named)
     out["rest"] = main - sum(rails.values())
     if clpc:
-        out.update(gpu_model=clpc.get("gpu"), m_cpu=clpc.get("cpu"), m_ane=clpc.get("ane"), m_pkg=clpc.get("pkg"))
-        # 内存不知道走哪一路电源轨，按“在主轨其余里”处理，从差值里划出来。如果它其实在某一路已测的轨里，
-        # 这一块就重复算了，主轨其余相应偏小；上限是模型给的这个数（实测最大 1.4 W）
-        out["dram"] = min(max(0.0, out["rest"]), clpc.get("dram", 0.0) + clpc.get("dcs", 0.0))
-        out["rest"] -= out["dram"]
+        # 芯片自报的能耗模型只放着对照，不参与分解。以前内存用的是模型值、从主轨其余里扣，
+        # 而它实际走的三路轨已经算在各路之和里，等于算了两遍
+        out.update(gpu_model=clpc.get("gpu"), m_cpu=clpc.get("cpu"), m_ane=clpc.get("ane"), m_pkg=clpc.get("pkg"),
+                   m_dram=clpc.get("dram", 0.0) + clpc.get("dcs", 0.0))
     return out
 
 
@@ -156,5 +162,5 @@ def payload(since=0.0):
         return {
             "cols": COLS, "rows": [r for r in history if r[0] > since],
             "interval": state["interval"], "error": state["error"], "rails": state["rails"],
-            "rail_keys": RAILS, "calib": _calib(), "energy": _energy(),
+            "rail_keys": RAILS, "mem_keys": MEM_RAILS, "calib": _calib(), "energy": _energy(),
         }

@@ -202,7 +202,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <div><h3>其他已测电源轨（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">归属为推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；<span class="tag e">模型估算</span>是芯片自己按模型算出来的能耗，读自 AppleCLPC 驱动的隐藏通道（通道号来自 macmon 对固件的逆向），只有内存这一块用了它；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">归属为推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
   </details>
 </section>
 
@@ -867,15 +867,15 @@ async function thTick(){
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
 
 // ---- 整机功耗分解 ------------------------------------------------------------
-const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, calib: null, energy: null, error: null, view: null};
+const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null};
 // 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
 const PWL = [
   {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
   {k: 'cpu_e', name: 'E 核', col: '--e', tag: 'i'},
   {k: 'sram', name: 'P 簇缓存', col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
+  {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
   {k: 'rails_other', name: '其他已测电源轨', col: '--mixed', tag: 'm'},
-  {k: 'dram', name: '内存', col: '--stall', tag: 'e'},
   {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
@@ -945,13 +945,13 @@ function pwSummary(){
   if (!recent.length){ $('pwTiles').innerHTML = tile('不可用', esc(PW.error || '还没有读数')); return; }
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
-  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('rails_other');
+  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('rails_other');
   const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), off = v('off');
   const io = v('disk_r') + v('disk_w');
   $('pwTiles').innerHTML =
     tile(f(total, 1) + ' W', `整机${pwTag('m')}<br>${ac ? '接着电源，读 PSTR（未验证）' : '电池放电功率 PPBR'}`) +
     tile(f(soc, 1) + ' W', `已测电源轨合计${pwTag('m')}<br>P 核 ${f(v('cpu_p'), 1)} · E 核 ${f(v('cpu_e'), 1)} · GPU ${f(v('gpu'), 1)}`) +
-    tile(f(v('dram'), 2) + ' W', `内存${pwTag('e')}<br>DRAM + DCS，芯片自报`) +
+    tile(f(v('dram'), 2) + ' W', `内存${pwTag('i')}<br>${(PW.memKeys || []).join(' + ')}` + (v('m_dram') ? `；芯片自报 ${v('m_dram').toFixed(2)} W` : '')) +
     tile(f(v('rest'), 1) + ' W', `主轨其余${pwTag('d')}<br>磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s`) +
     tile(f(off, 1) + ' W', `屏幕及主轨之外${pwTag('d')}<br>亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `，标定曲线上是 ${exp.toFixed(1)} W`)) +
     (base == null ? '' : tile(f(Math.max(0, off - base), 1) + ' W', `其中随亮度变化的部分${pwTag('x')}<br>减去亮度为 0 时的 ${base.toFixed(1)} W`));
@@ -961,11 +961,11 @@ function pwSummary(){
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
-    sram: `<code>${rk.sram}</code>。电压跟着 P 核那一路走（0.8 → 1.05 V），4 线程拷内存时 1.75 W，4 线程纯计算时 0.77 W。按这个行为推断是 P 簇的缓存一类，证据最弱`,
+    sram: `<code>${rk.sram}</code>。电压跟着 P 核那一路走（0.8 → 1.05 V），按这个行为推断是 P 簇的缓存一类，证据最弱。早先一次拷内存测试里它升到 1.75 W，但那次其实在换页；受控的拷内存测试里它基本不动（见 README“内存的电源轨”）`,
     gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 17.7 W，这一路实测 13.0 W，模型加上 CPU 之后比整个主电源轨还大，所以堆叠图用实测的轨` : ''),
-    rails_other: '其余 25 路电源轨的和，逐个读数见下。跑 Neural Engine 时 <code>PP2b</code>、<code>PP4b</code> 各升到 0.6 W 左右，写 SSD 时各 0.3 W，没法干净地归到某个模块。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
-    dram: `CLPC 隐藏能耗通道的 DRAM + DCS，是芯片自己按模型算的，不是传感器。空闲 0.26 W，GPU 跑满 1.1 W，Neural Engine 跑满 1.4 W；它和内存带宽的关系还没有定论（两次测试结果相反，见 README），只能当量级看。不知道内存走哪一路电源轨，这里按“在主轨其余里”从差值中划出来`,
-    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨，再减去内存那一块。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
+    rails_other: '其余 22 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
+    dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。4 线程拷内存（80–104 GB/s）和 4 线程纯计算交替三轮，只有这三路跟着涨：<code>PP4b</code> +1.8–2.2 W（电压 1.03–1.05 V，几乎不随负载变，对得上 LPDDR5X 颗粒的 VDD2H），<code>PP2b</code> +0.8 W，<code>PP9b</code> +0.5–0.7 W（都在 0.85–0.9 V）。后两路分不清是内存颗粒还是 SoC 里的内存控制器、物理层，都算在内存里。跑 Neural Engine、写 SSD 时它们也会升，因为这些负载都大量走内存。CLPC 模型（芯片自报的 DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数，留在下面那一块里',
     off: '整机减去主电源轨，再减去 USB-C 向外供电。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
@@ -984,11 +984,11 @@ function pwSummary(){
       `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} 在本机扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以重做）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数；40% 到 50% 之间有一个台阶。</div>`;
   } else $('pwCalib').innerHTML = '<span class="dim">还没有标定。用电池时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
 
-  const named = new Set(Object.values(rk)), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
+  const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
   $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
   const e = PW.energy;
-  $('pwEnergy').innerHTML = !e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在本机读不到：不带 root、带 root（2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。内存用的是 CLPC 那一组隐藏通道，里面没有显示引擎。'
+  $('pwEnergy').innerHTML = !e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在本机读不到：不带 root、带 root（2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。内存改用实测的三路电源轨；CLPC 那一组隐藏通道只作对照，里面也没有显示引擎。'
     : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
     : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
 }
@@ -1028,7 +1028,7 @@ async function pwTick(){
     const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/power?since=' + since)).json();
     p.cols.forEach((k, i) => PW.cols[k] = i);
-    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, calib: p.calib, energy: p.energy, error: p.error});
+    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error});
     PW.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();
