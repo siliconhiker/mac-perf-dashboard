@@ -3,7 +3,7 @@
 //   clang -O2 -o power_helper power_helper.c -framework CoreFoundation -framework IOKit \
 //         -framework CoreGraphics -F/System/Library/PrivateFrameworks -framework DisplayServices -lIOReport
 //   ./power_helper 5                  # 不需要 root。每 5 秒一行 JSON：SMC 各路功率（周期内每秒读一次取平均）、
-//                                     # 屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
+//                                     # CLPC 的能耗模型、屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
 //   ./power_helper --brightness [v]   # 打印当前亮度（0–1）；带参数时再把亮度设成 v。标定屏幕用
 //   sudo ./power_helper --energy run/energy.json 5
 //                                     # 需要 root。把 IOReport “Energy Model” 组各通道的平均功率写进文件。
@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -137,6 +138,50 @@ static void net_bytes(unsigned *in, unsigned *out) {
     freeifaddrs(ifa0);
 }
 
+// ---- CLPC 的隐藏能耗通道 -------------------------------------------------------
+// macOS 27 上 “Energy Model” 组的计数器要私有 entitlement 才会刷新（带 root 也不行，本机实测）。
+// AppleCLPC 驱动另有一组不出现在 IOReportCopyAllChannels 里的能耗通道，知道通道号就能订阅，不需要 root。
+// 做法和通道号来自 macmon（src/clpc.rs、docs/clpc-discovery.md）：通道号 = (表内序号 << 32) | 32 位标识，
+// 是它从固件里逆出来的，每种芯片、每个大版本都不一样。这里只收了本机这一种：M5（T8142），macOS 27。
+// 这些数是芯片自己按模型算的能耗，不是传感器。
+static const struct { uint64_t id; const char *name; } CLPC_T8142_27[] = {
+    {0x1043708744ULL, "cpu"}, {0x196a010933ULL, "gpu"}, {0x18bc5efdf0ULL, "ane"},
+    {0x1ae13633aaULL, "dram"}, {0x1b2b8d7fecULL, "dcs"}, {0x09a65ab9a8ULL, "pkg"},
+};
+
+static CFNumberRef num64(int64_t v) { return CFNumberCreate(NULL, kCFNumberSInt64Type, &v); }
+
+static CFMutableDictionaryRef clpc_channels(void) {
+    io_service_t svc = IOServiceGetMatchingService(0, IOServiceMatching("AppleCLPC"));
+    if (!svc) return NULL;
+    uint64_t driver = 0;
+    char bundle[128] = "", os[32] = "";
+    size_t n = sizeof os;
+    CFStringRef b = IORegistryEntryCreateCFProperty(svc, CFSTR("CFBundleIdentifier"), NULL, 0);
+    if (b && CFGetTypeID(b) == CFStringGetTypeID()) CFStringGetCString(b, bundle, sizeof bundle, kCFStringEncodingUTF8);
+    sysctlbyname("kern.osproductversion", os, &n, NULL, 0);
+    // 换了芯片或者系统大版本，通道号就对不上了，宁可不读
+    if (IORegistryEntryGetRegistryEntryID(svc, &driver) || strcmp(bundle, "com.apple.driver.AppleT8142CLPC") || strncmp(os, "27.", 3))
+        return NULL;
+    CFMutableArrayRef arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    for (size_t i = 0; i < sizeof(CLPC_T8142_27) / sizeof(CLPC_T8142_27[0]); i++) {
+        // IOReportTypes.h：简单整数、功率类、一个元素；单位 nJ
+        CFTypeRef leg[3] = {num64(CLPC_T8142_27[i].id), num64(1LL | (2LL << 16) | (1LL << 32)),
+                            CFStringCreateWithCString(NULL, CLPC_T8142_27[i].name, kCFStringEncodingUTF8)};
+        CFArrayRef legend = CFArrayCreate(NULL, leg, 3, &kCFTypeArrayCallBacks);
+        CFTypeRef ik[1] = {CFSTR("IOReportChannelUnit")}, iv[1] = {num64((3LL << 56) | (118LL << 32))};
+        CFDictionaryRef info = CFDictionaryCreate(NULL, ik, iv, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFTypeRef k[6] = {CFSTR("DriverID"), CFSTR("DriverName"), CFSTR("IOReportGroupName"), CFSTR("IOReportSubGroupName"),
+                          CFSTR("IOReportChannelInfo"), CFSTR("LegendChannel")};
+        CFTypeRef v[6] = {num64(driver), CFSTR("AppleCLPC"), CFSTR("CLPC"), CFSTR("Energy Counters"), info, legend};
+        CFDictionaryRef d = CFDictionaryCreate(NULL, k, v, 6, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFArrayAppendValue(arr, CFDictionaryCreateMutableCopy(NULL, 0, d));     // IOReport 会往通道字典里写缓存，要可变的
+    }
+    CFMutableDictionaryRef want = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFDictionarySetValue(want, CFSTR("IOReportChannels"), arr);
+    return want;
+}
+
 static double now(void) {
     struct timeval tv;
     gettimeofday(&tv, NULL);
@@ -206,11 +251,10 @@ int main(int argc, char **argv) {
     if (interval < 1) interval = 1;
     smc_init();
     setvbuf(stdout, NULL, _IOLBF, 0);
-    // 能耗模型里只有 “GPU Energy” 这一个通道不带 root 也在走，拿来和 GPU 那一路电源轨对照
     IOReportSubscriptionRef sub = NULL;
     CFMutableDictionaryRef subbed = NULL;
-    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("Energy Model"), NULL, 0, 0, 0);
-    if (ch) sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &subbed, 0, NULL);
+    CFMutableDictionaryRef want = clpc_channels();
+    if (want) sub = IOReportCreateSubscription(NULL, want, &subbed, 0, NULL);
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
     double t_prev = now();
     for (;;) {
@@ -230,12 +274,15 @@ int main(int argc, char **argv) {
         if (prev && cur) {
             CFDictionaryRef delta = IOReportCreateSamplesDelta(prev, cur, NULL);
             CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+            printf(",\"clpc\":{");
             for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
                 CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
                 char name[64];
-                if (!strcmp(cstr(IOReportChannelGetChannelName(it), name, sizeof name), "GPU Energy"))     // 单位 nJ
-                    printf(",\"gpu_model_w\":%.4f", IOReportSimpleGetIntegerValue(it, 0) * 1e-9 / dt);
+                double w = IOReportSimpleGetIntegerValue(it, 0) * 1e-9 / dt;       // 单位 nJ
+                if (!(w >= 0 && w < 500)) w = 0;        // 计数器复位时增量是负的
+                printf("%s\"%s\":%.4f", i ? "," : "", cstr(IOReportChannelGetChannelName(it), name, sizeof name), w);
             }
+            printf("}");
             if (delta) CFRelease(delta);
         }
         if (prev) CFRelease(prev);

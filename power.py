@@ -5,7 +5,8 @@
     整机（实测）                    PPBR，电池放电功率
     ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
     │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
-    │   └─ 主轨其余（差值）          PMVC − 各路之和：DRAM、SSD、无线、转换损耗，没有单独的传感器
+    │   ├─ 内存（模型）              CLPC 隐藏能耗通道的 DRAM + DCS，芯片自己按模型算的，不是传感器
+    │   └─ 主轨其余（差值）          PMVC − 各路之和 − 内存：SSD、无线、转换损耗，没有单独的传感器
     └─ 屏幕及主轨之外（差值）         PPBR − PMVC：实测只随亮度变，不随 CPU / GPU / SSD 负载变
 
 对应关系的实验记录在 README 的“整机功耗分解”一节。
@@ -35,7 +36,8 @@ RAILS = {
 COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
         "bright", "disk_r", "disk_w", "net",        # 亮度 0–1；磁盘读、写和网络收发，MB/s
-        "ac", "gpu_model"]                          # 是否接着电源；IOReport 能耗模型给的 GPU 功率
+        "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
+        "dram", "m_cpu", "m_ane", "m_pkg"]          # dram = DRAM + DCS（内存颗粒和内存控制器一侧）
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None}
@@ -54,8 +56,8 @@ def is_rail(key):
     return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
 
 
-def split(smc):
-    """一组 SMC 读数 -> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
+def split(smc, clpc=None):
+    """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
     # 用电池时 PPBR 就是整机。接电源时 PPBR 变成充电功率，退回用 PSTR；那条路径还没有实测过
     ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
@@ -68,6 +70,12 @@ def split(smc):
         out[name] = rails.get(key, 0.0)
     out["rails_other"] = sum(v for k, v in rails.items() if k not in RAILS.values())
     out["rest"] = main - sum(rails.values())
+    if clpc:
+        out.update(gpu_model=clpc.get("gpu"), m_cpu=clpc.get("cpu"), m_ane=clpc.get("ane"), m_pkg=clpc.get("pkg"))
+        # 内存不知道走哪一路电源轨，按“在主轨其余里”处理，从差值里划出来。如果它其实在某一路已测的轨里，
+        # 这一块就重复算了，主轨其余相应偏小；上限是模型给的这个数（实测最大 1.4 W）
+        out["dram"] = min(max(0.0, out["rest"]), clpc.get("dram", 0.0) + clpc.get("dcs", 0.0))
+        out["rest"] -= out["dram"]
     return out
 
 
@@ -79,11 +87,10 @@ def _run(interval):
         d = json.loads(line)
         row = dict.fromkeys(COLS)
         row["ts"] = d["ts"]
-        parts = split(d["smc"])
+        parts = split(d["smc"], d.get("clpc"))
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
-        row["gpu_model"] = d.get("gpu_model_w")
         if prev:
             mb = d["dt"] * 1e6
             row["disk_r"] = max(0, d["disk_r"] - prev["disk_r"]) / mb
