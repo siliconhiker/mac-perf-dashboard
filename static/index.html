@@ -199,7 +199,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
     <div class="thcols">
       <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
-      <div><h3>其他已测电源轨（按 SMC 键名）</h3><div id="pwRails"></div></div>
+      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
     <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
@@ -919,7 +919,7 @@ const PWL = [
   {k: 'sram', name: 'P 簇缓存', col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
   {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
-  {k: 'rails_other', name: '其他已测电源轨', col: '--mixed', tag: 'm'},
+  {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
   {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
@@ -994,7 +994,7 @@ function pwSummary(){
   const io = v('disk_r') + v('disk_w');
   $('pwTiles').innerHTML =
     tile(f(total, 1) + ' W', `整机${pwTag('m')}<br>${ac ? '接着电源，读 PSTR（未验证）' : '电池放电功率 PPBR'}`) +
-    tile(f(soc, 1) + ' W', `已测电源轨合计${pwTag('m')}<br>P 核 ${f(v('cpu_p'), 1)} · E 核 ${f(v('cpu_e'), 1)} · GPU ${f(v('gpu'), 1)}`) +
+    tile(f(soc, 1) + ' W', `有单独读数的部件${pwTag('m')}<br>P 核 ${f(v('cpu_p'), 1)} · E 核 ${f(v('cpu_e'), 1)} · GPU ${f(v('gpu'), 1)}`) +
     tile(f(v('dram'), 2) + ' W', `内存${pwTag('i')}<br>${(PW.memKeys || []).join(' + ')}` + (v('m_dram') ? `；芯片自报 ${v('m_dram').toFixed(2)} W` : '')) +
     tile(f(v('rest'), 1) + ' W', `主轨其余${pwTag('d')}<br>磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s`) +
     tile(f(off, 1) + ' W', `屏幕及主轨之外${pwTag('d')}<br>亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `，标定曲线上是 ${exp.toFixed(1)} W`)) +
