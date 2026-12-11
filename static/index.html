@@ -922,7 +922,7 @@ const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {
 const PWL = [
   {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
   {k: 'cpu_e', name: 'E 核', col: '--e', tag: 'i'},
-  {k: 'sram', name: 'P 簇缓存', col: '--sched', tag: 'i'},
+  {k: 'sram', name: 'CPU 缓存', col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
   {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
   {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
@@ -1038,7 +1038,7 @@ function pwSummary(){
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
-    sram: `<code>${rk.sram}</code>。电压跟着 P 核那一路走（0.8 → 1.05 V），按这个行为推断是 P 簇的缓存一类，证据最弱。早先一次拷内存测试里它升到 1.75 W，但那次其实在换页；受控的拷内存测试里它基本不动（见 README“内存的电源轨”）`,
+    sram: `<code>${rk.sram}</code>。电压约等于 P 核、E 核两路里较高的那个再加 0.06 V，P 核压得很低时它停在 0.77–0.85 V 不再往下，像是缓存 SRAM 的单独供电（SRAM 有最低可用电压）。P 核完全空闲、只有 E 核在高频跑时，它也有 0.77–0.90 W，所以按两簇共用算，叫 CPU 缓存。这是推断，E 核单独跑的样本只有几秒（调度器不让线程只待在 E 核上），证据仍然最弱。早先一次拷内存测试里它升到 1.75 W，但那次其实在换页；受控的拷内存测试里它基本不动（见 README“内存的电源轨”）`,
     gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 17.7 W，这一路实测 13.0 W，模型加上 CPU 之后比整个主电源轨还大，所以堆叠图用实测的轨` : ''),
     rails_other: '其余 22 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。4 线程拷内存（80–104 GB/s）和 4 线程纯计算交替三轮，只有这三路跟着涨：<code>PP4b</code> +1.8–2.2 W（电压 1.03–1.05 V，几乎不随负载变，对得上 LPDDR5X 颗粒的 VDD2H），<code>PP2b</code> +0.8 W，<code>PP9b</code> +0.5–0.7 W（都在 0.85–0.9 V）。后两路分不清是内存颗粒还是 SoC 里的内存控制器、物理层，都算在内存里。跑 Neural Engine、写 SSD 时它们也会升，因为这些负载都大量走内存。CLPC 模型（芯片自报的 DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
