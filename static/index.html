@@ -161,7 +161,6 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt title="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
-      <dt title="GPU 不在关断档的时间比例；平均频率按在跑的时间加权">GPU 在跑 · 频率</dt><dd class="num" id="gpuBusy">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
     </dl>
   </section>
@@ -474,7 +473,6 @@ function gpuShow(){
   bar.title = 'GPU 使用率（按最高频率折算）: ' + (g.use == null ? '没有读数' : (100 * g.use).toFixed(0) + '%');
   bar.firstChild.style.height = (100 * (g.use || 0)).toFixed(1) + '%';
   $('gpuUse').textContent = g.use == null ? '–' : `${(100 * g.use).toFixed(0)}%`;
-  $('gpuBusy').textContent = g.busy == null ? '–' : `${(100 * g.busy).toFixed(0)}%` + (g.ghz ? ` · ${g.ghz.toFixed(2)} / ${TH.hw.gpu_max_ghz.toFixed(2)} GHz` : '');
 }
 let lastInterval = null;
 
