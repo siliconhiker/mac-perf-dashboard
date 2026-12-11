@@ -152,6 +152,24 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <span class="sub" id="status">等待第一份采样…</span>
 </header>
 
+<section class="card" id="power">
+  <h2><span>整机功耗分解</span>
+    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
+  <div class="pwtree" id="pwTree"></div>
+  <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
+  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
+  <details id="pwMore">
+    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
+    <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
+    <div class="thcols">
+      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
+      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
+    </div>
+    <div id="pwEnergy" class="note"></div>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
+  </details>
+</section>
+
 <div class="grid">
   <section class="card">
     <h2>每核占用</h2>
@@ -183,7 +201,10 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <h2><span>散热与降频</span>
     <span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
   <div class="tiles" id="thTiles"></div>
-  <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
+  <details id="thCurves">
+    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
+    <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
+  </details>
   <details id="thMore">
     <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
   <div class="thcols">
@@ -194,23 +215,6 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </details>
 </section>
 
-<section class="card" id="power">
-  <h2><span>整机功耗分解</span>
-    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
-  <div class="pwtree" id="pwTree"></div>
-  <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
-  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
-  <details id="pwMore">
-    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
-    <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
-    <div class="thcols">
-      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
-      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
-    </div>
-    <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
-  </details>
-</section>
 
 <section class="card">
   <h2>各 App</h2>
@@ -974,6 +978,8 @@ function thHover(ev){
   tip.style.top = Math.max(8, Math.min(ev.clientY + 14, window.innerHeight - r.height - 12)) + 'px';
 }
 function thLeave(){ $('tip').style.display = 'none'; const cur = document.getElementById('thCur'); if (cur) cur.style.display = 'none'; }
+// 曲线默认折叠，折叠时量不到宽度，展开时按实际宽度重画
+$('thCurves').addEventListener('toggle', () => { if ($('thCurves').open) thDraw(); });
 $('thChart').addEventListener('mousemove', thHover);
 $('thChart').addEventListener('mouseleave', thLeave);
 $('thWin').addEventListener('click', e => {
