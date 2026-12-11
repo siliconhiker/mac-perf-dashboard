@@ -961,11 +961,11 @@ function pwSummary(){
     sram: `<code>${rk.sram}</code>。电压跟着 P 核那一路走（0.8 → 1.05 V），4 线程拷内存时 1.75 W，4 线程纯计算时 0.77 W。按这个行为推断是 P 簇的缓存一类，证据最弱`,
     gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。IOReport 能耗模型现在给的 GPU 功率是 ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 19 W，比这一路的 14.2 W 高，也比整机实测的增量（17.6 W）高，所以这里不用模型的数` : ''),
     rails_other: '其余 25 路电源轨的和，逐个读数见下。跑 Neural Engine 时 <code>PP2b</code>、<code>PP4b</code> 各升到 0.6 W 左右，写 SSD 时各 0.3 W，没法干净地归到某个模块',
-    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。内存没有单独的传感器，在这里面；SSD 直写直读时这一块多出约 3 W；它还随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗',
-    off: '整机减去主电源轨。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动；键盘灯、扬声器、USB 外设如果不走主轨也会算进来',
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。内存没有单独的传感器，在这里面；它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
+    off: '整机减去主电源轨。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器、USB 外设如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。和电量计的电压 × 电流（<code>Pb0f</code>）相差 0.3 W 以内；<code>PSTR</code> 是同一个量晚大约 1 秒的读数</td></tr>` +
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code> 偏低，<code>PSTR</code> 空闲时偏低、满载时偏高），没有外部功率计可以判断哪个更准</td></tr>` +
     PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
