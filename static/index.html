@@ -747,7 +747,13 @@ function mlpHover(ev){
 function mlpLeave(){ $('tip').style.display = 'none'; const c = document.getElementById('mlpCur'); if (c) c.style.display = 'none'; }
 $('mlpChart').addEventListener('mousemove', mlpHover);
 $('mlpChart').addEventListener('mouseleave', mlpLeave);
-(async () => { try { drawMlp(await (await fetch('/api/mlp')).json()); } catch (e) {} })();
+async function loadMlp(){
+  try { const r = await fetch('/api/mlp'); if (r.ok){ drawMlp(await r.json()); return; } } catch (e) {}
+  // 服务是在加这个接口之前启动的（重启会清掉攒下的历史，所以不强求）：退而从内存基准的结果文件里读同一份数据
+  try { const m = (await (await fetch('/api/membench')).json()).result; if (m && m.mlp){ drawMlp(m.mlp); return; } } catch (e) {}
+  $('mlpChart').innerHTML = '<text class="ax" x="20" y="30">读不到数据：重启 python3 server.py 后这张图才会出现</text>';
+}
+loadMlp();
 
 // ---- 悬浮说明：这一行到底是什么 ------------------------------------------------
 let tipFor = null;
