@@ -7,6 +7,7 @@
 import collections
 import json
 import os
+import plistlib
 import subprocess
 import threading
 import time
@@ -217,13 +218,38 @@ def clamp():
         return clamp_state(list(history), floor, collector.N_E)
 
 
+_batt = {"ts": 0.0, "v": None}
+
+
+def battery():
+    """电池管理芯片报的电量。剩余能量 = 剩余容量 (mAh) × 电池电压 (mV)，不需要 root。读一次约 30 ms，缓存 15 秒。"""
+    if time.time() - _batt["ts"] < 15:
+        return _batt["v"]
+    v = None
+    try:
+        out = subprocess.run(["ioreg", "-rn", "AppleSmartBattery", "-a"], capture_output=True, timeout=5).stdout
+        b = plistlib.loads(out)[0]
+        bd = b.get("BatteryData") or {}
+        mah = b.get("AppleRawCurrentCapacity") or bd.get("AppleRawCurrentCapacity")
+        mv = b.get("AppleRawBatteryVoltage") or b.get("Voltage")
+        ttl = b.get("AvgTimeToEmpty")
+        v = {"percent": b.get("CurrentCapacity"),
+             "wh": mah * mv / 1e6 if mah and mv else None,
+             "external": bool(b.get("ExternalConnected")), "charging": bool(b.get("IsCharging")),
+             "os_minutes": ttl if ttl and ttl < 65535 else None}     # 系统自己的估计，65535 表示没有
+    except Exception:
+        pass
+    _batt.update(ts=time.time(), v=v)
+    return v
+
+
 def payload(since=0.0):
     """since 之后的点。页面第一次要全部，之后每次只要新增的那几个。"""
     with lock:
         return {
             "cols": COLS, "levels": LEVELS,
             "rows": [r for r in history if r[0] > since],
-            "events": events[-50:],
+            "events": events[-50:], "battery": battery(),
             "interval": state["interval"], "error": state["error"], "detail": state["detail"],
             "hw": {"n_p": collector.N_P, "n_e": collector.N_E,
                    "p_max_ghz": max(collector.HW.get("freq_p_mhz") or [0]) / 1000,

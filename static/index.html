@@ -903,6 +903,20 @@ function thDraw(){
   TH.view = {B, L, pw, W};
 }
 
+// 电量和续航：剩余能量（电池管理芯片报的 mAh × 电压）除以最近 1 分钟的平均整机功率。
+// 整机功率用的是 PSTR，用电池且空闲时它比电池放电功率低 0.4–0.5 W，所以这里的时间略偏乐观
+function thBattery(c, last){
+  const b = TH.battery;
+  if (!b || b.percent == null) return '';
+  let s = `<br>电量 ${b.percent}%`;
+  if (b.external) return s + (b.charging ? '，正在充电' : '，接着电源');
+  const rs = TH.rows.filter(r => r[0] > last[0] - 60 && r[c.w_sys] > 0), w = rs.reduce((a, r) => a + r[c.w_sys], 0) / (rs.length || 1);
+  const hm2 = m => m >= 60 ? `${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分` : `${Math.round(m)} 分`;
+  if (b.wh && w > 0.5) s += `，照最近 1 分钟的 ${w.toFixed(1)} W 还能用约 ${hm2(60 * b.wh / w)}`;
+  if (b.os_minutes) s += `（系统估计 ${hm2(b.os_minutes)}）`;
+  return s;
+}
+
 function thSummary(){
   const c = TH.cols, last = TH.rows[TH.rows.length - 1];
   if (TH.error && !last){ $('thTiles').innerHTML = `<div class="tile"><b>不可用</b><span>${esc(TH.error)}</span></div>`; return; }
@@ -913,7 +927,7 @@ function thSummary(){
     tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
     tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
-    tile(f(v('w_sys'), 1) + ' W', '整机功率') +
+    tile(f(v('w_sys'), 1) + ' W', '整机功率' + thBattery(c, last)) +
     tile(f(v('t_p'), 0) + ' ℃', 'P 核最高温度') +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
 
@@ -975,7 +989,7 @@ async function thTick(){
     const since = TH.rows.length ? TH.rows[TH.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/thermal?since=' + since)).json();
     p.cols.forEach((k, i) => TH.cols[k] = i);
-    Object.assign(TH, {levels: p.levels, events: p.events, interval: p.interval || 5, hw: p.hw, detail: p.detail, error: p.error});
+    Object.assign(TH, {battery: p.battery, levels: p.levels, events: p.events, interval: p.interval || 5, hw: p.hw, detail: p.detail, error: p.error});
     TH.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (TH.rows.length && TH.rows[0][0] < cut) TH.rows.shift();
