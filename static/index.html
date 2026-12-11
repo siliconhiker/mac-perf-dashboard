@@ -575,7 +575,46 @@ async function loadUarch(){
 
 // ---- 内存基准卡片 -----------------------------------------------------------
 const fmtSize = b => b >= 2**30 ? (b/2**30)+' GB' : b >= 2**20 ? (b/2**20)+' MB' : (b/1024)+' KB';
-let memHw = null;
+let memHw = null, LAT = null;
+// 延时图的悬停：横轴上只有实测过的那些工作集大小，鼠标吸附到最近的一个，浮窗里列出四条线在这一点的读数
+function latHover(ev){
+  const V = LAT, svg = $('latChart'), tip = $('tip');
+  if (!V) return;
+  const box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * 1100 / box.width;
+  if (px < V.X0 - 12 || px > V.X1 + 12){ latLeave(); return; }
+  const b = V.sizes.reduce((best, s) => Math.abs(V.x(s) - px) < Math.abs(V.x(best) - px) ? s : best), cx = V.x(b);
+  const cur = document.getElementById('latCur');
+  cur.setAttribute('d', `M${cx} ${V.Y0}V${V.Y1}`); cur.style.display = '';
+  const at = (cl, mode) => V.L.find(v => v.cluster === cl && v.mode === mode && v.bytes === b);
+  let rows = '';
+  V.series.forEach(([cl, mode, c, dash], i) => {
+    const v = at(cl, mode), dot = document.getElementById('latDot' + i);
+    dot.style.display = v ? '' : 'none';
+    if (!v) return;
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', V.y(v.ns));
+    rows += `<dt><svg width="22" height="8" style="vertical-align:middle;margin-right:5px"><path d="M0 4H22" stroke="var(${c})" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/></svg>${cl} 核，${mode === 'random' ? '全随机' : '页内随机'}</dt>` +
+      `<dd class="num">${v.ns < 10 ? v.ns.toFixed(2) : v.ns.toFixed(1)} ns · ${v.cycles.toFixed(v.cycles < 10 ? 1 : 0)} 周期</dd>`;
+  });
+  // 同一个核上全随机比页内随机多出来的，就是 TLB 缺失（页表遍历）的代价
+  for (const cl of ['P', 'E']){
+    const r = at(cl, 'random'), p = at(cl, 'paged');
+    if (r && p) rows += `<dt class="dim">${cl} 核 TLB 缺失多出</dt><dd class="num dim">${(r.ns - p.ns).toFixed(r.ns - p.ns < 10 ? 2 : 1)} ns</dd>`;
+  }
+  tip.className = '';
+  tip.innerHTML = `<h4>工作集 ${fmtSize(b)}</h4><dl>${rows}</dl>`;
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = Math.max(8, Math.min(ev.clientY + 14, window.innerHeight - r.height - 12)) + 'px';
+}
+function latLeave(){
+  $('tip').style.display = 'none';
+  const cur = document.getElementById('latCur');
+  if (cur) cur.style.display = 'none';
+  for (let i = 0; i < 4; i++){ const d = document.getElementById('latDot' + i); if (d) d.style.display = 'none'; }
+}
+$('latChart').addEventListener('mousemove', latHover);
+$('latChart').addEventListener('mouseleave', latLeave);
 function drawLatency(d){
   const L = d.latency, sizes = [...new Set(L.map(x => x.bytes))].sort((a,b) => a-b);
   const X0 = 64, X1 = 1010, Y0 = 20, Y1 = 350, lo = Math.log2(sizes[0]), hi = Math.log2(sizes[sizes.length-1]);
@@ -605,7 +644,12 @@ function drawLatency(d){
   ends.sort((a, b) => a.y - b.y);   // 末端标注靠得太近时往下错开，免得叠在一起
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i-1].y < 14) ends[i].y = ends[i-1].y + 14;
   for (const e of ends) h += `<text class="ax" x="${X1+8}" y="${e.y}" style="fill:var(${e.c})">${e.t}</text>`;
+  // 悬停用的竖线和四个高亮点，平时藏着；最上面铺一层透明矩形接鼠标事件，免得圆点自带的 <title> 抢先弹出来
+  h += `<path id="latCur" class="guide" style="display:none;stroke:var(--text)" d=""/>` +
+    series.map((s, i) => `<circle id="latDot${i}" r="5.5" fill="var(--panel)" stroke="var(${s[2]})" stroke-width="2.2" style="display:none"/>`).join('') +
+    `<rect x="${X0}" y="${Y0}" width="${X1-X0}" height="${Y1-Y0}" fill="transparent"/>`;
   $('latChart').innerHTML = h;
+  LAT = {L, sizes, series, x, y, X0, X1, Y0, Y1};
 
   const at = (cl,mode,b) => { const v = L.find(v => v.cluster===cl && v.mode===mode && v.bytes===b); return v ? v.ns : null; };
   const big = sizes[sizes.length-1], tile = (v,label) => v == null ? '' : `<div class="tile"><b>${v < 10 ? v.toFixed(2) : v.toFixed(0)} ns</b><span>${label}</span></div>`;
