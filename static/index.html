@@ -877,6 +877,7 @@ const PWL = [
   {k: 'rails_other', name: '其他已测电源轨', col: '--mixed', tag: 'm'},
   {k: 'dram', name: '内存', col: '--stall', tag: 'e'},
   {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
+  {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
 ];
 const PWTAG = {m: '实测', d: '差值', i: '归属为推断', x: '标定', e: '模型估算'};
@@ -955,7 +956,7 @@ function pwSummary(){
     tile(f(off, 1) + ' W', `屏幕及主轨之外${pwTag('d')}<br>亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `，标定曲线上是 ${exp.toFixed(1)} W`)) +
     (base == null ? '' : tile(f(Math.max(0, off - base), 1) + ' W', `其中随亮度变化的部分${pwTag('x')}<br>减去亮度为 0 时的 ${base.toFixed(1)} W`));
   $('pwBar').innerHTML = PWL.map(l => `<i style="width:${Math.max(0, 100 * v(l.k) / total)}%;background:var(${l.col})" title="${l.short || l.name} ${v(l.k).toFixed(2)} W"></i>`).join('');
-  $('pwLegend').innerHTML = PWL.map(l => `<span><b style="background:var(${l.col})"></b>${l.short || l.name} <span class="num" style="color:var(--text)">${v(l.k).toFixed(1)} W</span> · ${(100 * v(l.k) / total).toFixed(0)}%</span>`).join('');
+  $('pwLegend').innerHTML = PWL.filter(l => l.k !== 'usb' || v('usb') > 0.05).map(l => `<span><b style="background:var(${l.col})"></b>${l.short || l.name} <span class="num" style="color:var(--text)">${v(l.k).toFixed(1)} W</span> · ${(100 * v(l.k) / total).toFixed(0)}%</span>`).join('');
 
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
@@ -965,7 +966,8 @@ function pwSummary(){
     rails_other: '其余 25 路电源轨的和，逐个读数见下。跑 Neural Engine 时 <code>PP2b</code>、<code>PP4b</code> 各升到 0.6 W 左右，写 SSD 时各 0.3 W，没法干净地归到某个模块。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
     dram: `CLPC 隐藏能耗通道的 DRAM + DCS，是芯片自己按模型算的，不是传感器。空闲 0.26 W，GPU 跑满 1.1 W，Neural Engine 跑满 1.4 W；但 4 线程拷内存时只有 0.30 W，和空闲差不多，所以它对内存带宽不敏感，只能当量级看。不知道内存走哪一路电源轨，这里按“在主轨其余里”从差值中划出来`,
     rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨，再减去内存那一块。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
-    off: '整机减去主电源轨。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器、USB 外设如果不走主轨也会算进来',
+    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数，留在下面那一块里',
+    off: '整机减去主电源轨，再减去 USB-C 向外供电。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
     `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code> 偏低，<code>PSTR</code> 空闲时偏低、满载时偏高），没有外部功率计可以判断哪个更准</td></tr>` +

@@ -42,9 +42,11 @@ def main():
                 t0 = time.time()
                 while time.time() - t0 < args.hold:
                     d = json.loads(proc.stdout.readline())
-                    parts = power.split(d["smc"])
+                    parts = power.split(d["smc"], usb=d.get("usb_out_w"))
                     if parts is None or parts["ac"]:
                         sys.exit("要用电池跑：接着电源时读不到电池放电功率。")
+                    if d.get("usb_out_w"):
+                        sys.exit("先拔掉 USB-C 口上的设备：向外供电的升压损耗会算进屏幕这一块。")
                     # 换档后背光有一小段渐变，helper 的一行又是前 2 秒的平均，所以前 4 秒的不要
                     if d["ts"] - t0 >= 4:
                         samples.setdefault(level, []).append(parts["off"])

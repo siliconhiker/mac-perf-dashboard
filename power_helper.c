@@ -106,6 +106,25 @@ static void smc_accumulate(void) {
     }
 }
 
+// ---- USB-C 口向外供电 ---------------------------------------------------------
+// AppleSmartBattery 的 PowerOutDetails：每个正在向外供电的口一项，Watts 是 mW。没接设备时数组是空的。
+static double usb_out_watts(void) {
+    static io_service_t batt;
+    if (!batt) batt = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"));
+    if (!batt) return 0;
+    CFArrayRef arr = IORegistryEntryCreateCFProperty(batt, CFSTR("PowerOutDetails"), NULL, 0);
+    double w = 0;
+    if (arr && CFGetTypeID(arr) == CFArrayGetTypeID())
+        for (CFIndex i = 0; i < CFArrayGetCount(arr); i++) {
+            CFDictionaryRef d = CFArrayGetValueAtIndex(arr, i);
+            long long mw = 0;
+            CFNumberRef n = CFGetTypeID(d) == CFDictionaryGetTypeID() ? CFDictionaryGetValue(d, CFSTR("Watts")) : NULL;
+            if (n && CFNumberGetValue(n, kCFNumberLongLongType, &mw) && mw > 0 && mw < 200000) w += mw / 1000.0;
+        }
+    if (arr) CFRelease(arr);
+    return w;
+}
+
 // ---- 磁盘和网络的累计字节数 ----------------------------------------------------
 static void disk_bytes(long long *rd, long long *wr) {
     *rd = *wr = 0;
@@ -259,10 +278,13 @@ int main(int argc, char **argv) {
     double t_prev = now();
     for (;;) {
         // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均
-        double t_end = t_prev + interval;
+        double t_end = t_prev + interval, usb_sum = 0;
+        int usb_n = 0;
         do {
             usleep(1000000);
             smc_accumulate();
+            usb_sum += usb_out_watts();
+            usb_n++;
         } while (now() + 0.5 < t_end);
         if (getppid() == 1) break;      // 启动它的 server.py 已经退出
 
@@ -294,6 +316,7 @@ int main(int argc, char **argv) {
         unsigned ni, no;
         disk_bytes(&rd, &wr);
         net_bytes(&ni, &no);
+        printf(",\"usb_out_w\":%.3f", usb_n ? usb_sum / usb_n : 0.0);
         printf(",\"disk_r\":%lld,\"disk_w\":%lld,\"net_in\":%u,\"net_out\":%u,\"smc\":{", rd, wr, ni, no);
         int first = 1;
         for (int i = 0; i < n_keys; i++) {

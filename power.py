@@ -7,7 +7,8 @@
     │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
     │   ├─ 内存（模型）              CLPC 隐藏能耗通道的 DRAM + DCS，芯片自己按模型算的，不是传感器
     │   └─ 主轨其余（差值）          PMVC − 各路之和 − 内存：SSD、无线、转换损耗，没有单独的传感器
-    └─ 屏幕及主轨之外（差值）         PPBR − PMVC：实测只随亮度变，不随 CPU / GPU / SSD 负载变
+    ├─ USB-C 向外供电（实测）         电池管理芯片报的各口输出功率，从主轨之外取电
+    └─ 屏幕及主轨之外（差值）         PPBR − PMVC − USB-C：实测只随亮度变，不随 CPU / GPU / SSD 负载变
 
 对应关系的实验记录在 README 的“整机功耗分解”一节。
 """
@@ -37,7 +38,8 @@ COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
         "bright", "disk_r", "disk_w", "net",        # 亮度 0–1；磁盘读、写和网络收发，MB/s
         "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
-        "dram", "m_cpu", "m_ane", "m_pkg"]          # dram = DRAM + DCS（内存颗粒和内存控制器一侧）
+        "dram", "m_cpu", "m_ane", "m_pkg",
+        "usb"]                                      # USB-C 口向外供电          # dram = DRAM + DCS（内存颗粒和内存控制器一侧）
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None}
@@ -56,7 +58,7 @@ def is_rail(key):
     return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
 
 
-def split(smc, clpc=None):
+def split(smc, clpc=None, usb=0.0):
     """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
     # 用电池时 PPBR 就是整机。接电源时 PPBR 变成充电功率，退回用 PSTR；那条路径还没有实测过
@@ -65,7 +67,10 @@ def split(smc, clpc=None):
     if main is None or total is None:
         return None
     rails = {k: v for k, v in smc.items() if is_rail(k)}
-    out = {"total": total, "main": main, "off": total - main, "ac": int(ac)}
+    # 外设从主轨之外取电（实测：口上输出 6.1 W 时整机 − 主轨多出 6.6 W），不扣掉就会算进屏幕那一块。
+    # 升压的损耗（约 0.5 W）没有读数，还留在屏幕那一块里
+    usb = min(usb or 0.0, max(0.0, total - main))
+    out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac)}
     for name, key in RAILS.items():
         out[name] = rails.get(key, 0.0)
     out["rails_other"] = sum(v for k, v in rails.items() if k not in RAILS.values())
@@ -87,7 +92,7 @@ def _run(interval):
         d = json.loads(line)
         row = dict.fromkeys(COLS)
         row["ts"] = d["ts"]
-        parts = split(d["smc"], d.get("clpc"))
+        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"))
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
