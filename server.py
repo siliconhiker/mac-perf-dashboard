@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import appinfo
 import collector
+import power
 import thermal
 from classify import classify, verdict_help
 
@@ -203,6 +204,13 @@ class Handler(BaseHTTPRequestHandler):
                 since = 0.0
             body = json.dumps(thermal.payload(since)).encode()
             ctype = "application/json"
+        elif self.path.startswith("/api/power"):
+            try:
+                since = float(parse_qs(urlparse(self.path).query).get("since", ["0"])[0])
+            except ValueError:
+                since = 0.0
+            body = json.dumps(power.payload(since)).encode()
+            ctype = "application/json"
         elif self.path.startswith("/api/uarch"):
             body = json.dumps(uarch_payload()).encode()
             ctype = "application/json"
@@ -249,6 +257,7 @@ if __name__ == "__main__":
     ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
     thermal.start(args.thermal_interval)
+    power.start(args.thermal_interval)      # 和散热面板用同一个间隔，两张图的时间轴对得上
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

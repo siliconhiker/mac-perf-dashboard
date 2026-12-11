@@ -1,0 +1,148 @@
+"""整机功耗分解：启动 power_helper（不需要 root），把 SMC 的各路功率拆成几块攒成时间序列。
+
+拆法是一棵三层的树，每一层的来源不同，页面上分开标：
+
+    整机（实测）                    PPBR，电池放电功率
+    ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
+    │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
+    │   └─ 主轨其余（差值）          PMVC − 各路之和：DRAM、SSD、无线、转换损耗，没有单独的传感器
+    └─ 屏幕及主轨之外（差值）         PPBR − PMVC：实测只随亮度变，不随 CPU / GPU / SSD 负载变
+
+对应关系的实验记录在 README 的“整机功耗分解”一节。
+"""
+import collections
+import json
+import os
+import subprocess
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+HELPER = os.path.join(ROOT, "power_helper")
+HELPER_SRC = HELPER + ".c"
+CALIB_FILE = os.path.join(ROOT, "power_calib.json")
+ENERGY_FILE = os.path.join(ROOT, "run", "energy.json")
+HISTORY_SECONDS = 6 * 3600
+
+# 按阶跃负载对出来的电源轨（2026-12-11，M5 MacBook Air）。没列在这里的轨合在 “rails_other” 里
+RAILS = {
+    "cpu_p": "PP0b",    # 1 / 4 个 P 核跑满时 3.8 / 9.8 W，电压升到 1.0 V；E 核和 GPU 负载下不动
+    "cpu_e": "PPbb",    # 10 个线程跑满（6 个落在 E 核）时 1.7 W，电压 0.65 → 0.95 V；只有 P 核跑时不动
+    "sram": "PP7b",     # 电压跟着 P 核那一路走，内存带宽压力下比纯计算高一倍（1.75 对 0.77 W）
+    "gpu": "PP1b",      # Core ML 跑在 GPU 上时 14.3 W，其他负载下停在 0.8 W
+}
+
+COLS = ["ts", "total", "main", "off",
+        "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
+        "bright", "disk_r", "disk_w", "net",        # 亮度 0–1；磁盘读、写和网络收发，MB/s
+        "ac", "gpu_model"]                          # 是否接着电源；IOReport 能耗模型给的 GPU 功率
+
+history = collections.deque()
+state = {"error": None, "interval": None, "rails": None}
+lock = threading.Lock()
+
+
+def _build():
+    if os.path.exists(HELPER) and os.path.getmtime(HELPER) >= os.path.getmtime(HELPER_SRC):
+        return
+    subprocess.run(["clang", "-O2", "-o", HELPER, HELPER_SRC, "-framework", "CoreFoundation", "-framework", "IOKit",
+                    "-framework", "CoreGraphics", "-F/System/Library/PrivateFrameworks", "-framework", "DisplayServices",
+                    "-lIOReport"], check=True, capture_output=True, timeout=120)
+
+
+def is_rail(key):
+    return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
+
+
+def split(smc):
+    """一组 SMC 读数 -> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
+    main = smc.get("PMVC")
+    # 用电池时 PPBR 就是整机。接电源时 PPBR 变成充电功率，退回用 PSTR；那条路径还没有实测过
+    ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
+    total = smc.get("PSTR") if ac else smc.get("PPBR")
+    if main is None or total is None:
+        return None
+    rails = {k: v for k, v in smc.items() if is_rail(k)}
+    out = {"total": total, "main": main, "off": total - main, "ac": int(ac)}
+    for name, key in RAILS.items():
+        out[name] = rails.get(key, 0.0)
+    out["rails_other"] = sum(v for k, v in rails.items() if k not in RAILS.values())
+    out["rest"] = main - sum(rails.values())
+    return out
+
+
+def _run(interval):
+    _build()
+    proc = subprocess.Popen([HELPER, str(interval)], stdout=subprocess.PIPE, text=True)
+    prev = None
+    for line in proc.stdout:
+        d = json.loads(line)
+        row = dict.fromkeys(COLS)
+        row["ts"] = d["ts"]
+        parts = split(d["smc"])
+        if parts:
+            row.update(parts)
+        row["bright"] = d.get("bright")
+        row["gpu_model"] = d.get("gpu_model_w")
+        if prev:
+            mb = d["dt"] * 1e6
+            row["disk_r"] = max(0, d["disk_r"] - prev["disk_r"]) / mb
+            row["disk_w"] = max(0, d["disk_w"] - prev["disk_w"]) / mb
+            # 网卡的计数器是 32 位的，按模 2^32 求差
+            row["net"] = (((d["net_in"] - prev["net_in"]) % 2**32) + ((d["net_out"] - prev["net_out"]) % 2**32)) / mb
+        prev = d
+        with lock:
+            history.append([round(row[c], 3) if isinstance(row[c], float) else row[c] for c in COLS])
+            while history and history[0][0] < d["ts"] - HISTORY_SECONDS:
+                history.popleft()
+            # 每一路轨的当前读数原样带给页面，“其他已测电源轨”展开后按键名列出来
+            state["rails"] = {k: round(v, 3) for k, v in d["smc"].items()}
+            state["error"] = None
+    raise RuntimeError(f"power_helper 退出了（返回码 {proc.wait()}）")
+
+
+def _loop(interval):
+    while True:
+        try:
+            _run(interval)
+        except Exception as e:      # 编译失败、helper 崩溃都带到页面上，过一会儿再试
+            with lock:
+                state["error"] = repr(e)
+        time.sleep(30)
+
+
+def start(interval):
+    state["interval"] = interval
+    threading.Thread(target=_loop, args=(interval,), daemon=True).start()
+
+
+def _calib():
+    try:
+        with open(CALIB_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _energy():
+    """`sudo ./power_helper --energy run/energy.json` 写出的 IOReport 能耗模型。没在跑就是 None。"""
+    try:
+        if time.time() - os.path.getmtime(ENERGY_FILE) > 60:
+            return None
+        with open(ENERGY_FILE) as f:
+            e = json.load(f)
+    except (OSError, ValueError):
+        return None
+    w = e.get("watts", {})
+    # 不带 root 时除了 GPU Energy 全是 0。带 root 之后如果还是这样，说明 root 也读不到，照实显示
+    e["frozen"] = not any(v > 0 for k, v in w.items() if k != "GPU Energy")
+    return e
+
+
+def payload(since=0.0):
+    with lock:
+        return {
+            "cols": COLS, "rows": [r for r in history if r[0] > since],
+            "interval": state["interval"], "error": state["error"], "rails": state["rails"],
+            "rail_keys": RAILS, "calib": _calib(), "energy": _energy(),
+        }

@@ -126,6 +126,14 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .lv,.tile b .lv{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;font-weight:600;color:#fff}
 .tile b .lv{font-size:15px;padding:1px 10px}
 @media (prefers-color-scheme:dark){.lv,.tile b .lv{color:#161614}}
+
+#power{margin-bottom:12px}
+#power h2{display:flex;justify-content:space-between;align-items:center}
+#pwChart{display:block;width:100%;margin-top:8px}
+#pwBar{height:22px;margin:2px 0 6px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid currentColor;margin-left:6px;vertical-align:1px;white-space:nowrap}
+.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
+#pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 </style>
 </head>
 <body>
@@ -176,6 +184,25 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
   <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  </details>
+</section>
+
+<section class="card" id="power">
+  <h2><span>整机功耗分解</span>
+    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
+  <div class="tiles" id="pwTiles"></div>
+  <div class="stack" id="pwBar"></div>
+  <div class="legend" id="pwLegend"></div>
+  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
+  <details id="pwMore">
+    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
+    <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
+    <div class="thcols">
+      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
+      <div><h3>其他已测电源轨（按 SMC 键名）</h3><div id="pwRails"></div></div>
+    </div>
+    <div id="pwEnergy" class="note"></div>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">归属为推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
   </details>
 </section>
 
@@ -838,6 +865,172 @@ async function thTick(){
   } catch (e) {}
 }
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
+
+// ---- 整机功耗分解 ------------------------------------------------------------
+const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, calib: null, energy: null, error: null, view: null};
+// 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
+const PWL = [
+  {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
+  {k: 'cpu_e', name: 'E 核', col: '--e', tag: 'i'},
+  {k: 'sram', name: 'P 簇缓存', col: '--sched', tag: 'i'},
+  {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
+  {k: 'rails_other', name: '其他已测电源轨', col: '--mixed', tag: 'm'},
+  {k: 'rest', name: '主轨其余（内存、SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
+  {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
+];
+const PWTAG = {m: '实测', d: '差值', i: '归属为推断', x: '标定'};
+const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
+
+function pwBuckets(){
+  const c = PW.cols, t1 = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : Date.now() / 1000;
+  const t0 = Math.max(t1 - PW.win, Math.min(t1 - 300, PW.rows.length ? PW.rows[0][0] - PW.interval : t1)), win = t1 - t0;
+  const n = Math.min(600, Math.max(1, Math.round(win / (PW.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
+  for (const r of PW.rows){
+    if (r[0] <= t0 || r[c.total] == null) continue;
+    const i = Math.min(n - 1, Math.floor((r[0] - t0) / w));
+    const b = out[i] || (out[i] = {n: 0, sum: {}});
+    b.n++;
+    for (const k in c) if (k !== 'ts') b.sum[k] = (b.sum[k] || 0) + (r[c[k]] || 0);
+  }
+  return {t0, t1, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.n}))))};
+}
+
+// 标定曲线上亮度 b 对应的功率（分段线性）
+function pwExpect(b){
+  const p = PW.calib && PW.calib.points;
+  if (!p || b == null) return null;
+  for (let i = 1; i < p.length; i++) if (b <= p[i][0]){ const [x0, y0] = p[i - 1], [x1, y1] = p[i]; return y0 + (y1 - y0) * (b - x0) / (x1 - x0); }
+  return p[p.length - 1][1];
+}
+
+function pwDraw(){
+  const svg = $('pwChart'), W = Math.max(640, svg.clientWidth || 900), L = 40, R = 10, pw = W - L - R, H = 150, y0 = 8;
+  const B = pwBuckets(), x = t => L + (t - B.t0) / (B.t1 - B.t0) * pw;
+  const raw = Math.max(5, ...B.pts.map(b => b ? b.total : 0)), step = [1, 2, 5, 10, 20].find(s => raw / s <= 5) || 20, hi = Math.ceil(raw / step) * step;
+  const yy = v => y0 + H - Math.max(0, Math.min(hi, v)) / hi * H;
+  let g = '';
+  for (let v = 0; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
+  g += `<text class="ax" x="${L + 4}" y="${y0 + 10}">W</text>`;
+  // 连续有数据的格子画成一段，中间的空白（睡眠）断开
+  let areas = '';
+  for (let i = 0; i < B.n; ){
+    if (!B.pts[i]){ i++; continue; }
+    let j = i;
+    while (j < B.n && B.pts[j]) j++;
+    const seg = B.pts.slice(i, j), base = seg.map(() => 0), hw = pw / B.n / 2;
+    for (const l of PWL){
+      const top = seg.map((b, q) => base[q] + Math.max(0, b[l.k] || 0));
+      const up = seg.map((b, q) => `${(x(b.ts) - (q === 0 ? hw : 0)).toFixed(1)},${yy(top[q]).toFixed(1)} ${(x(b.ts) + (q === seg.length - 1 ? hw : 0)).toFixed(1)},${yy(top[q]).toFixed(1)}`);
+      const down = seg.map((b, q) => `${(x(b.ts) + (q === seg.length - 1 ? hw : 0)).toFixed(1)},${yy(base[q]).toFixed(1)} ${(x(b.ts) - (q === 0 ? hw : 0)).toFixed(1)},${yy(base[q]).toFixed(1)}`).reverse();
+      areas += `<polygon points="${up.join(' ')} ${down.join(' ')}" fill="var(${l.col})" opacity=".85"/>`;
+      top.forEach((v, q) => base[q] = v);
+    }
+    i = j;
+  }
+  const bottom = y0 + H, tick = [60, 120, 300, 600, 1800, 3600, 7200].find(s => (B.t1 - B.t0) / s <= 8), tz = new Date().getTimezoneOffset() * 60;
+  for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick)
+    g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${hm(t)}</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
+  svg.style.height = (bottom + 22) + 'px';
+  svg.innerHTML = g + areas + `<line id="pwCur" class="guide" y1="${y0}" y2="${bottom}" style="display:none"/>`;
+  PW.view = {B, L, pw, W};
+}
+
+function pwSummary(){
+  const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
+  // “现在”取最近 30 秒的平均，单个 5 秒的点跳得太厉害
+  const last = PW.rows[PW.rows.length - 1], recent = PW.rows.filter(r => last && r[0] > last[0] - 30 && r[c.total] != null);
+  if (!recent.length){ $('pwTiles').innerHTML = tile('不可用', esc(PW.error || '还没有读数')); return; }
+  const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
+  const total = v('total'), ac = last[c.ac], bright = last[c.bright];
+  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('rails_other');
+  const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), off = v('off');
+  const io = v('disk_r') + v('disk_w');
+  $('pwTiles').innerHTML =
+    tile(f(total, 1) + ' W', `整机${pwTag('m')}<br>${ac ? '接着电源，读 PSTR（未验证）' : '电池放电功率 PPBR'}`) +
+    tile(f(soc, 1) + ' W', `已测电源轨合计${pwTag('m')}<br>P 核 ${f(v('cpu_p'), 1)} · E 核 ${f(v('cpu_e'), 1)} · GPU ${f(v('gpu'), 1)}`) +
+    tile(f(v('rest'), 1) + ' W', `主轨其余${pwTag('d')}<br>磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s`) +
+    tile(f(off, 1) + ' W', `屏幕及主轨之外${pwTag('d')}<br>亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `，标定曲线上是 ${exp.toFixed(1)} W`)) +
+    (base == null ? '' : tile(f(Math.max(0, off - base), 1) + ' W', `其中随亮度变化的部分${pwTag('x')}<br>减去亮度为 0 时的 ${base.toFixed(1)} W`));
+  $('pwBar').innerHTML = PWL.map(l => `<i style="width:${Math.max(0, 100 * v(l.k) / total)}%;background:var(${l.col})" title="${l.short || l.name} ${v(l.k).toFixed(2)} W"></i>`).join('');
+  $('pwLegend').innerHTML = PWL.map(l => `<span><b style="background:var(${l.col})"></b>${l.short || l.name} <span class="num" style="color:var(--text)">${v(l.k).toFixed(1)} W</span> · ${(100 * v(l.k) / total).toFixed(0)}%</span>`).join('');
+
+  const rk = PW.railKeys, how = {
+    cpu_p: `<code>${rk.cpu_p}</code>。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
+    cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
+    sram: `<code>${rk.sram}</code>。电压跟着 P 核那一路走（0.8 → 1.05 V），4 线程拷内存时 1.75 W，4 线程纯计算时 0.77 W。按这个行为推断是 P 簇的缓存一类，证据最弱`,
+    gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。IOReport 能耗模型现在给的 GPU 功率是 ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 19 W，比这一路的 14.2 W 高，也比整机实测的增量（17.6 W）高，所以这里不用模型的数` : ''),
+    rails_other: '其余 25 路电源轨的和，逐个读数见下。跑 Neural Engine 时 <code>PP2b</code>、<code>PP4b</code> 各升到 0.6 W 左右，写 SSD 时各 0.3 W，没法干净地归到某个模块',
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。内存没有单独的传感器，在这里面；SSD 直写直读时这一块多出约 3 W；它还随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗',
+    off: '整机减去主电源轨。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动；键盘灯、扬声器、USB 外设如果不走主轨也会算进来',
+  };
+  $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。和电量计的电压 × 电流（<code>Pb0f</code>）相差 0.3 W 以内；<code>PSTR</code> 是同一个量晚大约 1 秒的读数</td></tr>` +
+    PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
+
+  if (PW.calib){
+    const p = PW.calib.points, mx = Math.max(...p.map(q => q[1])), X = b => 30 + b * 250, Y = w => 96 - w / mx * 84;
+    $('pwCalib').innerHTML = `<svg viewBox="0 0 300 116" style="width:300px;height:116px">` +
+      `<line class="grid" x1="30" x2="280" y1="96" y2="96"/><text class="ax" x="30" y="110" text-anchor="middle">0%</text><text class="ax" x="280" y="110" text-anchor="middle">100%</text>` +
+      `<text class="ax" x="26" y="${Y(mx) + 4}" text-anchor="end">${mx.toFixed(1)}</text><text class="ax" x="26" y="99" text-anchor="end">0</text>` +
+      `<polyline fill="none" stroke="var(--cpu)" stroke-width="1.6" points="${p.map(q => X(q[0]) + ',' + Y(q[1])).join(' ')}"/>` +
+      p.map(q => `<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="2.5" fill="var(--cpu)"/>`).join('') +
+      (bright == null ? '' : `<line class="guide" x1="${X(bright)}" x2="${X(bright)}" y1="10" y2="96"/><circle cx="${X(bright)}" cy="${Y(Math.min(mx, off))}" r="4" fill="none" stroke="var(--text)" stroke-width="1.5"/>`) +
+      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} 在本机扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以重做）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数；40% 到 50% 之间有一个台阶。</div>`;
+  } else $('pwCalib').innerHTML = '<span class="dim">还没有标定。用电池时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
+
+  const named = new Set(Object.values(rk)), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
+  $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
+
+  const e = PW.energy;
+  $('pwEnergy').innerHTML = !e ? '想看 SoC 内部更细的划分（DRAM、显示引擎、Neural Engine 等，也就是 <code>powermetrics</code> 用的能耗模型），另开一个终端跑 <code>sudo ./power_helper --energy run/energy.json</code>。不带 root 时这些计数器是冻结的；带 root 能不能读到还没有在本机验证过。'
+    : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。`
+    : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
+}
+
+function pwHover(ev){
+  const V = PW.view, svg = $('pwChart'), tip = $('tip'), cur = document.getElementById('pwCur');
+  if (!V || !cur) return;
+  const box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * V.W / box.width;
+  let i = Math.floor((px - V.L) / V.pw * V.B.n), b = null;
+  for (let d = 0; d < 6 && !b; d++) b = V.B.pts[i + d] || V.B.pts[i - d];
+  if (px < V.L || px > V.L + V.pw || !b){ pwLeave(); return; }
+  const cx = V.L + (b.ts - V.B.t0) / (V.B.t1 - V.B.t0) * V.pw;
+  cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.style.display = '';
+  const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
+  tip.className = '';
+  tip.innerHTML = `<h4>${hm(b.ts, true)}　整机 ${b.total.toFixed(1)} W</h4><dl>` +
+    PWL.slice().reverse().map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`, `${(b[l.k] || 0).toFixed(2)} W`)).join('') +
+    row('亮度', Math.round(b.bright * 100) + '%') + row('磁盘 读 / 写', `${b.disk_r.toFixed(1)} / ${b.disk_w.toFixed(1)} MB/s`) + row('网络', b.net.toFixed(2) + ' MB/s') + '</dl>';
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = Math.max(8, Math.min(ev.clientY + 14, window.innerHeight - r.height - 12)) + 'px';
+}
+function pwLeave(){ $('tip').style.display = 'none'; const cur = document.getElementById('pwCur'); if (cur) cur.style.display = 'none'; }
+$('pwChart').addEventListener('mousemove', pwHover);
+$('pwChart').addEventListener('mouseleave', pwLeave);
+$('pwWin').addEventListener('click', e => {
+  if (!e.target.dataset.s) return;
+  PW.win = +e.target.dataset.s;
+  $('pwWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
+  pwDraw();
+});
+window.addEventListener('resize', pwDraw);
+
+async function pwTick(){
+  try {
+    const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
+    const p = await (await fetch('/api/power?since=' + since)).json();
+    p.cols.forEach((k, i) => PW.cols[k] = i);
+    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, calib: p.calib, energy: p.energy, error: p.error});
+    PW.rows.push(...p.rows);
+    const cut = Date.now() / 1000 - 6 * 3600 - 60;
+    while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();
+    pwDraw(); pwSummary();
+  } catch (e) { console.error(e); }
+}
+(async function pwLoop(){ await pwTick(); setTimeout(pwLoop, PW.interval * 1000); })();
 
 async function tick(){
   try { render(await (await fetch('/api/snapshot')).json()); }

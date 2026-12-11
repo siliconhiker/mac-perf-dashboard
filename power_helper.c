@@ -1,0 +1,264 @@
+// 功耗分解面板的采集器。三种用法：
+//
+//   clang -O2 -o power_helper power_helper.c -framework CoreFoundation -framework IOKit \
+//         -framework CoreGraphics -F/System/Library/PrivateFrameworks -framework DisplayServices -lIOReport
+//   ./power_helper 5                  # 不需要 root。每 5 秒一行 JSON：SMC 各路功率（周期内每秒读一次取平均）、
+//                                     # 屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
+//   ./power_helper --brightness [v]   # 打印当前亮度（0–1）；带参数时再把亮度设成 v。标定屏幕用
+//   sudo ./power_helper --energy run/energy.json 5
+//                                     # 需要 root。把 IOReport “Energy Model” 组各通道的平均功率写进文件。
+//                                     # 不带 root 时这些计数器是冻结的（本机实测），带 root 能不能读到还没有验证
+//
+// SMC 的功率键没有官方文档，哪个键对应哪个模块是在本机用阶跃负载对出来的，见 README。
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+extern int DisplayServicesGetBrightness(uint32_t, float *);
+extern int DisplayServicesSetBrightness(uint32_t, float);
+extern uint32_t CGMainDisplayID(void);
+
+typedef struct IOReportSubscription *IOReportSubscriptionRef;
+extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
+extern IOReportSubscriptionRef IOReportCreateSubscription(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef, CFMutableDictionaryRef, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
+extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
+extern CFStringRef IOReportChannelGetUnitLabel(CFDictionaryRef);
+extern int64_t IOReportSimpleGetIntegerValue(CFDictionaryRef, int32_t);
+
+// ---- SMC（结构和 thermal_helper.c 相同）---------------------------------------
+typedef struct { char major, minor, build, reserved[1]; uint16_t release; } smc_vers_t;
+typedef struct { uint16_t version, length; uint32_t cpuPLimit, gpuPLimit, memPLimit; } smc_plimit_t;
+typedef struct { uint32_t dataSize, dataType; char dataAttributes; } smc_keyinfo_t;
+typedef struct {
+    uint32_t key; smc_vers_t vers; smc_plimit_t pLimitData; smc_keyinfo_t keyInfo;
+    char result, status, data8; uint32_t data32; unsigned char bytes[32];
+} smc_t;
+enum { SMC_READ_BYTES = 5, SMC_READ_INDEX = 8, SMC_READ_KEYINFO = 9 };
+#define FOURCC(a, b, c, d) (((uint32_t)(a) << 24) | ((b) << 16) | ((c) << 8) | (d))
+#define MAX_KEYS 96
+
+static io_connect_t smc_conn;
+static struct { uint32_t key; smc_keyinfo_t info; double sum; int n; } keys[MAX_KEYS];
+static int n_keys;
+
+static int smc_call(smc_t *in, smc_t *out) {
+    size_t n = sizeof(*out);
+    return IOConnectCallStructMethod(smc_conn, 2, in, sizeof(*in), out, &n) || out->result;
+}
+
+// 要读的键：整机和主电源轨的几个总量，加上名字形如 PP?b / PP?l / PR?b / PR?l 的各路电源轨
+// （b、l 按惯例是 buck 和 LDO；本机一共 29 个）。全部是 flt 类型，单位 W。
+static bool wanted(const char *k) {
+    static const char *EXACT[] = {"PPBR", "PSTR", "PDTR", "PMVC", "PHPS", "Pb0f"};
+    for (size_t i = 0; i < sizeof(EXACT) / sizeof(EXACT[0]); i++)
+        if (!strcmp(k, EXACT[i])) return true;
+    return k[0] == 'P' && (k[1] == 'P' || k[1] == 'R') && (k[3] == 'b' || k[3] == 'l') && strcmp(k, "PPBR");
+}
+
+static void smc_init(void) {
+    io_service_t svc = IOServiceGetMatchingService(0, IOServiceMatching("AppleSMC"));
+    if (!svc || IOServiceOpen(svc, mach_task_self(), 0, &smc_conn)) { smc_conn = 0; return; }
+    smc_t in = {0}, out = {0};
+    in.key = FOURCC('#', 'K', 'E', 'Y');
+    in.data8 = SMC_READ_KEYINFO;
+    if (smc_call(&in, &out)) return;
+    in.keyInfo = out.keyInfo;
+    in.data8 = SMC_READ_BYTES;
+    if (smc_call(&in, &out)) return;
+    uint32_t total = ((uint32_t)out.bytes[0] << 24) | (out.bytes[1] << 16) | (out.bytes[2] << 8) | out.bytes[3];
+    for (uint32_t i = 0; i < total && n_keys < MAX_KEYS; i++) {
+        smc_t a = {0}, b = {0};
+        a.data8 = SMC_READ_INDEX;
+        a.data32 = i;
+        if (smc_call(&a, &b)) continue;
+        char name[5] = {(char)(b.key >> 24), (char)(b.key >> 16), (char)(b.key >> 8), (char)b.key, 0};
+        if (!wanted(name)) continue;
+        smc_t c = {0}, d = {0};
+        c.key = b.key;
+        c.data8 = SMC_READ_KEYINFO;
+        if (smc_call(&c, &d) || d.keyInfo.dataType != FOURCC('f', 'l', 't', ' ')) continue;
+        keys[n_keys].key = b.key;
+        keys[n_keys++].info = d.keyInfo;
+    }
+}
+
+static void smc_accumulate(void) {
+    for (int i = 0; i < n_keys; i++) {
+        smc_t in = {0}, out = {0};
+        in.key = keys[i].key;
+        in.keyInfo = keys[i].info;
+        in.data8 = SMC_READ_BYTES;
+        if (smc_call(&in, &out)) continue;
+        float f;
+        memcpy(&f, out.bytes, 4);
+        if (!(f > -500 && f < 500)) continue;       // 顺带滤掉 NaN
+        keys[i].sum += f;
+        keys[i].n++;
+    }
+}
+
+// ---- 磁盘和网络的累计字节数 ----------------------------------------------------
+static void disk_bytes(long long *rd, long long *wr) {
+    *rd = *wr = 0;
+    io_iterator_t it;
+    if (IOServiceGetMatchingServices(0, IOServiceMatching("IOBlockStorageDriver"), &it)) return;
+    for (io_object_t o; (o = IOIteratorNext(it)); IOObjectRelease(o)) {
+        CFDictionaryRef st = IORegistryEntryCreateCFProperty(o, CFSTR("Statistics"), NULL, 0);
+        if (!st) continue;
+        long long v;
+        CFNumberRef n = CFDictionaryGetValue(st, CFSTR("Bytes (Read)"));
+        if (n && CFNumberGetValue(n, kCFNumberLongLongType, &v)) *rd += v;
+        n = CFDictionaryGetValue(st, CFSTR("Bytes (Write)"));
+        if (n && CFNumberGetValue(n, kCFNumberLongLongType, &v)) *wr += v;
+        CFRelease(st);
+    }
+    IOObjectRelease(it);
+}
+
+// 物理网口（en*）的收发字节数。计数器是 32 位的，会回绕，由读的一方按模 2^32 求差
+static void net_bytes(unsigned *in, unsigned *out) {
+    *in = *out = 0;
+    struct ifaddrs *ifa0;
+    if (getifaddrs(&ifa0)) return;
+    for (struct ifaddrs *a = ifa0; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_LINK || strncmp(a->ifa_name, "en", 2) || !a->ifa_data) continue;
+        struct if_data *d = a->ifa_data;
+        *in += d->ifi_ibytes;
+        *out += d->ifi_obytes;
+    }
+    freeifaddrs(ifa0);
+}
+
+static double now(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec + tv.tv_usec / 1e6;
+}
+
+static const char *cstr(CFStringRef s, char *buf, size_t n) {
+    if (!s || !CFStringGetCString(s, buf, n, kCFStringEncodingUTF8)) buf[0] = 0;
+    return buf;
+}
+
+// ---- --energy：IOReport 的能耗模型，写成 {"ts","dt","uid","watts":{通道:W}} ----------
+static int energy_loop(const char *path, double interval) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("Energy Model"), NULL, 0, 0, 0);
+    if (!ch) { fprintf(stderr, "没有 Energy Model 组\n"); return 1; }
+    CFMutableDictionaryRef subbed = NULL;
+    IOReportSubscriptionRef sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &subbed, 0, NULL);
+    if (!sub) { fprintf(stderr, "订阅失败\n"); return 1; }
+    CFDictionaryRef prev = IOReportCreateSamples(sub, subbed, NULL);
+    double t_prev = now();
+    char tmp[1024];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    for (;;) {
+        usleep((useconds_t)(interval * 1e6));
+        CFDictionaryRef cur = IOReportCreateSamples(sub, subbed, NULL);
+        double t = now(), dt = t - t_prev;
+        CFDictionaryRef delta = IOReportCreateSamplesDelta(prev, cur, NULL);
+        CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+        FILE *f = fopen(tmp, "w");
+        if (!f) { perror(tmp); return 1; }
+        fprintf(f, "{\"ts\":%.3f,\"dt\":%.3f,\"uid\":%d,\"watts\":{", t, dt, (int)getuid());
+        int first = 1;
+        for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+            CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+            char name[64], unit[16];
+            cstr(IOReportChannelGetChannelName(it), name, sizeof name);
+            cstr(IOReportChannelGetUnitLabel(it), unit, sizeof unit);
+            // 每核的细分通道（ECPU0、PCPUDTL012…）有一百多个，面板只用汇总的那些
+            if (strstr(name, "DTL") || strstr(name, "_SRAM") || (strstr(name, "CPU") && strpbrk(name + strlen(name) - 1, "0123456789"))) continue;
+            double scale = unit[0] == 'm' ? 1e-3 : unit[0] == 'u' ? 1e-6 : unit[0] == 'n' ? 1e-9 : 0;
+            if (!scale) continue;
+            fprintf(f, "%s\"%s\":%.4f", first ? "" : ",", name, IOReportSimpleGetIntegerValue(it, 0) * scale / dt);
+            first = 0;
+        }
+        fprintf(f, "}}\n");
+        fclose(f);
+        rename(tmp, path);
+        if (delta) CFRelease(delta);
+        CFRelease(prev);
+        prev = cur;
+        t_prev = t;
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "--brightness")) {
+        float b = -1;
+        uint32_t d = CGMainDisplayID();
+        if (DisplayServicesGetBrightness(d, &b)) return 1;
+        printf("%.4f\n", b);
+        return argc >= 3 ? DisplayServicesSetBrightness(d, atof(argv[2])) : 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "--energy"))
+        return energy_loop(argv[2], argc >= 4 ? atof(argv[3]) : 5.0);
+
+    double interval = argc >= 2 ? atof(argv[1]) : 5.0;
+    if (interval < 1) interval = 1;
+    smc_init();
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    // 能耗模型里只有 “GPU Energy” 这一个通道不带 root 也在走，拿来和 GPU 那一路电源轨对照
+    IOReportSubscriptionRef sub = NULL;
+    CFMutableDictionaryRef subbed = NULL;
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("Energy Model"), NULL, 0, 0, 0);
+    if (ch) sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &subbed, 0, NULL);
+    CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+    double t_prev = now();
+    for (;;) {
+        // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均
+        double t_end = t_prev + interval;
+        do {
+            usleep(1000000);
+            smc_accumulate();
+        } while (now() + 0.5 < t_end);
+        if (getppid() == 1) break;      // 启动它的 server.py 已经退出
+
+        double t = now();
+        double dt = t - t_prev;
+        printf("{\"ts\":%.3f,\"dt\":%.3f", t, dt);
+        t_prev = t;
+        CFDictionaryRef cur = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+        if (prev && cur) {
+            CFDictionaryRef delta = IOReportCreateSamplesDelta(prev, cur, NULL);
+            CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+            for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+                CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+                char name[64];
+                if (!strcmp(cstr(IOReportChannelGetChannelName(it), name, sizeof name), "GPU Energy"))     // 单位 nJ
+                    printf(",\"gpu_model_w\":%.4f", IOReportSimpleGetIntegerValue(it, 0) * 1e-9 / dt);
+            }
+            if (delta) CFRelease(delta);
+        }
+        if (prev) CFRelease(prev);
+        prev = cur;
+        float br = -1;
+        if (DisplayServicesGetBrightness(CGMainDisplayID(), &br) == 0) printf(",\"bright\":%.4f", br);
+        else printf(",\"bright\":null");
+        long long rd, wr;
+        unsigned ni, no;
+        disk_bytes(&rd, &wr);
+        net_bytes(&ni, &no);
+        printf(",\"disk_r\":%lld,\"disk_w\":%lld,\"net_in\":%u,\"net_out\":%u,\"smc\":{", rd, wr, ni, no);
+        int first = 1;
+        for (int i = 0; i < n_keys; i++) {
+            if (!keys[i].n) continue;
+            uint32_t k = keys[i].key;
+            printf("%s\"%c%c%c%c\":%.4f", first ? "" : ",", k >> 24, (k >> 16) & 255, (k >> 8) & 255, k & 255, keys[i].sum / keys[i].n);
+            first = 0;
+            keys[i].sum = 0;
+            keys[i].n = 0;
+        }
+        printf("}}\n");
+        if (ferror(stdout)) break;      // 读的一方关掉了管道
+    }
+    return 0;
+}

@@ -11,3 +11,4 @@ bench/coreml/*.mlmodel
 bench/coreml/*.mlmodelc/
 bench/simd
 thermal_helper
+power_helper
