@@ -214,6 +214,14 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/uarch"):
             body = json.dumps(uarch_payload()).encode()
             ctype = "application/json"
+        elif self.path.startswith("/api/mlp"):
+            # bench/mlp.c 的结果，手动跑：cd bench && clang -O3 -o mlp mlp.c && ./mlp > mlp.json
+            try:
+                with open(os.path.join(BENCH_DIR, "mlp.json"), "rb") as f:
+                    body = f.read()
+            except OSError:
+                body = b'{"rows":[]}'
+            ctype = "application/json"
         elif self.path.startswith("/api/membench"):
             body = json.dumps(membench_payload()).encode()
             ctype = "application/json"
