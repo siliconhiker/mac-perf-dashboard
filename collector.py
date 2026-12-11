@@ -138,8 +138,16 @@ def _dvfs():
             if mhz and 500 < max(mhz) < 8000 and min(mhz) > 0:      # 单位是 kHz 的才是 CPU 簇的表
                 tables.append(sorted(set(mhz)))
         tables.sort(key=max)
-        if len(tables) >= 2:
-            return {"freq_e_mhz": tables[0], "freq_p_mhz": tables[-1]}
+        res = {"freq_e_mhz": tables[0], "freq_p_mhz": tables[-1]} if len(tables) >= 2 else {}
+        # GPU 的表单位是 Hz、第一档是 0（关）。本机是 voltage-states9：0、338 MHz … 1578 MHz，按顺序对应
+        # IOReport 里 GPUPH 的 OFF、P1、P2…（推断：空闲时只停在 P1、P2，加负载后档位往上走，和这个对应一致）
+        for hexs in re.findall(r'"voltage-states\d+" = <([0-9a-f]+)>', out):
+            b = bytes.fromhex(hexs)
+            hz = [struct.unpack_from("<I", b, i)[0] for i in range(0, len(b) - 7, 8)]
+            if len(hz) > 3 and hz[0] == 0 and 2e8 < min(hz[1:]) and max(hz) < 5e9:
+                res["freq_gpu_mhz"] = [h / 1e6 for h in hz[1:]]
+                break
+        return res
     except Exception:
         pass
     return {}

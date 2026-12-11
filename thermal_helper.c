@@ -6,7 +6,7 @@
 // 三个来源：
 //   1. 热压力等级：notify 键 com.apple.system.thermalpressurelevel，powermetrics 的
 //      “Current pressure level” 读的也是它（0 Nominal、1 Moderate、2 Heavy、3 Trapping、4 Sleeping）。
-//   2. 各簇、各核在每个调频档位上停留的时间：私有库 IOReport 的 “CPU Stats” 组。
+//   2. 各簇、各核和 GPU 在每个调频档位上停留的时间：私有库 IOReport 的 “CPU Stats” 组和 “GPU Stats” 组的 GPUPH。
 //   3. 温度和功率：AppleSMC 里的一部分 T* 键和 PSTR。
 //
 // IOReport 的 “Energy Model” 组（各簇的能耗）在本机不带 root 读到的是冻结的旧值，所以这里不读它。
@@ -120,6 +120,9 @@ int main(int argc, char **argv) {
         // 每个核自己的档位停留时间（ECPU0、PCPU0…），用来算平均有几个核在跑
         CFDictionaryRef core = IOReportCopyChannelsInGroup(CFSTR("CPU Stats"), CFSTR("CPU Core Performance States"), 0, 0, 0);
         if (core) IOReportMergeChannels(ch, core, NULL);
+        // GPU 在每个调频档位上停留的时间（通道名 GPUPH），和 CPU 簇同样的算法
+        CFDictionaryRef gpu = IOReportCopyChannelsInGroup(CFSTR("GPU Stats"), CFSTR("GPU Performance States"), 0, 0, 0);
+        if (gpu) IOReportMergeChannels(ch, gpu, NULL);
         sub = IOReportCreateSubscription(NULL, ch, &subbed, 0, NULL);
     }
     smc_init();
@@ -150,8 +153,8 @@ int main(int argc, char **argv) {
                 CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
                 char name[64], st[64];
                 cstr(IOReportChannelGetChannelName(it), name, sizeof name);
-                // ECPU / PCPU 是按核的口径（簇里有核在跑时处于哪一档）；ECPM / PCPM 是簇电源域的口径，不要
-                if (strstr(name, "CPU") == NULL) continue;
+                // ECPU / PCPU 是按核的口径（簇里有核在跑时处于哪一档）；ECPM / PCPM 是簇电源域的口径，不要；GPUPH 是 GPU 的档位
+                if (strstr(name, "CPU") == NULL && strcmp(name, "GPUPH") != 0) continue;
                 printf("%s\"%s\":[", first ? "" : ",", name);
                 first = 0;
                 int32_t ns = IOReportStateGetCount(it);

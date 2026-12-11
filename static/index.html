@@ -155,13 +155,13 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
 <div class="grid">
   <section class="card">
-    <h2>每核占用 · GPU · 神经引擎</h2>
+    <h2>每核占用 · GPU</h2>
     <div class="cores" id="cores"></div>
     <div class="corelab" id="corelab"></div>
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
-      <dt>GPU 占用</dt><dd class="num" id="gpuUtil">–</dd>
-      <dt title="神经引擎没有公开的占用率读数，只能看芯片能耗模型给的功率，不干活时是 0">神经引擎功率</dt><dd class="num" id="aneW">–</dd>
+      <dt title="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
+      <dt title="GPU 不在关断档的时间比例；平均频率按在跑的时间加权">GPU 在跑 · 频率</dt><dd class="num" id="gpuBusy">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
     </dl>
   </section>
@@ -457,15 +457,29 @@ function renderPmu(pmu, hw){
   $('pmu').innerHTML = html;
 }
 
-// GPU 占用和神经引擎功率来自功耗采样（每 5 秒一个点），按给定时间段取平均；那边还没有数据时返回空
-function accelAvg(t0, t1){
-  const c = PW.cols, rows = (PW.rows || []).filter(r => r[0] > t0 - 3 && r[0] <= t1 + 3);
-  if (!c || !rows.length) return {gpu: null, ane: null};
-  const avg = k => { const v = rows.map(r => r[c[k]]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  return {gpu: avg('gpu_util'), ane: avg('m_ane')};
+// GPU 的三个量来自散热采样（每 5 秒一个点，IOReport 的 GPU 档位停留时间），按给定时间段取平均；还没有数据时返回空
+function gpuAvg(t0, t1){
+  const c = TH.cols, rows = (TH.rows || []).filter(r => r[0] > t0 - 3 && r[0] <= t1 + 3);
+  const avg = k => { if (c[k] == null) return null; const v = rows.map(r => r[c[k]]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const busy = avg('gpu_busy'), use = avg('gpu_use');
+  // 平均频率按在跑的时间加权，等于 使用率 × 最高频率 ÷ 在跑的比例
+  return {use, busy, ghz: busy > 0.02 && use != null ? use * TH.hw.gpu_max_ghz / busy : null};
 }
 
+// 取 CPU 柱子同样长的窗口（采样间隔，默认 30 秒），截止到最新的散热数据
+function gpuShow(){
+  const bar = document.getElementById('gpuBar'), last = TH.rows[TH.rows.length - 1];
+  if (!bar || !last) return;
+  const g = gpuAvg(last[0] - (lastInterval || 30), last[0]);
+  bar.title = 'GPU 使用率（按最高频率折算）: ' + (g.use == null ? '没有读数' : (100 * g.use).toFixed(0) + '%');
+  bar.firstChild.style.height = (100 * (g.use || 0)).toFixed(1) + '%';
+  $('gpuUse').textContent = g.use == null ? '–' : `${(100 * g.use).toFixed(0)}%`;
+  $('gpuBusy').textContent = g.busy == null ? '–' : `${(100 * g.busy).toFixed(0)}%` + (g.ghz ? ` · ${g.ghz.toFixed(2)} / ${TH.hw.gpu_max_ghz.toFixed(2)} GHz` : '');
+}
+let lastInterval = null;
+
 function render(s){
+  lastInterval = s.interval || s.dt || lastInterval;
   if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
   const hw = s.hw, sys = s.system, m = sys.mem;
   verdicts = s.verdicts || verdicts;
@@ -475,13 +489,11 @@ function render(s){
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
   $('status').textContent = `每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
 
-  // 最后一根是 GPU：和 CPU 柱子同一个时间窗口，取这段时间里每 5 秒读一次的驱动占用率的平均
-  const g = accelAvg(s.ts - (s.interval || s.dt || 30), s.ts);
+  // 最后一根是 GPU，柱高是按最高频率折算的使用率，由 gpuShow() 填，散热数据每 5 秒到一次也会刷新它
   $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('') +
-    `<div class="core gpu" title="GPU: ${g.gpu == null ? '没有读数' : g.gpu.toFixed(0) + '%'}"><i style="height:${(g.gpu || 0).toFixed(1)}%;background:var(--mem)"></i></div>`;
+    `<div class="core gpu" id="gpuBar"><i style="height:0;background:var(--mem)"></i></div>`;
   $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span>';
-  $('gpuUtil').textContent = g.gpu == null ? '–' : `${g.gpu.toFixed(0)}%`;
-  $('aneW').textContent = g.ane == null ? '–' : `${g.ane.toFixed(2)} W`;
+  gpuShow();
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
   $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
 
@@ -1015,7 +1027,7 @@ async function thTick(){
     TH.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (TH.rows.length && TH.rows[0][0] < cut) TH.rows.shift();
-    thDraw(); thSummary();
+    thDraw(); thSummary(); gpuShow();
   } catch (e) {}
 }
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();

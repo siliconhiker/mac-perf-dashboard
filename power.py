@@ -14,7 +14,6 @@
 """
 import collections
 import json
-import plistlib
 import os
 import subprocess
 import threading
@@ -45,8 +44,7 @@ COLS = ["ts", "total", "main", "off",
         "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
         "m_dram", "m_cpu", "m_ane", "m_pkg",        # m_dram = 模型的 DRAM + DCS，只用来对照
         "usb",                                      # USB-C 口向外供电
-        "dram",                                     # 内存，实测的三路电源轨之和
-        "gpu_util"]                                 # GPU 占用 %，IOAccelerator 的 Device Utilization
+        "dram"]                                     # 内存，实测的三路电源轨之和
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None}
@@ -92,15 +90,6 @@ def split(smc, clpc=None, usb=0.0):
     return out
 
 
-def gpu_util():
-    """GPU 驱动自己报的占用率（Activity Monitor 的 GPU 历史用的也是它），不需要 root，读一次约 25 ms。"""
-    try:
-        out = subprocess.run(["ioreg", "-r", "-d", "1", "-c", "IOAccelerator", "-a"], capture_output=True, timeout=3).stdout
-        return float(plistlib.loads(out)[0]["PerformanceStatistics"]["Device Utilization %"])
-    except Exception:
-        return None
-
-
 def _run(interval):
     _build()
     proc = subprocess.Popen([HELPER, str(interval)], stdout=subprocess.PIPE, text=True)
@@ -113,7 +102,6 @@ def _run(interval):
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
-        row["gpu_util"] = gpu_util()
         if prev:
             mb = d["dt"] * 1e6
             row["disk_r"] = max(0, d["disk_r"] - prev["disk_r"]) / mb

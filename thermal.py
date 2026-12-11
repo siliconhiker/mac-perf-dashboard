@@ -29,7 +29,8 @@ COLS = ["ts", "level",
         "e_ghz", "e_cap", "e_busy",
         "p_cores", "e_cores",           # 平均同时有几个核在跑
         "t_p", "t_e", "t_skin", "t_palm", "t_batt",
-        "w_sys", "w_p", "w_e"]
+        "w_sys", "w_p", "w_e",
+        "gpu_busy", "gpu_ghz", "gpu_use"]   # GPU 不在关断档的时间比例、这段时间的平均频率、按最高频率折算的使用率
 
 # SMC 的温度键没有官方文档。分组只按键名的前缀，每组取最大值；页面上会把键名原样标出来。
 TEMPS = {
@@ -127,6 +128,7 @@ def _run(interval):
     energy.sample()
     hw = collector.HW
     tables = {"P": hw.get("freq_p_mhz"), "E": hw.get("freq_e_mhz")}
+    gtab = hw.get("freq_gpu_mhz")
     # 上次运行记下的最后一个等级。停机期间等级变了的话，第一个点就能补记一笔（时间只能记成现在）
     prev_level = events[-1]["to"] if events else None
     for line in proc.stdout:
@@ -138,6 +140,14 @@ def _run(interval):
             if chan in d["res"]:
                 k = kind.lower()
                 row[k + "_ghz"], row[k + "_cap"], row[k + "_busy"] = _cluster(d["res"][chan], tables[kind])
+        g = d["res"].get("GPUPH")
+        if g and gtab:
+            # GPUPH 有 OFF 加 P1–P15，本机的表只有 12 档，多出来的几档从来没停留过，截掉
+            states = g[:1 + len(gtab)] if all(v == 0 for _, v in g[1 + len(gtab):]) else g
+            row["gpu_ghz"], _, row["gpu_busy"] = _cluster(states, gtab)
+            if row["gpu_busy"] is not None:
+                # 使用率 = 忙的时间比例 × 平均频率 / 最高频率，也就是“相当于满频跑了多少时间”
+                row["gpu_use"] = row["gpu_busy"] * (row["gpu_ghz"] or gtab[0] / 1000) / (gtab[-1] / 1000)
             # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
             cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
             if cores:
@@ -255,5 +265,6 @@ def payload(since=0.0):
             "interval": state["interval"], "error": state["error"], "detail": state["detail"],
             "hw": {"n_p": collector.N_P, "n_e": collector.N_E,
                    "p_max_ghz": max(collector.HW.get("freq_p_mhz") or [0]) / 1000,
-                   "e_max_ghz": max(collector.HW.get("freq_e_mhz") or [0]) / 1000},
+                   "e_max_ghz": max(collector.HW.get("freq_e_mhz") or [0]) / 1000,
+                   "gpu_max_ghz": max(collector.HW.get("freq_gpu_mhz") or [0]) / 1000},
         }
