@@ -983,8 +983,8 @@ function pwSummary(){
   $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
   const e = PW.energy;
-  $('pwEnergy').innerHTML = !e ? '想看 SoC 内部更细的划分（DRAM、显示引擎、Neural Engine 等，也就是 <code>powermetrics</code> 用的能耗模型），另开一个终端跑 <code>sudo ./power_helper --energy run/energy.json</code>。不带 root 时这些计数器是冻结的；带 root 能不能读到还没有在本机验证过。'
-    : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。`
+  $('pwEnergy').innerHTML = !e ? 'SoC 内部更细的划分（DRAM、显示引擎、Neural Engine 等，也就是 IOReport 的能耗模型）在本机读不到：不带 root、带 root（<code>sudo ./power_helper --energy run/energy.json</code>，2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。'
+    : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
     : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
 }
 

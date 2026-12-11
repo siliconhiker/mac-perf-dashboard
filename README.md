@@ -87,7 +87,7 @@ sudo ./pmu_helper run/pmu.json 2      # 需要 root
 | SMC `PSTR` | 跟着 `PPBR` 走，但不是同一个读数：空闲时比 `PPBR` 低 0.4–0.5 W，满载时高 0.2 W 左右，负载突变时晚大约 1 秒、能差出几瓦。三个“整机”读数（`PPBR`、`PSTR`、`Pb0f`）互相差 0.3–0.5 W，哪个更准没有外部功率计可以对。分解用 `PPBR`，所以“屏幕及主轨之外”的绝对值也带着这 0.3–0.5 W 的不确定，它不随负载变这一点不受影响 |
 | SMC `PDTR`（适配器输入） | 用电池时恒为 0。接电源的路径没有测过，那时页面退回用 `PSTR` 并标明未验证 |
 | SMC 各路电源轨 | 可读。29 个功率键，苹果没有公开含义 |
-| IOReport `Energy Model`（CPU / GPU / ANE / DRAM / DISP 等，powermetrics 和 macmon 用的） | 不带 root 是冻结的：167 个通道隔 3 分钟再读，累计值一位都没变。唯一在走的是 `GPU Energy`（nJ）那一个通道 |
+| IOReport `Energy Model`（CPU / GPU / ANE / DRAM / DISP 等，powermetrics 和 macmon 用的） | 不带 root、带 root 都是冻结的：167 个通道隔 3 分钟再读，累计值一位都没变。唯一在走的是 `GPU Energy`（nJ）那一个通道 |
 | 屏幕 | 没有单独的功率键随亮度变（`PBLR` 恒为 0.007 W）。但“整机 − 主电源轨”这个差值只随亮度变，见下 |
 | 内存（DRAM） | 没有找到单独的传感器。4 线程拷内存和 4 线程纯计算相比，“主轨其余”没有可分辨的差别（3.9 对 4.3 W），多出来的功率落在跟着 P 核电压走的 `PP7b` 上 |
 
@@ -138,13 +138,13 @@ sudo ./pmu_helper run/pmu.json 2      # 需要 root
 
 `power_helper` 每秒读一遍 35 个 SMC 键，实测占用约 0.15% 个核（运行 343 秒用了 0.52 秒 CPU）。
 
-### 想看 SoC 内部更细的划分
+### 带 root 也读不到能耗模型
 
 ```sh
 sudo ./power_helper --energy run/energy.json    # 需要 root
 ```
 
-它把 IOReport 能耗模型各通道（`DRAM`、`DISP`、`ANE`、`AMCC`、`DCS` 等）的平均功率写进文件，页面读到就显示。**带 root 能不能让这些计数器走起来，还没有在本机验证过**（这里没有 root）；如果带 root 也读不到，页面会照实显示。
+它把 IOReport 能耗模型各通道（`DRAM`、`DISP`、`ANE`、`AMCC`、`DCS` 等）的平均功率写进文件，页面读到就显示。2026-12-11 用户带 sudo 跑过：uid 是 0，但除了 `GPU Energy` 之外所有通道仍然是 0，和不带 root 一样。按 [macmon 的 README](https://github.com/vladkens/macmon) 的说法，macOS 27 上刷新这些计数器要一个私有 entitlement（`com.apple.private.pmgr.nrg.reporting`），root 不够；它改从 AppleCLPC 驱动的隐藏通道读 CPU 和 ANE 的能耗，那条路这里没有试。所以内存（DRAM）在本机目前没有办法单独读出来。这个模式留着，换了系统版本可以再试。
 
 ## 每一行是什么
 

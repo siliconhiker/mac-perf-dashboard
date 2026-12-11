@@ -7,7 +7,7 @@
 //   ./power_helper --brightness [v]   # 打印当前亮度（0–1）；带参数时再把亮度设成 v。标定屏幕用
 //   sudo ./power_helper --energy run/energy.json 5
 //                                     # 需要 root。把 IOReport “Energy Model” 组各通道的平均功率写进文件。
-//                                     # 不带 root 时这些计数器是冻结的（本机实测），带 root 能不能读到还没有验证
+//                                     # 不带 root 时这些计数器是冻结的（本机实测），带 root 也一样（2026-12-11 实测，见 README）
 //
 // SMC 的功率键没有官方文档，哪个键对应哪个模块是在本机用阶跃负载对出来的，见 README。
 #include <CoreFoundation/CoreFoundation.h>
