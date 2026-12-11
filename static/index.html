@@ -1092,9 +1092,10 @@ function pwSummary(){
   let cells = '';
   (function lay(t, x, d){
     const wp = 100 * t.w / total, rows = t.kids.length ? 1 : D - d;
-    const wide = wp >= 9, mid = wp >= 4.5;
+    const wide = wp >= 9, mid = wp >= 4.5, thin = wp >= 1.6, pct = (100 * t.w / total).toFixed(0) + '%';
     const label = wide ? `<b>${esc(t.name)}</b>${t.tag ? pwTag(t.tag) : ''}<br><b>${t.w.toFixed(2)} W</b> <span class="sub">${(100 * t.w / total).toFixed(0)}%${t.sub && wp >= 16 ? ' · ' + esc(t.sub) : ''}</span>`
-      : mid ? `<b>${esc(t.name)}</b><br>${t.w.toFixed(1)}` : '';
+      : mid ? `<b>${esc(t.name)}</b><br><b>${t.w.toFixed(2)} W</b> <span class="sub">${pct}</span>`
+      : thin ? `<b>${esc(t.name)}</b><br><span class="sub">${pct}</span>` : '';
     cells += `<div class="n" style="left:${x}%;width:${wp}%;top:${d * RH}px;height:${rows * RH}px;${t.col ? `--c:var(${t.col})` : ''}" title="${esc(t.name)} ${t.w.toFixed(2)} W（${(100 * t.w / total).toFixed(1)}%）${t.sub ? '：' + esc(t.sub) : ''}">${label}</div>`;
     let cx = x;
     for (const k of t.kids){ lay(k, cx, d + 1); cx += 100 * k.w / total; }
@@ -1158,7 +1159,9 @@ function pwHover(ev){
   const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
   tip.className = '';
   tip.innerHTML = `<h4>${hm(b.ts, true)}　整机 ${b.total.toFixed(1)} W</h4><dl>` +
-    PWL.slice().reverse().map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`, `${(b[l.k] || 0).toFixed(2)} W`)).join('') +
+    // 按占整机的比例从大到小排；没接设备时 USB-C 那一项是 0，不列
+    PWL.filter(l => l.k !== 'usb' || (b.usb || 0) > 0.05).slice().sort((x, y) => (b[y.k] || 0) - (b[x.k] || 0)).map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`,
+      `${(b[l.k] || 0).toFixed(2)} W <span class="dim">${b.total > 0 ? (100 * (b[l.k] || 0) / b.total).toFixed(0) : 0}%</span>`)).join('') +
     row('亮度', Math.round(b.bright * 100) + '%') + row('磁盘 读 / 写', `${b.disk_r.toFixed(1)} / ${b.disk_w.toFixed(1)} MB/s`) + row('网络', b.net.toFixed(2) + ' MB/s') + '</dl>';
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
