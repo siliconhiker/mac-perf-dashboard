@@ -130,7 +130,14 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 #power{margin-bottom:12px}
 #power h2{display:flex;justify-content:space-between;align-items:center}
 #pwChart{display:block;width:100%;margin-top:8px}
-#pwBar{height:22px;margin:2px 0 6px}
+/* 功耗分解树：一层一行，每一格的宽度按占整机的比例，父格正下方是它拆出来的子格；没有再拆的格子往下延伸到底 */
+.pwtree{position:relative;margin:8px 0 2px}
+.pwtree .n{position:absolute;box-sizing:border-box;border:2px solid var(--panel);background:var(--track);border-radius:5px;
+  padding:3px 6px 0;overflow:hidden;white-space:nowrap;font-size:12px;line-height:1.35;cursor:default}
+.pwtree .n::before{content:'';position:absolute;left:0;right:0;top:0;height:4px;background:var(--c,transparent)}
+.pwtree .n b{font-weight:600;font-variant-numeric:tabular-nums}
+.pwtree .n .sub{color:var(--muted)}
+.pwtree .n .tag{margin-left:4px;font-size:10px;padding:0 4px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid currentColor;margin-left:6px;vertical-align:1px;white-space:nowrap}
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
@@ -190,9 +197,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 <section class="card" id="power">
   <h2><span>整机功耗分解</span>
     <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
-  <div class="tiles" id="pwTiles"></div>
-  <div class="stack" id="pwBar"></div>
-  <div class="legend" id="pwLegend"></div>
+  <div class="pwtree" id="pwTree"></div>
+  <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
   <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
   <details id="pwMore">
     <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
@@ -986,21 +992,48 @@ function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
   // “现在”取最近 30 秒的平均，单个 5 秒的点跳得太厉害
   const last = PW.rows[PW.rows.length - 1], recent = PW.rows.filter(r => last && r[0] > last[0] - 30 && r[c.total] != null);
-  if (!recent.length){ $('pwTiles').innerHTML = tile('不可用', esc(PW.error || '还没有读数')); return; }
+  if (!recent.length){ $('pwTree').style.height = 'auto'; $('pwTree').innerHTML = `<div class="tiles">${tile('不可用', esc(PW.error || '还没有读数'))}</div>`; return; }
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
   const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('rails_other');
   const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), off = v('off');
   const io = v('disk_r') + v('disk_w');
-  $('pwTiles').innerHTML =
-    tile(f(total, 1) + ' W', `整机${pwTag('m')}<br>${ac ? '接着电源，读 PSTR（未验证）' : '电池放电功率 PPBR'}`) +
-    tile(f(soc, 1) + ' W', `有单独读数的部件${pwTag('m')}<br>P 核 ${f(v('cpu_p'), 1)} · E 核 ${f(v('cpu_e'), 1)} · GPU ${f(v('gpu'), 1)}`) +
-    tile(f(v('dram'), 2) + ' W', `内存${pwTag('i')}<br>${(PW.memKeys || []).join(' + ')}` + (v('m_dram') ? `；芯片自报 ${v('m_dram').toFixed(2)} W` : '')) +
-    tile(f(v('rest'), 1) + ' W', `主轨其余${pwTag('d')}<br>磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s`) +
-    tile(f(off, 1) + ' W', `屏幕及主轨之外${pwTag('d')}<br>亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `，标定曲线上是 ${exp.toFixed(1)} W`)) +
-    (base == null ? '' : tile(f(Math.max(0, off - base), 1) + ' W', `其中随亮度变化的部分${pwTag('x')}<br>减去亮度为 0 时的 ${base.toFixed(1)} W`));
-  $('pwBar').innerHTML = PWL.map(l => `<i style="width:${Math.max(0, 100 * v(l.k) / total)}%;background:var(${l.col})" title="${l.short || l.name} ${v(l.k).toFixed(2)} W"></i>`).join('');
-  $('pwLegend').innerHTML = PWL.filter(l => l.k !== 'usb' || v('usb') > 0.05).map(l => `<span><b style="background:var(${l.col})"></b>${l.short || l.name} <span class="num" style="color:var(--text)">${v(l.k).toFixed(1)} W</span> · ${(100 * v(l.k) / total).toFixed(0)}%</span>`).join('');
+  // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致
+  const col = k => (PWL.find(l => l.k === k) || {}).col;
+  const node = (name, w, tag, kids, extra) => Object.assign({name, w: Math.max(0, w), tag, kids: (kids || []).filter(Boolean)}, extra);
+  const leaf = (k, name, extra) => node(name || (PWL.find(l => l.k === k) || {}).short || (PWL.find(l => l.k === k) || {}).name, v(k), (PWL.find(l => l.k === k) || {}).tag, null, Object.assign({col: col(k)}, extra));
+  const tree = node('整机', total, 'm', [
+    node('主电源轨', v('main'), 'm', [
+      node('有单独读数的部件', soc, 'm', [
+        node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', [leaf('cpu_p'), leaf('cpu_e'), leaf('sram', '缓存')]),
+        leaf('gpu'),
+        leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
+        leaf('rails_other', '其他'),
+      ], {sub: 'CPU、GPU、内存……'}),
+      leaf('rest', '主轨其余', {sub: 'SSD、无线、转换损耗'}),
+    ], {sub: 'SoC、内存、SSD、无线'}),
+    v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
+    node('屏幕及主轨之外', off, 'd', base == null ? [] : [
+      node('随亮度变化', off - base, 'x', null, {col: col('off'), sub: '背光'}),
+      node('固定部分', Math.min(off, base), 'x', null, {col: col('off'), sub: '亮度为 0 时也有，面板驱动等'}),
+    ], {col: base == null ? col('off') : null}),
+  ], {sub: ac ? 'PSTR（接电源，未验证）' : '电池放电功率'});
+  const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
+  let cells = '';
+  (function lay(t, x, d){
+    const wp = 100 * t.w / total, rows = t.kids.length ? 1 : D - d;
+    const wide = wp >= 9, mid = wp >= 4.5;
+    const label = wide ? `<b>${esc(t.name)}</b>${t.tag ? pwTag(t.tag) : ''}<br><b>${t.w.toFixed(2)} W</b> <span class="sub">${(100 * t.w / total).toFixed(0)}%${t.sub && wp >= 16 ? ' · ' + esc(t.sub) : ''}</span>`
+      : mid ? `<b>${esc(t.name)}</b><br>${t.w.toFixed(1)}` : '';
+    cells += `<div class="n" style="left:${x}%;width:${wp}%;top:${d * RH}px;height:${rows * RH}px;${t.col ? `--c:var(${t.col})` : ''}" title="${esc(t.name)} ${t.w.toFixed(2)} W（${(100 * t.w / total).toFixed(1)}%）${t.sub ? '：' + esc(t.sub) : ''}">${label}</div>`;
+    let cx = x;
+    for (const k of t.kids){ lay(k, cx, d + 1); cx += 100 * k.w / total; }
+  })(tree, 0, 0);
+  $('pwTree').style.height = D * RH + 'px';
+  $('pwTree').innerHTML = cells;
+  $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上屏幕这一块应为 ${exp.toFixed(1)} W）`) +
+    ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
+    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值';
 
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
