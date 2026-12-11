@@ -1099,7 +1099,8 @@ function pwSummary(){
   $('pwTree').innerHTML = cells;
   $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上屏幕这一块应为 ${exp.toFixed(1)} W）`) +
     ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
-    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值';
+    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值' +
+    (base == null ? '' : `<br>注：屏幕下面两格加起来比“屏幕及主轨之外”少 ${OFF_DARK_W.toFixed(2)} W。这是熄屏后还剩的部分，等于电池放电功率比另一个整机读数 PSTR 高出的那一截，是两个读数的口径差，不是部件，所以图上留空。`);
 
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
