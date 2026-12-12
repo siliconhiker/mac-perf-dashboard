@@ -249,7 +249,7 @@ def battery():
         v = {"percent": b.get("CurrentCapacity"),
              "wh": mah * mv / 1e6 if mah and mv else None,
              "external": bool(b.get("ExternalConnected")), "charging": bool(b.get("IsCharging")),
-             "os_minutes": ttl if ttl and ttl < 65535 else None}     # 系统自己的估计，65535 表示没有
+             "os_minutes": ttl if ttl and 0 < ttl < 3600 else None}  # 65535 为未知，唤醒瞬间也可能给出六万多分钟的异常值
     except Exception:
         pass
     _batt.update(ts=time.time(), v=v)
