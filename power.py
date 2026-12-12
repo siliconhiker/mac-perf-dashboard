@@ -19,24 +19,29 @@ import subprocess
 import threading
 import time
 
+import collector
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(ROOT, "power_helper")
 HELPER_SRC = HELPER + ".c"
 CALIB_FILE = os.path.join(ROOT, "power_calib.json")
 ENERGY_FILE = os.path.join(ROOT, "run", "energy.json")
 HISTORY_SECONDS = 6 * 3600
+CHIP = collector.HW.get("chip", "")
 
-# 按阶跃负载对出来的电源轨（2026-12-11，M5 MacBook Air）。没列在这里的轨合在 “rails_other” 里
+# 按阶跃负载对出来的电源轨（M5 和 M1 MacBook Air 均已实测核对）。没列在这里的轨合在 “rails_other” 里
 RAILS = {
-    "cpu_p": "PP0b",    # 1 / 4 个 P 核跑满时 3.8 / 9.8 W，电压升到 1.0 V；E 核和 GPU 负载下不动
-    "cpu_e": "PPbb",    # 10 个线程跑满（6 个落在 E 核）时 1.7 W，电压 0.65 → 0.95 V；只有 P 核跑时不动
-    "sram": "PP7b",     # CPU 缓存（推断，两簇共用）：电压 ≈ max(P 核, E 核) + 0.06 V，有下限；P 核空闲、E 核高频时也有 0.8–0.9 W
-    "gpu": "PP1b",      # Core ML 跑在 GPU 上时 14.3 W，其他负载下停在 0.8 W
+    "cpu_p": "PP0b",    # P 核：M1 上 1 / 4 个 P 核跑满时 3.1 / 6.2 W（0.94–0.95 V）；M5 上 3.8 / 9.8 W
+    "cpu_e": "PPbb",    # E 核：M1 上 4 个后台线程 0.38 W（0.67 V），8 线程跑满时 0.91 W（0.86 V）
+    "sram": "PP7b",     # CPU 缓存 SRAM：M1 上空闲 0 W（0.84–1.01 V），4 核纯计算 0.50 W，流式访存 0.94–1.92 W
+    "gpu": "PP1b",      # GPU：M1 上 Metal 跑满 6.06 W（0.91 V），其余负载停在 0.9–1.0 W（0.45–0.51 V）
 }
-# 内存的电源轨。4 线程拷内存（80–104 GB/s）对 4 线程纯计算交替三轮，只有这三路跟着涨：
-# PP4b（1.03–1.05 V，几乎不随负载变，像 LPDDR5X 颗粒的 VDD2H）+1.8–2.2 W，PP2b（约 0.85 V）+0.8 W，
-# PP9b（0.85–0.91 V）+0.5–0.7 W。后两路分不清是颗粒还是 SoC 里的内存控制器 / 物理层，都算内存
-MEM_RAILS = ("PP4b", "PP2b", "PP9b")
+# 内存的电源轨：
+# - M1（MacBookAir10,1，2026-12-12 实测）：4 线程流式拷贝（98 GB/s）对 4 线程纯计算（CLPC CPU 功率相同，均 8.8 W），
+#   M1 上没有 PP4b，LPDDR4X VDD2 对应 PR4b（1.05–1.06 V，0.03 → 1.53 W，+1.50 W，与 CLPC DRAM 增量 +1.43 W 吻合），
+#   另 PP2b（0.87 V，+0.35 W）与 PP9b（0.77 V，+0.22 W）同步上涨，三路合计 +2.07 W。
+# - M5：PP4b（1.03–1.05 V）+ PP2b + PP9b。
+MEM_RAILS = ("PR4b", "PP2b", "PP9b") if "M1" in CHIP else ("PP4b", "PP2b", "PP9b")
 
 COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
@@ -139,9 +144,13 @@ def start(interval):
 def _calib():
     try:
         with open(CALIB_FILE) as f:
-            return json.load(f)
+            c = json.load(f)
     except (OSError, ValueError):
         return None
+    # 旧版未写 chip 字段的标定文件来自 M5 MacBook Air；换了机型就不用，免得屏幕估算失真
+    if CHIP and c.get("chip", "Apple M5") != CHIP:
+        return None
+    return c
 
 
 def _energy():
@@ -165,4 +174,5 @@ def payload(since=0.0):
             "cols": COLS, "rows": [r for r in history if r[0] > since],
             "interval": state["interval"], "error": state["error"], "rails": state["rails"],
             "rail_keys": RAILS, "mem_keys": MEM_RAILS, "calib": _calib(), "energy": _energy(),
+            "chip": CHIP,
         }

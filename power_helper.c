@@ -161,11 +161,14 @@ static void net_bytes(unsigned *in, unsigned *out) {
 // macOS 27 上 “Energy Model” 组的计数器要私有 entitlement 才会刷新（带 root 也不行，本机实测）。
 // AppleCLPC 驱动另有一组不出现在 IOReportCopyAllChannels 里的能耗通道，知道通道号就能订阅，不需要 root。
 // 做法和通道号来自 macmon（src/clpc.rs、docs/clpc-discovery.md）：通道号 = (表内序号 << 32) | 32 位标识，
-// 是它从固件里逆出来的，每种芯片、每个大版本都不一样。这里只收了本机这一种：M5（T8142），macOS 27。
+// 是它从固件里逆出来的，每种芯片、每个大版本都不一样。收录 M1（T8103）和 M5（T8142）在 macOS 27 下的通道号。
 // 这些数是芯片自己按模型算的能耗，不是传感器。
-static const struct { uint64_t id; const char *name; } CLPC_T8142_27[] = {
-    {0x1043708744ULL, "cpu"}, {0x196a010933ULL, "gpu"}, {0x18bc5efdf0ULL, "ane"},
-    {0x1ae13633aaULL, "dram"}, {0x1b2b8d7fecULL, "dcs"}, {0x09a65ab9a8ULL, "pkg"},
+static const char *CLPC_NAMES[6] = {"cpu", "gpu", "ane", "dram", "dcs", "pkg"};
+static const struct { const char *bundle; uint64_t ids[6]; } CLPC_27[] = {
+    {"com.apple.driver.AppleT8103CLPCv3",
+     {0x102cdd31f2ULL, 0x1921becf42ULL, 0x180667fb81ULL, 0x1ac0c20839ULL, 0x1b31d3e1e7ULL, 0x09d6858d06ULL}},
+    {"com.apple.driver.AppleT8142CLPC",
+     {0x1043708744ULL, 0x196a010933ULL, 0x18bc5efdf0ULL, 0x1ae13633aaULL, 0x1b2b8d7fecULL, 0x09a65ab9a8ULL}},
 };
 
 static CFNumberRef num64(int64_t v) { return CFNumberCreate(NULL, kCFNumberSInt64Type, &v); }
@@ -178,15 +181,20 @@ static CFMutableDictionaryRef clpc_channels(void) {
     size_t n = sizeof os;
     CFStringRef b = IORegistryEntryCreateCFProperty(svc, CFSTR("CFBundleIdentifier"), NULL, 0);
     if (b && CFGetTypeID(b) == CFStringGetTypeID()) CFStringGetCString(b, bundle, sizeof bundle, kCFStringEncodingUTF8);
+    if (b) CFRelease(b);
     sysctlbyname("kern.osproductversion", os, &n, NULL, 0);
     // 换了芯片或者系统大版本，通道号就对不上了，宁可不读
-    if (IORegistryEntryGetRegistryEntryID(svc, &driver) || strcmp(bundle, "com.apple.driver.AppleT8142CLPC") || strncmp(os, "27.", 3))
+    if (IORegistryEntryGetRegistryEntryID(svc, &driver) || strncmp(os, "27.", 3))
         return NULL;
+    const uint64_t *ids = NULL;
+    for (size_t i = 0; i < sizeof(CLPC_27) / sizeof(CLPC_27[0]); i++)
+        if (!strcmp(bundle, CLPC_27[i].bundle)) { ids = CLPC_27[i].ids; break; }
+    if (!ids) return NULL;
     CFMutableArrayRef arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-    for (size_t i = 0; i < sizeof(CLPC_T8142_27) / sizeof(CLPC_T8142_27[0]); i++) {
+    for (size_t i = 0; i < 6; i++) {
         // IOReportTypes.h：简单整数、功率类、一个元素；单位 nJ
-        CFTypeRef leg[3] = {num64(CLPC_T8142_27[i].id), num64(1LL | (2LL << 16) | (1LL << 32)),
-                            CFStringCreateWithCString(NULL, CLPC_T8142_27[i].name, kCFStringEncodingUTF8)};
+        CFTypeRef leg[3] = {num64(ids[i]), num64(1LL | (2LL << 16) | (1LL << 32)),
+                            CFStringCreateWithCString(NULL, CLPC_NAMES[i], kCFStringEncodingUTF8)};
         CFArrayRef legend = CFArrayCreate(NULL, leg, 3, &kCFTypeArrayCallBacks);
         CFTypeRef ik[1] = {CFSTR("IOReportChannelUnit")}, iv[1] = {num64((3LL << 56) | (118LL << 32))};
         CFDictionaryRef info = CFDictionaryCreate(NULL, ik, iv, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);

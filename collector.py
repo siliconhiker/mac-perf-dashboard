@@ -134,9 +134,13 @@ def _dvfs():
         tables = []
         for hexs in re.findall(r'"voltage-states\d+-sram" = <([0-9a-f]+)>', out):
             b = bytes.fromhex(hexs)
-            mhz = [struct.unpack_from("<I", b, i)[0] / 1000 for i in range(0, len(b), 8)]
-            if mhz and 500 < max(mhz) < 8000 and min(mhz) > 0:      # 单位是 kHz 的才是 CPU 簇的表
-                tables.append(sorted(set(mhz)))
+            vals = [struct.unpack_from("<I", b, i)[0] for i in range(0, len(b), 8)]
+            if vals and min(vals) > 0:
+                # M5 单位是 kHz，M1 单位是 Hz
+                if 500_000 < max(vals) < 8_000_000:
+                    tables.append(sorted(set(v / 1000 for v in vals)))
+                elif 5e8 < max(vals) < 8e9:
+                    tables.append(sorted(set(v / 1e6 for v in vals)))
         tables.sort(key=max)
         res = {"freq_e_mhz": tables[0], "freq_p_mhz": tables[-1]} if len(tables) >= 2 else {}
         # GPU 的表单位是 Hz、第一档是 0（关）。本机是 voltage-states9：0、338 MHz … 1578 MHz，按顺序对应

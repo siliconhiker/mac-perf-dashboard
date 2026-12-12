@@ -140,6 +140,10 @@ def _run(interval):
             if chan in d["res"]:
                 k = kind.lower()
                 row[k + "_ghz"], row[k + "_cap"], row[k + "_busy"] = _cluster(d["res"][chan], tables[kind])
+                # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
+                cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
+                if cores:
+                    row[k + "_cores"] = sum(1 - st[0][1] / max(1, sum(x for _, x in st)) for st in cores)
         g = d["res"].get("GPUPH")
         if g and gtab:
             # GPUPH 有 OFF 加 P1–P15，本机的表只有 12 档，多出来的几档从来没停留过，截掉
@@ -148,10 +152,6 @@ def _run(interval):
             if row["gpu_busy"] is not None:
                 # 使用率 = 忙的时间比例 × 平均频率 / 最高频率，也就是“相当于满频跑了多少时间”
                 row["gpu_use"] = row["gpu_busy"] * (row["gpu_ghz"] or gtab[0] / 1000) / (gtab[-1] / 1000)
-            # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
-            cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
-            if cores:
-                row[kind.lower() + "_cores"] = sum(1 - st[0][1] / max(1, sum(x for _, x in st)) for st in cores)
         smc = d["smc"]
         groups = {}
         for name, pick in TEMPS.items():

@@ -56,7 +56,7 @@ def main():
         proc.kill()
     points = [[b, round(sum(v) / len(v), 3), round(max(v) - min(v), 3)] for b, v in sorted(samples.items())]
     with open(power.CALIB_FILE, "w") as f:
-        json.dump({"ts": time.time(), "passes": args.passes, "hold_s": args.hold,
+        json.dump({"ts": time.time(), "chip": power.CHIP, "passes": args.passes, "hold_s": args.hold,
                    "cols": ["brightness", "off_w", "spread_w"], "points": points}, f, indent=1)
     print("写入", os.path.relpath(power.CALIB_FILE))
 

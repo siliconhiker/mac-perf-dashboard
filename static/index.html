@@ -214,7 +214,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“其他”不可信。</p>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，输入端转换损耗会算进“其他”。</p>
   </details>
 </section>
 
@@ -1042,7 +1042,7 @@ async function thTick(){
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
 
 // ---- 整机功耗分解 ------------------------------------------------------------
-const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null};
+const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null, chip: ''};
 // 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
 const PWL = [
   {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
@@ -1170,19 +1170,31 @@ function pwSummary(){
         `熄屏时这一截是 ${OFF_DARK_W.toFixed(2)} W。它可能是不走主轨的部件在耗电，也可能只是整机读数偏高：三个整机读数里电池放电功率最高，用另两个算，熄屏后剩下的分别是约 0.15 W 和约 0 W。没有外部功率计分不开，标定后的漂移也混在里面。键盘背光也算在这一格：调到最亮时多 0.5–0.6 W（2026-12-11 实测），开着它时这个差会相应变大。`;
     })());
 
-  const rk = PW.railKeys, how = {
+  const rk = PW.railKeys, isM1 = /M1/.test(PW.chip || '');
+  const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
+  const how = isM1 ? {
+    cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W）。M1 实测 1 个 / 4 个 P 核纯计算跑满时 3.1 / 6.2 W（0.94–0.95 V）；只跑 E 核或 GPU 时不动`,
+    cpu_e: `<code>${rk.cpu_e}</code>。M1 实测 4 个后台 QoS 线程（低频）0.38 W（0.67 V），8 线程跑满（4 个落在高频 E 核）时 0.91 W（0.86 V）；只跑 P 核或 GPU 时几乎不动`,
+    sram: `<code>${rk.sram}</code>。电压最低停在 0.84 V 附近，P 核满载时升到 1.08 V，符合缓存 SRAM 的单独供电特征。M1 空闲时 0 W，4 个 P 核纯计算 0.50 W，流式访存时 0.94–1.92 W`,
+    gpu: `<code>${rk.gpu}</code>。M1 上 Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.9–1.0 W（0.45–0.51 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W（跑满时 8.8 W，高于实测轨），堆叠图用实测的轨` : ''),
+    rails_other: `其余 ${rails.length} 路电源轨的和，逐个读数见下，平时合计约 0.2 W。CLPC 模型现在给 Neural Engine ${v('m_ane').toFixed(2)} W`,
+    dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。M1 实测 4 线程流式拷贝（98 GB/s）对比 4 线程纯计算（两者 CLPC CPU 均为 8.8 W），只有这三路明显上涨：<code>PR4b</code> +1.50 W（1.05–1.06 V，几乎恒压，对应 LPDDR4X 颗粒供电 VDD2，与 CLPC DRAM 增量 +1.43 W 吻合），<code>PP2b</code> +0.35 W（0.87 V），<code>PP9b</code> +0.22 W（0.77 V）。CLPC 模型（DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲约 3.5 W，满载约 5–6 W），主要包含降压转换损耗以及 SSD、无线等没有单独传感器的部件',
+    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
+    off: '整机减去主电源轨，再减去 USB-C 向外供电，里面主要是屏幕背光和面板驱动（接电源时还含适配器输入端的转换损耗）。用电池运行 <code>python3 power_calib.py</code> 可标定本机屏幕亮度曲线',
+  } : {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
     sram: `<code>${rk.sram}</code>。电压约等于 P 核、E 核两路里较高的那个再加 0.06 V，P 核压得很低时它停在 0.77–0.85 V 不再往下，像是缓存 SRAM 的单独供电（SRAM 有最低可用电压）。P 核完全空闲、只有 E 核在高频跑时，它也有 0.77–0.90 W，所以按两簇共用算，叫 CPU 缓存。这是推断，E 核单独跑的样本只有几秒（调度器不让线程只待在 E 核上），证据仍然最弱。早先一次拷内存测试里它升到 1.75 W，但那次其实在换页；受控的拷内存测试里它基本不动（见 README“内存的电源轨”）`,
     gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 17.7 W，这一路实测 13.0 W，模型加上 CPU 之后比整个主电源轨还大，所以堆叠图用实测的轨` : ''),
-    rails_other: '其余 22 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
+    rails_other: `其余 ${rails.length} 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ${v('m_ane').toFixed(2)} W（跑满时 2.9 W）`,
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。按内存控制器实测的带宽做过受控阶梯（2026-12-12）：三路之和约等于 0.2 W 加上每 GB/s 44 mW，跑满时约 5 W，4 个核空转不碰内存时只有 0.35 W。4 线程拷内存（80–104 GB/s）和 4 线程纯计算交替三轮，只有这三路跟着涨：<code>PP4b</code> +1.8–2.2 W（电压 1.03–1.05 V，几乎不随负载变，对得上 LPDDR5X 颗粒的 VDD2H），<code>PP2b</code> +0.8 W，<code>PP9b</code> +0.5–0.7 W（都在 0.85–0.9 V）。后两路分不清是内存颗粒还是 SoC 里的内存控制器、物理层，都算在内存里。跑 Neural Engine、写 SSD 时它们也会升，因为这些负载都大量走内存。CLPC 模型（芯片自报的 DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
     rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数，留在下面那一块里',
     off: '整机减去主电源轨，再减去 USB-C 向外供电。图上不再往下拆，按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code> 偏低，<code>PSTR</code> 空闲时偏低、满载时偏高），没有外部功率计可以判断哪个更准</td></tr>` +
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} ${ac ? '<code>PSTR</code>（接电源，与适配器输入 <code>PDTR</code> 吻合）' : '<code>PPBR</code>，电池放电功率'}。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code>、<code>PSTR</code>），没有外部功率计可以判断哪个更准</td></tr>` +
     PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
@@ -1193,10 +1205,9 @@ function pwSummary(){
       `<polyline fill="none" stroke="var(--cpu)" stroke-width="1.6" points="${p.map(q => X(q[0]) + ',' + Y(q[1])).join(' ')}"/>` +
       p.map(q => `<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="2.5" fill="var(--cpu)"/>`).join('') +
       (bright == null ? '' : `<line class="guide" x1="${X(bright)}" x2="${X(bright)}" y1="10" y2="96"/><circle cx="${X(bright)}" cy="${Y(Math.min(mx, off))}" r="4" fill="none" stroke="var(--text)" stroke-width="1.5"/>`) +
-      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} 在本机扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以重做）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数；40% 到 50% 之间有一个台阶。</div>`;
+      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} 在本机扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以重做）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数。</div>`;
   } else $('pwCalib').innerHTML = '<span class="dim">还没有标定。用电池时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
 
-  const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
   $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
   const e = PW.energy;
@@ -1242,7 +1253,7 @@ async function pwTick(){
     const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/power?since=' + since)).json();
     p.cols.forEach((k, i) => PW.cols[k] = i);
-    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error});
+    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error, chip: p.chip || ''});
     PW.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();
