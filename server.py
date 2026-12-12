@@ -31,15 +31,24 @@ MEMBENCH_JSON = os.path.join(BENCH_DIR, "membench.json")
 membench_state = {"running": False, "error": None}
 
 
-def run_membench():
-    """编译（如有必要）并运行内存基准，约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存。"""
+def _bench(name, flags=()):
+    """编译（如有必要）并运行 bench/ 下的一个基准，返回它输出的 JSON。"""
     import subprocess
+    exe, src = os.path.join(BENCH_DIR, name), os.path.join(BENCH_DIR, name + ".c")
+    if not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
+        subprocess.run(["clang", "-O3", "-o", exe, src, *flags], check=True, capture_output=True, timeout=120)
+    return json.loads(subprocess.run([exe], check=True, capture_output=True, text=True, timeout=600).stdout)
+
+
+def run_membench():
+    """内存延时、带宽和并发访存（MLP）三个基准一起跑，约 1.5 分钟，期间会占满 CPU 并用掉约 2 GB 内存。"""
     try:
-        exe, src = os.path.join(BENCH_DIR, "membench"), os.path.join(BENCH_DIR, "membench.c")
-        if not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
-            subprocess.run(["clang", "-O3", "-o", exe, src], check=True, capture_output=True, timeout=120)
-        out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=300).stdout
-        data = json.loads(out)
+        data = _bench("membench", ["-framework", "CoreFoundation", "-lIOReport"])
+        mlp = _bench("mlp")
+        # MLP 另存一份，/api/mlp 读它；也放进 membench.json，页面重新测量后一次就能拿到
+        with open(os.path.join(BENCH_DIR, "mlp.json"), "w") as f:
+            json.dump(mlp, f)
+        data["mlp"] = mlp
         data["ts"] = time.time()
         with open(MEMBENCH_JSON + ".tmp", "w") as f:
             json.dump(data, f)

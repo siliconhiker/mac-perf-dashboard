@@ -1,13 +1,18 @@
 // 内存延时与带宽基准，输出一份 JSON。
-//   clang -O3 -o membench membench.c && ./membench > membench.json
+//   clang -O3 -o membench membench.c -framework CoreFoundation -lIOReport && ./membench > membench.json
 //
 // 延时：在不同大小的工作集上追指针，每次 load 的地址依赖上一次的结果，所以测到的是
 //       “一次访存从发出到拿回数据”的完整延时。两种走法：
 //         random —— 整个工作集里随机跳，大工作集下每次都伴随 TLB 缺失；
 //         paged  —— 一页之内随机跳完再换下一页，TLB 几乎总是命中，只剩 cache 的代价。
-// 带宽：每个线程在自己的数组上做顺序读、写、拷贝、triad，取多次里最快的一次。
+// 带宽：每个线程在自己的数组上做顺序读、写、拷贝、triad，取多次里最快的一次（峰值）。
+//       然后每个内核再持续跑约 1 秒，报两个数：程序自己数的持续带宽，和内存控制器在这段时间里统计的
+//       读、写带宽（IOReport 的 PMP 组 “DCS BW”，不需要 root）。后者是独立于本程序记账的对照。
 // P 核 / E 核靠线程 QoS 选：USER_INTERACTIVE 落在 P 核，BACKGROUND 落在 E 核；
 // 每一段都用内核记的 P 核周期占比（p_share）核对实际落点。
+// 后台 QoS 下 E 簇停在低频，测到的 E 核带宽偏低。所以另有两行“高频”：先起一个子进程用空转线程把
+// P 核占满，测量线程用 utility QoS，被挤到 E 核上，这时 E 簇会升到最高档。
+#include <CoreFoundation/CoreFoundation.h>
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
@@ -17,7 +22,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -103,7 +110,8 @@ static const char *KNAME[] = {"read", "write", "copy", "triad"};
 static const int KSTREAMS[] = {1, 1, 2, 3};      // 每个元素碰几个数组（按 STREAM 的口径计字节）
 
 typedef struct { double *a, *b, *c; qos_class_t qos; double sum; } warg_t;
-static atomic_int g_kernel, g_done, g_quit, g_round;
+static atomic_int g_kernel, g_done, g_quit, g_round, g_sustain;
+static atomic_long g_passes;          // 持续模式下所有线程一共跑完了多少遍
 static _Atomic double g_end;          // 本轮最后一个线程干完的时刻
 
 // 读：按 64 位整数求和。按 double 求和会被浮点加法的串行依赖链卡在 16 GB/s，测到的是加法器而不是内存。
@@ -120,6 +128,20 @@ static void *worker(void *p) {
         while (atomic_load(&g_round) == seen && !atomic_load(&g_quit)) ;   // 自旋等发令，保证所有线程同时起跑
         if (atomic_load(&g_quit)) return NULL;
         seen = atomic_load(&g_round);
+        if (atomic_load(&g_sustain)) {                 // 持续模式：一直跑到主线程喊停，每跑完一遍记一次
+            int k = atomic_load(&g_kernel);
+            while (atomic_load(&g_sustain)) {
+                switch (k) {
+                    case K_READ:  w->sum += k_read(w->a); break;
+                    case K_WRITE: k_write(w->a, 1.5); break;
+                    case K_COPY:  k_copy(w->a, w->b); break;
+                    case K_TRIAD: k_triad(w->a, w->b, w->c, 3.0); break;
+                }
+                atomic_fetch_add(&g_passes, 1);
+            }
+            atomic_fetch_add(&g_done, 1);
+            continue;
+        }
         switch (atomic_load(&g_kernel)) {
             case K_READ:  w->sum += k_read(w->a); break;
             case K_WRITE: k_write(w->a, 1.5); break;
@@ -132,7 +154,70 @@ static void *worker(void *p) {
     }
 }
 
-static void bandwidth(const char *label, const char *cluster, qos_class_t qos, int threads, int *first) {
+// ---- 内存控制器自己统计的带宽 ---------------------------------------------------
+// “AMCC RD” / “AMCC WR” 各是一张直方图：约每秒 4400 个采样，按当时的带宽落进 32 档，每档 4 GB/s。
+// 取两次快照之间新增的采样，按每档中点加权求平均。最高一档是“128 GB/s 及以上”，顶到那里时平均值偏小。
+typedef struct IOReportSubscription *IOReportSubscriptionRef;
+extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
+extern IOReportSubscriptionRef IOReportCreateSubscription(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef, CFMutableDictionaryRef, CFTypeRef);
+extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
+extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
+extern int32_t IOReportStateGetCount(CFDictionaryRef);
+extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
+extern int64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
+static IOReportSubscriptionRef bw_sub;
+static CFMutableDictionaryRef bw_subbed;
+
+static void ctl_init(void) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("DCS BW"), 0, 0, 0);
+    if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+}
+static CFDictionaryRef ctl_snap(void) { return bw_sub ? IOReportCreateSamples(bw_sub, bw_subbed, NULL) : NULL; }
+// 两次快照之间控制器的平均读、写带宽（GB/s）。读不到时给 -1
+static void ctl_rate(CFDictionaryRef s0, CFDictionaryRef s1, double *rd, double *wr) {
+    *rd = *wr = -1;
+    if (!s0 || !s1) return;
+    CFDictionaryRef d = IOReportCreateSamplesDelta(s0, s1, NULL);
+    CFArrayRef arr = d ? CFDictionaryGetValue(d, CFSTR("IOReportChannels")) : NULL;
+    for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+        CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+        char name[64] = "", st[64];
+        CFStringRef n = IOReportChannelGetChannelName(it);
+        if (n) CFStringGetCString(n, name, sizeof name, kCFStringEncodingUTF8);
+        double *out = !strcmp(name, "AMCC RD") ? rd : !strcmp(name, "AMCC WR") ? wr : NULL;
+        if (!out) continue;
+        double hits = 0, sum = 0, width = 0;
+        for (int32_t k = 0; k < IOReportStateGetCount(it); k++) {
+            CFStringRef sn = IOReportStateGetNameForIndex(it, k);
+            if (!sn || !CFStringGetCString(sn, st, sizeof st, kCFStringEncodingUTF8)) continue;
+            double top = atof(st);                      // 档名形如 "  4GB/s"，是这一档的上沿
+            if (k == 0) width = top;
+            double c = (double)IOReportStateGetResidency(it, k);
+            hits += c;
+            sum += c * (top - width / 2);
+        }
+        if (hits > 0) *out = sum / hits;
+    }
+    if (d) CFRelease(d);
+}
+
+static void *hog(void *arg) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    for (volatile uint64_t x = 0;; x++) if ((x & 0xfffff) == 0 && getppid() == 1) exit(0);      // 父进程没了就自己退出
+    return NULL;
+}
+
+// hogs > 0 时先起一个子进程，用这么多个最高 QoS 的空转线程把 P 核占住。放在子进程里，
+// 本进程 rusage 的周期数和 P 核占比就只算测量线程自己的
+static void bandwidth(const char *label, const char *cluster, qos_class_t qos, int threads, int hogs, int *first) {
+    pid_t child = 0;
+    if (hogs && (child = fork()) == 0) {
+        pthread_t th;
+        for (int i = 1; i < hogs; i++) pthread_create(&th, NULL, hog, NULL);
+        hog(NULL);
+    }
+    if (hogs) usleep(300000);
     pthread_t th[16];
     warg_t w[16];
     atomic_store(&g_quit, 0);
@@ -145,7 +230,7 @@ static void bandwidth(const char *label, const char *cluster, qos_class_t qos, i
     usleep(50000);
     printf("%s\n    {\"label\":\"%s\",\"cluster\":\"%s\",\"threads\":%d", *first ? "" : ",", label, cluster, threads);
     *first = 0;
-    double pshare = 0;
+    double pshare = 0, ghz = 0;
     for (int k = 0; k < K_COUNT; k++) {
         double best = 1e30;
         struct rusage_info_v6 r0, r1;
@@ -165,11 +250,37 @@ static void bandwidth(const char *label, const char *cluster, qos_class_t qos, i
         pshare += cyc ? (double)(r1.ri_pcycles - r0.ri_pcycles) / cyc / K_COUNT : 0;
         double gbs = (double)threads * KSTREAMS[k] * BW_N * 8 / best;     // 字节每纳秒 = GB/s
         printf(",\"%s\":%.2f", KNAME[k], gbs);
+
+        // 持续约 1 秒：前 0.15 秒不计，让线程都跑起来、频率稳下来
+        atomic_store(&g_done, 0);
+        atomic_store(&g_sustain, 1);
+        atomic_fetch_add(&g_round, 1);
+        usleep(150000);
+        struct rusage_info_v6 s0, s1;
+        CFDictionaryRef c0 = ctl_snap();
+        rsnap(&s0);
+        long p0 = atomic_load(&g_passes);
+        double ta = now_ns();
+        usleep(1000000);
+        long p1 = atomic_load(&g_passes);
+        double tb = now_ns();
+        rsnap(&s1);
+        CFDictionaryRef c1 = ctl_snap();
+        atomic_store(&g_sustain, 0);
+        while (atomic_load(&g_done) < threads) usleep(300);
+        double rd, wr;
+        ctl_rate(c0, c1, &rd, &wr);
+        if (c0) CFRelease(c0);
+        if (c1) CFRelease(c1);
+        // 持续带宽按跑完的整遍数算，最后没跑完的半遍不计，会略偏低（1 秒里至少几十遍）
+        printf(",\"%s_sus\":%.2f,\"%s_rd\":%.2f,\"%s_wr\":%.2f", KNAME[k], (double)(p1 - p0) * KSTREAMS[k] * BW_N * 8 / (tb - ta), KNAME[k], rd, KNAME[k], wr);
+        ghz += (double)(s1.ri_cycles - s0.ri_cycles) / (tb - ta) / threads / K_COUNT;      // 每个线程平均每纳秒多少周期
     }
-    printf(",\"p_share\":%.2f}", pshare);
+    printf(",\"p_share\":%.2f,\"ghz\":%.2f}", pshare, ghz);
     fflush(stdout);
     atomic_store(&g_quit, 1);
     for (int t = 0; t < threads; t++) { pthread_join(th[t], NULL); free(w[t].a); free(w[t].b); free(w[t].c); }
+    if (child > 0) { kill(child, SIGKILL); waitpid(child, NULL, 0); }
 }
 
 static int sysi(const char *name) { int v = 0; size_t l = sizeof(v); sysctlbyname(name, &v, &l, NULL, 0); return v; }
@@ -189,12 +300,23 @@ int main(void) {
     first = 1;
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     char label[64];
-    for (int t = 1; t <= np; t *= 2) { snprintf(label, sizeof(label), "P 核 × %d", t); bandwidth(label, "P", QOS_CLASS_USER_INTERACTIVE, t, &first); }
+    ctl_init();
+    // 没有负载时控制器读到的底数（别的进程的流量），页面上并排显示，不从各行里扣
+    CFDictionaryRef i0 = ctl_snap();
+    usleep(1000000);
+    CFDictionaryRef i1 = ctl_snap();
+    double idle_rd, idle_wr;
+    ctl_rate(i0, i1, &idle_rd, &idle_wr);
+    for (int t = 1; t <= np; t *= 2) { snprintf(label, sizeof(label), "P 核 × %d", t); bandwidth(label, "P", QOS_CLASS_USER_INTERACTIVE, t, 0, &first); }
     snprintf(label, sizeof(label), "全部 %d 核", np + ne);
-    bandwidth(label, "all", QOS_CLASS_USER_INTERACTIVE, np + ne, &first);
-    bandwidth("E 核 × 1", "E", QOS_CLASS_BACKGROUND, 1, &first);
-    snprintf(label, sizeof(label), "E 核 × %d", ne);
-    bandwidth(label, "E", QOS_CLASS_BACKGROUND, ne, &first);
-    printf("\n  ]\n}\n");
+    bandwidth(label, "all", QOS_CLASS_USER_INTERACTIVE, np + ne, 0, &first);
+    // E 核高频：cluster 记成 "Ehigh"，和后台 QoS 的那两行分开
+    bandwidth("E 核 × 1（高频）", "Ehigh", QOS_CLASS_UTILITY, 1, np, &first);
+    snprintf(label, sizeof(label), "E 核 × %d（高频）", ne);
+    bandwidth(label, "Ehigh", QOS_CLASS_UTILITY, ne, np, &first);
+    bandwidth("E 核 × 1（后台）", "E", QOS_CLASS_BACKGROUND, 1, 0, &first);
+    snprintf(label, sizeof(label), "E 核 × %d（后台）", ne);
+    bandwidth(label, "E", QOS_CLASS_BACKGROUND, ne, 0, &first);
+    printf("\n  ],\n  \"ctl_idle\":{\"rd\":%.2f,\"wr\":%.2f}\n}\n", idle_rd, idle_wr);
     return 0;
 }

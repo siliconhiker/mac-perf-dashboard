@@ -108,6 +108,7 @@ svg .ax{font-size:11.5px;fill:var(--muted)}
 .bwbar{display:inline-block;width:120px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
 .bwbar i{display:block;height:100%}
 table.spec{min-width:640px;margin-top:10px}
+#bwTable .bwbar{width:64px}#bwTable td{padding-left:6px;padding-right:6px}
 table.spec td{white-space:normal;font-size:13px}table.spec td:first-child{white-space:nowrap;font-weight:600}table.spec td:last-child{white-space:nowrap}table.spec tbody tr td:nth-child(3):not(:has(.src)){white-space:normal}
 #uarchTable td:last-child{white-space:normal}
 svg.sp{vertical-align:middle}
@@ -403,7 +404,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
   <h3>带宽：每秒能搬多少数据</h3>
   <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
-  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 153 GB/s。这个数正好等于 9600 Mb/s × 128 根数据线 ÷ 8：设备树显示有 8 个通道，每个通道 16 根数据线；9600 Mb/s 是每根线的速率，按数值推算得出。所以它是内存接口的理论上限，不是 CPU 实际能跑到的值。E 核的线程用的是后台 QoS，系统可能同时压了它的频率，所以 E 核的数只能当下限看。</p>
+  <p class="note" id="bwIdle"></p>
+  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 153 GB/s。这个数正好等于 9600 Mb/s × 128 根数据线 ÷ 8：设备树显示有 8 个通道，每个通道 16 根数据线；9600 Mb/s 是每根线的速率，按数值推算得出。所以它是内存接口的理论上限，不是 CPU 实际能跑到的值。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（IOReport 的 <code>DCS BW</code> 直方图，按每档中点平均），和本程序的记账无关，可以拿来对。P 核上两者对得上（直方图每档 4 GB/s，最高一档是 128 GB/s 及以上，所以控制器的数略偏小）。E 核的拷贝和 triad 控制器读数反而比持续值大：拷贝时读是写的 2 倍、triad 是 3 倍，P 核上是 1 倍和 2 倍，多出来的是写分配，E 核写一条缓存行之前先把它从内存读进来，P 核不读。所以 STREAM 口径在 E 核上低估了真实流量。“全部 10 核”的峰值比持续值低，因为峰值要等最慢的一个线程跑完一遍，E 核拖了后腿。E 核分两种测法：“后台”用后台 QoS，E 簇停在 1 GHz 左右，是日常后台任务的情形；“高频”先用空转线程占满 P 核，测量线程被挤到 E 核上，E 簇升到 3 GHz 左右，这才是 E 核本身的能力。高频那两行会有一小部分时间跑到 P 核上（标 ⚠ 的），峰值因此偏高，看持续值更可靠。</p>
   <h3>并发：一个核能同时挂住几个 cache miss</h3>
   <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
   <div class="legend" style="margin-top:6px">
@@ -706,17 +708,26 @@ function drawLatency(d){
 }
 function drawBandwidth(d){
   const ks = [['read','顺序读'],['write','顺序写'],['copy','拷贝'],['triad','triad']], FULL = 153.6;
-  $('bwTable').innerHTML = `<thead><tr><th>配置</th>${ks.map(k => `<th class="l">${k[1]}</th>`).join('')}<th>实际落在 P 核</th></tr></thead><tbody>` +
-    d.bandwidth.map(r => `<tr><td>${esc(r.label)}</td>${ks.map(k => `<td class="l" style="white-space:nowrap"><span class="bwbar"><i style="width:${Math.min(100,100*r[k[0]]/FULL).toFixed(1)}%;background:var(${r.cluster==='E'?'--e':r.cluster==='P'?'--p':'--mixed'})"></i></span><span class="num">${r[k[0]].toFixed(0)} GB/s</span></td>`).join('')}<td class="num">${(100*r.p_share).toFixed(0)}%</td></tr>`).join('') + '</tbody>';
+  const colr = c => c === 'P' ? '--p' : c === 'all' ? '--mixed' : c === 'Ehigh' ? '--e' : '--idle';
+  const ctl = (r, k) => r[k + '_rd'] == null || r[k + '_rd'] < 0 ? '' : ` · 控制器 ${(r[k + '_rd'] + r[k + '_wr']).toFixed(0)}<span class="dim">（读 ${r[k + '_rd'].toFixed(0)} 写 ${r[k + '_wr'].toFixed(0)}）</span>`;
+  const cell = (r, k) => `<td class="l" style="white-space:nowrap"><span class="bwbar"><i style="width:${Math.min(100, 100 * r[k] / FULL).toFixed(1)}%;background:var(${colr(r.cluster)})"></i></span><span class="num">${r[k].toFixed(0)} GB/s</span>` +
+    (r[k + '_sus'] == null ? '' : `<br><span class="num dim" style="font-size:11.5px">持续 ${r[k + '_sus'].toFixed(0)}${ctl(r, k)}</span>`) + '</td>';
+  // E 核的行如果有一成以上的周期落在 P 核上，峰值会被那几遍抬高，标出来
+  const pcell = r => `<td class="num">${(100 * r.p_share).toFixed(0)}%${r.cluster.startsWith('E') && r.p_share > 0.05 ? ' <span title="有一部分时间跑到了 P 核上，峰值偏高，看持续值" style="color:var(--sched)">⚠</span>' : ''}</td>`;
+  const idle = d.ctl_idle && d.ctl_idle.rd >= 0 ? `控制器在没有负载时读到读 ${d.ctl_idle.rd.toFixed(1)}、写 ${d.ctl_idle.wr.toFixed(1)} GB/s（别的进程的流量），各行没有扣掉。` : '';
+  $('bwTable').innerHTML = `<thead><tr><th>配置</th>${ks.map(k => `<th class="l">${k[1]}</th>`).join('')}<th>实际落在 P 核</th><th>平均频率</th></tr></thead><tbody>` +
+    d.bandwidth.map(r => `<tr><td>${esc(r.label)}</td>${ks.map(k => cell(r, k[0])).join('')}${pcell(r)}<td class="num">${r.ghz ? r.ghz.toFixed(2) + ' GHz' : '<span class="dim">–</span>'}</td></tr>`).join('') + '</tbody>';
+  $('bwIdle').innerHTML = idle;
 }
 async function loadMem(){
   let p;
   try { p = await (await fetch('/api/membench')).json(); } catch (e) { return; }
   $('memRun').disabled = p.running;
-  $('memMsg').textContent = p.running ? '正在测量，约 20 秒…' : p.error ? '上次测量出错：' + p.error : '约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存';
+  $('memMsg').textContent = p.running ? '正在测量，约 1.5 分钟…' : p.error ? '上次测量出错：' + p.error : '约 1.5 分钟，延时、带宽、并发三张图一起重测，期间会占满 CPU 并用掉约 2 GB 内存';
   if (p.result){
     $('memWhen').textContent = '测于 ' + new Date(p.result.ts*1000).toLocaleString();
     drawLatency(p.result); drawBandwidth(p.result); membenchRes = p.result; drawCores();
+    if (p.result.mlp) drawMlp(p.result.mlp);
   } else if (!p.running) $('memWhen').textContent = '还没有测量结果，点开后按“重新测量”';
   if (p.running) setTimeout(loadMem, 2000);
 }
