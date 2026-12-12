@@ -209,11 +209,11 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
     <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
     <div class="thcols">
-      <div><h3>屏幕标定（亮度 → 屏幕及主轨之外的功率）</h3><div id="pwCalib"></div></div>
+      <div><h3>屏幕标定（亮度 → “其他”这一格的功率）</h3><div id="pwCalib"></div></div>
       <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“屏幕及主轨之外”不可信。</p>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“其他”不可信。</p>
   </details>
 </section>
 
@@ -1042,7 +1042,7 @@ const PWL = [
   {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
   {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
-  {k: 'off', name: '屏幕及主轨之外', col: '--cpu', tag: 'd'},
+  {k: 'off', name: '其他（主轨之外，主要是屏幕）', short: '其他', col: '--cpu', tag: 'd'},
 ];
 const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算'};
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
@@ -1126,13 +1126,13 @@ function pwSummary(){
         node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', [leaf('cpu_p'), leaf('cpu_e'), leaf('sram', '缓存')]),
         leaf('gpu'),
         leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
-        leaf('rails_other', '其他'),
+        leaf('rails_other', '其他部件'),
       ], {sub: 'CPU、GPU、内存……'}),
       leaf('rest', '主轨其余', {sub: 'SSD、无线、转换损耗'}),
     ], {sub: 'SoC、内存、SSD、无线'}),
     v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
     // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-    leaf('off', '屏幕及主轨之外', {sub: '主要是屏幕'}),
+    leaf('off', '其他', {sub: '不走主电源轨的部分，主要是屏幕'}),
   ], {sub: ac ? 'PSTR（接电源，未验证）' : '电池放电功率'});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
@@ -1148,12 +1148,12 @@ function pwSummary(){
   })(tree, 0, 0);
   $('pwTree').style.height = D * RH + 'px';
   $('pwTree').innerHTML = cells;
-  $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上屏幕这一块应为 ${exp.toFixed(1)} W）`) +
+  $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上“其他”这一格应为 ${exp.toFixed(1)} W）`) +
     ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
     (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值' +
     (base == null || exp == null ? '' : (() => {
       const scr = exp - OFF_DARK_W, gap = off - scr;
-      return `<br>注：“屏幕及主轨之外”是实测的差值，没有再拆。按亮度标定估算，当前亮度下屏幕约 ${scr.toFixed(2)} W，` +
+      return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定估算，当前亮度下屏幕约 ${scr.toFixed(2)} W，` +
         `其中亮度调到最暗也要 ${(base - OFF_DARK_W).toFixed(2)} W（熄屏对照测得）。实测比这个估算${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
         `熄屏时这一截是 ${OFF_DARK_W.toFixed(2)} W。它可能是不走主轨的部件在耗电，也可能只是整机读数偏高：三个整机读数里电池放电功率最高，用另两个算，熄屏后剩下的分别是约 0.15 W 和约 0 W。没有外部功率计分不开，标定后的漂移也混在里面。键盘背光也算在这一格：调到最亮时多 0.5–0.6 W（2026-12-11 实测），开着它时这个差会相应变大。`;
     })());
