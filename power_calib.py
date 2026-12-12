@@ -33,6 +33,8 @@ def main():
     args = ap.parse_args()
     power._build()
     original = brightness()
+    # 防止标定期间系统自动调暗或熄屏污染高亮度档位的读数
+    caf = subprocess.Popen(["caffeinate", "-u", "-d", "-i", "-w", str(os.getpid())])
     proc = subprocess.Popen([power.HELPER, "2"], stdout=subprocess.PIPE, text=True)
     samples = {}                    # 亮度 -> [差值功率, ...]
     try:
@@ -54,6 +56,7 @@ def main():
     finally:
         brightness(original)
         proc.kill()
+        caf.terminate()
     points = [[b, round(sum(v) / len(v), 3), round(max(v) - min(v), 3)] for b, v in sorted(samples.items())]
     with open(power.CALIB_FILE, "w") as f:
         json.dump({"ts": time.time(), "chip": power.CHIP, "passes": args.passes, "hold_s": args.hold,

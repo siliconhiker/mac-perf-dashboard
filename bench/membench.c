@@ -170,7 +170,15 @@ static IOReportSubscriptionRef bw_sub;
 static CFMutableDictionaryRef bw_subbed;
 
 static void ctl_init(void) {
+    // M5 在 PMP / "DCS BW" 下（AMCC RD / AMCC WR，每档 4 GB/s，最高 128 GB/s）；
+    // M1 在 PMP / "Bandwidth" 下（DCS RD / DCS WR，每档 1 GB/s，最高 30 GB/s）。
+    // 注意：子组不存在时 IOReportCopyChannelsInGroup 返回空字典而非 NULL，要检查 IOReportChannels 数量。
     CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("DCS BW"), 0, 0, 0);
+    CFArrayRef arr = ch ? CFDictionaryGetValue(ch, CFSTR("IOReportChannels")) : NULL;
+    if (!arr || CFArrayGetCount(arr) == 0) {
+        if (ch) CFRelease(ch);
+        ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("Bandwidth"), 0, 0, 0);
+    }
     if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
 }
 static CFDictionaryRef ctl_snap(void) { return bw_sub ? IOReportCreateSamples(bw_sub, bw_subbed, NULL) : NULL; }
@@ -185,7 +193,8 @@ static void ctl_rate(CFDictionaryRef s0, CFDictionaryRef s1, double *rd, double 
         char name[64] = "", st[64];
         CFStringRef n = IOReportChannelGetChannelName(it);
         if (n) CFStringGetCString(n, name, sizeof name, kCFStringEncodingUTF8);
-        double *out = !strcmp(name, "AMCC RD") ? rd : !strcmp(name, "AMCC WR") ? wr : NULL;
+        double *out = (!strcmp(name, "AMCC RD") || !strcmp(name, "DCS RD")) ? rd
+                    : (!strcmp(name, "AMCC WR") || !strcmp(name, "DCS WR")) ? wr : NULL;
         if (!out) continue;
         double hits = 0, sum = 0, width = 0;
         for (int32_t k = 0; k < IOReportStateGetCount(it); k++) {

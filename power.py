@@ -71,11 +71,12 @@ def is_rail(key):
 def split(smc, clpc=None, usb=0.0):
     """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
-    # 用电池时 PPBR 就是整机。接电源时改用 PSTR：2026-12-12 实测（接着电源、电池不充不放），PSTR 和适配器输入
-    # PDTR 相差 0.35 W 以内，空闲时 PSTR − PMVC 和用电池时按亮度标定的数对得上。但 PSTR 是在适配器输入一侧量的，
-    # 输入端的转换损耗也在里面：整机每多 1 W，“整机 − 主轨”多约 0.07 W。正在充电时没有测过
-    ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
-    total = smc.get("PSTR") if ac else smc.get("PPBR")
+    # 接电源判断：适配器输入 PDTR > 0.5 W（或非 M1 上 PPBR < 0.5 W）。
+    # M1（MacBookAir10,1，2026-12-12 实测）上 PPBR 与 Pb0f 存在约 1.5–2.5 W 零点偏置（接电源且电池电流 0 mA 时
+    # 仍读出 2.48 / 2.55 W；用电池且电量计 V×I 与 SystemLoad 为 5.23–5.37 W 时，PPBR 读 7.27 W、PSTR 读 5.30 W）。
+    # 而 PSTR 在电池下与电量计吻合（差 0.07 W 以内），在接电源下与 PDTR 吻合（差 0.06 W 以内），所以 M1 统一用 PSTR。
+    ac = smc.get("PDTR", 0) > 0.5 or ("M1" not in CHIP and smc.get("PPBR", 0) < 0.5)
+    total = smc.get("PSTR") if (ac or "M1" in CHIP) else smc.get("PPBR")
     if main is None or total is None:
         return None
     rails = {k: v for k, v in smc.items() if is_rail(k)}

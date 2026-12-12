@@ -104,17 +104,28 @@ HW = {
 
 
 def _profiler():
-    """GPU 核数和内存类型只有 system_profiler 报告；它要跑一秒左右，启动时读一次。"""
+    """GPU 核数、内存类型和内部 SSD 容量；启动时读一次。"""
     import json
+    import plistlib
+    out = {}
     try:
         d = json.loads(subprocess.run(
             ["system_profiler", "-json", "SPDisplaysDataType", "SPMemoryDataType"],
             capture_output=True, text=True, timeout=15).stdout)
         gpu, mem = d["SPDisplaysDataType"][0], d["SPMemoryDataType"][0]
-        return {"gpu_cores": int(gpu.get("sppci_cores", 0)),
-                "mem_type": mem.get("dimm_type", ""), "mem_vendor": mem.get("dimm_manufacturer", "")}
+        out.update({"gpu_cores": int(gpu.get("sppci_cores", 0)),
+                    "mem_type": mem.get("dimm_type", ""), "mem_vendor": mem.get("dimm_manufacturer", "")})
     except Exception:
-        return {}
+        pass
+    try:
+        info = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", "disk0"], capture_output=True, timeout=5).stdout)
+        sz = info.get("TotalSize", 0)
+        if sz:
+            gb = round(sz / 1e9)
+            out["disk_label"] = f"{round(gb / 1000)} TB" if gb >= 900 else ("512 GB" if 480 <= gb <= 530 else ("256 GB" if 240 <= gb <= 270 else f"{gb} GB"))
+    except Exception:
+        pass
+    return out
 
 
 HW.update(_profiler())

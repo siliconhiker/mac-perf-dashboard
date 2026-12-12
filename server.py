@@ -20,7 +20,8 @@ from classify import classify, verdict_help
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PMU_FILE = os.path.join(ROOT, "run", "pmu.json")
 # 一次误预测损失的周期数，用 bench/bench.c 在本机实测：随机分支与可预测分支的周期差 ÷ 误预测次数
-BRANCH_PENALTY = {"P": 18, "E": 14}
+# M1 上 P 核（Firestorm）受 bl+ret 连续跳转吞吐影响 bench.c 差值约 11 周期，真实流水线深度约 14 周期；E 核实测约 16 周期
+BRANCH_PENALTY = {"P": 14, "E": 16} if "M1" in collector.HW.get("chip", "") else {"P": 18, "E": 14}
 
 os.makedirs(os.path.dirname(PMU_FILE), exist_ok=True)
 latest = {"ready": False}
