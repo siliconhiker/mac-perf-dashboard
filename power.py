@@ -66,7 +66,9 @@ def is_rail(key):
 def split(smc, clpc=None, usb=0.0):
     """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
-    # 用电池时 PPBR 就是整机。接电源时 PPBR 变成充电功率，退回用 PSTR；那条路径还没有实测过
+    # 用电池时 PPBR 就是整机。接电源时改用 PSTR：2026-12-12 实测（接着电源、电池不充不放），PSTR 和适配器输入
+    # PDTR 相差 0.35 W 以内，空闲时 PSTR − PMVC 和用电池时按亮度标定的数对得上。但 PSTR 是在适配器输入一侧量的，
+    # 输入端的转换损耗也在里面：整机每多 1 W，“整机 − 主轨”多约 0.07 W。正在充电时没有测过
     ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
     total = smc.get("PSTR") if ac else smc.get("PPBR")
     if main is None or total is None:
