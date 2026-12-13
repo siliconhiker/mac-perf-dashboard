@@ -2,13 +2,13 @@
 
 拆法是一棵三层的树，每一层的来源不同，页面上分开标：
 
-    整机（实测）                    PPBR，电池放电功率
+    整机（实测）                    PSTR，系统总功率（和电池库仑计对得最好，见 README“熄屏后剩下的 0.45 W”）
     ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
     │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
     │   │   └─ 其中内存               PP4b + PP2b + PP9b，拷内存对纯计算时只有这三路跟着涨
     │   └─ 主轨其余（差值）          PMVC − 各路之和：SSD、无线、转换损耗，没有单独的传感器
     ├─ USB-C 向外供电（实测）         电池管理芯片报的各口输出功率，从主轨之外取电
-    └─ 其他（主轨之外，主要是屏幕）（差值）         PPBR − PMVC − USB-C：实测只随亮度变，不随 CPU / GPU / SSD 负载变
+    └─ 其他（主轨之外，主要是屏幕）（差值）         PSTR − PMVC − USB-C：实测只随亮度变，不随 CPU / GPU / SSD 负载变
 
 对应关系的实验记录在 README 的“整机功耗分解”一节。
 """
@@ -66,11 +66,12 @@ def is_rail(key):
 def split(smc, clpc=None, usb=0.0):
     """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
-    # 用电池时 PPBR 就是整机。接电源时改用 PSTR：2026-12-12 实测（接着电源、电池不充不放），PSTR 和适配器输入
-    # PDTR 相差 0.35 W 以内，空闲时 PSTR − PMVC 和用电池时按亮度标定的数对得上。但 PSTR 是在适配器输入一侧量的，
-    # 输入端的转换损耗也在里面：整机每多 1 W，“整机 − 主轨”多约 0.07 W。正在充电时没有测过
+    # 整机一律用 PSTR。2026-12-13 用电量计的库仑计（原始剩余容量的下降 × 电压）做参照，用电池 19 分钟：
+    # 电池实际放出 6.79 W，PSTR 7.10、Pb0f 7.23、PPBR 7.54。PSTR 最接近；以前用的 PPBR 高 11%，熄屏时“其他”里
+    # 剩的 0.45 W 就是 PPBR 比 PSTR 多出的那一截。接电源（电池不充不放）时 PSTR 和适配器输入 PDTR 相差 0.35 W 以内。
+    # 正在充电时 PSTR 包不包含充电功率没有测过
     ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
-    total = smc.get("PSTR") if ac else smc.get("PPBR")
+    total = smc.get("PSTR", smc.get("PPBR"))
     if main is None or total is None:
         return None
     rails = {k: v for k, v in smc.items() if is_rail(k)}

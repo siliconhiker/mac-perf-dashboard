@@ -159,9 +159,8 @@ def _run(interval):
             vals = {k: v for k, v in smc.items() if pick(k) and 1 < v < 150}
             groups[name] = vals
             row[name] = max(vals.values()) if vals else None
-        # 和功耗分解用同一个“整机”：用电池时是 PPBR（电池放电功率）。接电源时 PPBR 变成充电功率，退回用 PSTR
-        ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
-        row["w_sys"] = smc.get("PSTR") if ac else smc.get("PPBR")
+        # 和功耗分解用同一个“整机”：PSTR（和电池库仑计对得最好，见 power.py）
+        row["w_sys"] = smc.get("PSTR", smc.get("PPBR"))
         e = energy.sample()
         if e:
             row["w_p"], row["w_e"] = e[0] / dt, e[1] / dt

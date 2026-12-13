@@ -957,7 +957,7 @@ function thDraw(){
 }
 
 // 电量和续航：剩余能量（电池管理芯片报的 mAh × 电压）除以最近 1 分钟的平均整机功率。
-// 用电池时整机功率就是电池放电功率 PPBR，和功耗分解同一个数
+// 整机功率用 PSTR，和功耗分解同一个数
 function thBattery(c, last){
   const b = TH.battery;
   if (!b || b.percent == null) return '';
@@ -1129,9 +1129,9 @@ function pwDraw(){
   pwJumps(B);
 }
 
-// 熄屏时“整机 − 主轨”还剩的部分（2026-12-11 实测 0.45 W，±0.014）。它等于 PPBR 比 PSTR 高出的那一截（熄屏时 PSTR − PMVC 约为 0），
-// 可能是读数偏差，也可能是不走主轨的部件，没定论。见 README“屏幕标定”
-const OFF_DARK_W = 0.45;
+// 亮度调到最暗、屏幕还亮着时屏幕本身的功率，2026-12-11 熄屏对照测得（标定曲线亮度 0 那一点减去熄屏时的读数）。
+// 整机改用 PSTR 之后，熄屏时“其他”约为 0，标定曲线亮度 0 那一点就是这个数
+const SCREEN_MIN_W = 0.88;
 
 function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
@@ -1189,10 +1189,10 @@ function pwSummary(){
       ? '<br>现在接着电源，而且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，这棵树的整机和“其他”这两格可能偏大。'
       : '<br>现在接着电源、电池不充不放（适配器只给整机供电，这种情况实测过）：整机读的是 <code>PSTR</code>，在适配器输入一侧量的，所以“其他”里多了一份输入端的转换损耗，负载越大越多（实测整机 6 W 时可以忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）。') : '') +
     (base == null || exp == null ? '' : (() => {
-      const scr = exp - OFF_DARK_W, gap = off - scr;
-      return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定估算，当前亮度下屏幕约 ${scr.toFixed(2)} W，` +
-        `其中亮度调到最暗也要 ${(base - OFF_DARK_W).toFixed(2)} W（熄屏对照测得）。实测比这个估算${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
-        `熄屏时这一截是 ${OFF_DARK_W.toFixed(2)} W。它可能是不走主轨的部件在耗电，也可能只是整机读数偏高：三个整机读数里电池放电功率最高，用另两个算，熄屏后剩下的分别是约 0.15 W 和约 0 W。没有外部功率计分不开，标定后的漂移也混在里面。键盘背光也算在这一格：调到最亮时多 0.5–0.6 W（2026-12-11 实测），开着它时这个差会相应变大。`;
+      const gap = off - exp;
+      return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定，当前亮度下屏幕约 ${exp.toFixed(2)} W，` +
+        `其中亮度调到最暗也要 ${base.toFixed(2)} W（熄屏对照测得 ${SCREEN_MIN_W.toFixed(2)} W）。实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
+        `键盘背光、扬声器这类不走主轨的负载和标定后的漂移都在这里面；键盘背光调到最亮时多 0.5–0.6 W（2026-12-11 实测）。`;
     })());
 
   const rk = PW.railKeys, how = {
@@ -1207,7 +1207,7 @@ function pwSummary(){
     off: '整机减去主电源轨，再减去 USB-C 向外供电。图上不再往下拆，按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PPBR</code>，电池放电功率。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code> 偏低，<code>PSTR</code> 空闲时偏低、满载时偏高），没有外部功率计可以判断哪个更准</td></tr>` +
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PSTR</code>，系统总功率。用电池时拿电量计的库仑计（剩余容量的下降 × 电压）对过一次：电池实际放出 6.79 W 时，<code>PSTR</code> 读 7.10 W（高 4.6%），电量计的电压 × 电流 <code>Pb0f</code> 7.23 W，电池放电功率 <code>PPBR</code> 7.54 W（高 11%，以前用的是它）。所以整机这一格可能仍偏高约 5%，其余各块是各路电源轨自己的读数，不受影响</td></tr>` +
     PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
