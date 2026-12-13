@@ -222,6 +222,8 @@ def memory():
         "free_gb": (out.get("Pages free", 0) + out.get("Pages speculative", 0)) * PAGE / 2**30,
         # 可用 = 空闲 + 随时能回收的缓存（文件缓存和可清除内存），和活动监视器“已缓存文件”同一个口径；
         # File-backed pages 里已经含推测性读入的页，所以这里用不含它的 Pages free
+        # App 自己在用、还没被压缩的内存：匿名页里去掉可清除的那部分（可清除的算进缓存）
+        "app_gb": max(0, out.get("Anonymous pages", 0) - out.get("Pages purgeable", 0)) * PAGE / 2**30,
         "cached_gb": (out.get("File-backed pages", 0) + out.get("Pages purgeable", 0)) * PAGE / 2**30,
         "available_gb": (out.get("Pages free", 0) + out.get("File-backed pages", 0) + out.get("Pages purgeable", 0)) * PAGE / 2**30,
         "wired_gb": out.get("Pages wired down", 0) * PAGE / 2**30,
