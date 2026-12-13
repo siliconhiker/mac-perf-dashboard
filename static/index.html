@@ -52,9 +52,9 @@ tr:last-child td{border-bottom:0}
 .bar i{display:block;height:100%}
 tr[data-app] td:first-child{cursor:help}
 th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
-#tip.wide{max-width:520px}#tip ul{margin:0;padding:0;list-style:none}#tip li{margin:0 0 7px;line-height:1.45}
+#tip.wide{max-width:min(520px,calc(100vw - 24px))}#tip ul{margin:0;padding:0;list-style:none}#tip li{margin:0 0 7px;line-height:1.45}
 #tip li .chip{margin-right:6px}#tip .tp b{color:var(--text)}
-#tip{position:fixed;z-index:20;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:13px;display:none;pointer-events:none}
+#tip{position:fixed;z-index:20;width:max-content;max-width:min(380px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:13px;display:none;pointer-events:none}
 #tip h4{margin:0 0 2px;font-size:15px}#tip .tp{color:var(--muted);font-size:12px;margin-bottom:8px}
 #tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
 #tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
