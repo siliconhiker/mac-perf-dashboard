@@ -1189,7 +1189,8 @@ function pwSummary(){
       const gtxt = `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W`;
       noteRows =
         `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gtxt}</b>（0% 底数 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。</div></div>` +
-        `<div class="row"><span class="k">底数构成</span><div>M1 实测无线芯片 <code>BCM4378</code> 走主轨之外：Wi-Fi+蓝牙双开空闲约 <b>0.60 W</b>（仅蓝牙 <b>0.27 W</b>，双关可归零）；0% 亮度标定底数 <b>${base.toFixed(2)} W</b> 含无线待机约 <b>0.60 W</b> 与面板驱动约 <b>1.0 W</b>。</div></div>` +
+        `<div class="row"><span class="k">底数构成</span><div>M1 实测无线芯片 <code>BCM4378</code> 走主轨之外：Wi-Fi+蓝牙双开空闲约 <b>0.60 W</b>（仅蓝牙 <b>0.27 W</b>，双关可归零）；0% 亮度底数 <b>${base.toFixed(2)} W</b> 含无线待机约 <b>0.60 W</b> 与面板驱动约 <b>0.8–1.0 W</b>（TCON 与行列驱动 IC 以 60 Hz 刷像素，与背光 LED 独立）。</div></div>` +
+        `<div class="row"><span class="k">熄屏对照</span><div>亮度 0% 只是关掉背光、面板驱动仍在工作；<code>pmset displaysleepnow</code> 真正熄屏时背光与驱动电路一并断电（≈ <b>0 W</b>），实测主轨之外降至 <b>0.33 W</b>（Wi-Fi 省电待机）、整机仅 <b>0.83 W</b>（无滞后 <code>PPBR − PMVC</code> 差值 <b>1.01 W</b>）。</div></div>` +
         `<div class="row"><span class="k">偏差来源</span><div>无线收发、关闭无线、键盘背光或短时读数波动，都会直接体现在实测与标定的差值中。</div></div>`;
     } else {
       const scr = exp - OFF_DARK_W, gap = off - scr, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
@@ -1214,7 +1215,7 @@ function pwSummary(){
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。M1 实测 4 线程流式拷贝（98 GB/s）对比 4 线程纯计算（两者 CLPC CPU 均为 8.8 W），只有这三路明显上涨：<code>PR4b</code> +1.50 W（1.05–1.06 V，几乎恒压，对应 LPDDR4X 颗粒供电 VDD2，与 CLPC DRAM 增量 +1.43 W 吻合），<code>PP2b</code> +0.35 W（0.87 V），<code>PP9b</code> +0.22 W（0.77 V）。CLPC 模型（DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
     rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲约 1–1.5 W，满载约 4–5 W），主要包含降压转换损耗与 SSD 等没有单独传感器的部件（M1 实测 Wi-Fi/蓝牙不走主轨）',
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
-    off: '整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度标定底数 1.62 W 中约 0.60 W 为无线待机、约 1.0 W 为面板电子；接电源时还含适配器输入端的转换损耗',
+    off: '整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度只是关背光、TCON/驱动 IC 仍在 60 Hz 工作（熄屏对照实测 <code>PPBR − PMVC</code> 差 1.01 W，真正熄屏后驱动一并断电、整机仅 0.83 W、主轨之外 0.33 W 为 Wi-Fi 省电待机）；接电源时还含适配器输入端的转换损耗',
   } : {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
