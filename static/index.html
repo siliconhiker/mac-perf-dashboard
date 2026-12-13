@@ -993,7 +993,7 @@ function thSummary(){
     tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
     tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
-    tile(f(v('w_sys'), 1) + ' W', '整机功率' + thBattery(c, last)) +
+    tile(f(v('w_sys'), 1) + ' W', '整机功率（最近一次 5 秒采样）' + thBattery(c, last)) +
     tile(f(v('t_p'), 0) + ' ℃', 'P 核最高温度') +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
 
@@ -1173,7 +1173,7 @@ function pwSummary(){
     v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
     // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
     leaf('off', '其他', {sub: '不走主电源轨的部分，主要是屏幕'}),
-  ], {sub: ac ? '接电源，读 PSTR' : '电池放电功率'});
+  ], {sub: `PSTR，最近 30 秒平均${ac ? '，接着电源' : ''}`});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
   const nodes = [];      // 悬停浮窗用：每个格子的完整信息，按格子上的 data-i 取
