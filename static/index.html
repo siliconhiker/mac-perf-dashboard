@@ -221,8 +221,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <h2>功耗 · 温度 · 续航</h2>
     <div><span class="big num" id="ovPower">–</span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里的平均整机功率。睡眠期间没有采样，只算醒着的时间">平均功率（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovAvg">–</dd>
-      <dt data-tip="同一个时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量</dt><dd class="num" id="ovEnergy">–</dd>
+      <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
+      <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
       <dt data-tip="电量和续航：剩余能量除以最近 1 分钟的平均整机功率；括号里是系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
@@ -871,8 +871,10 @@ function pwOverview(){
   rs = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0);
   if (!rs.length) return;
   const avgW = rs.reduce((a, r) => a + r[c.total], 0) / rs.length, awake = rs.length * (PW.interval || 5);
+  // 平均功率固定给 15 / 30 / 60 分钟三个窗，和右上角选的时间窗无关
+  const avgOf = sec => { const xs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] > 0); return xs.length ? (xs.reduce((a, r) => a + r[c.total], 0) / xs.length).toFixed(1) : '–'; };
+  $('ovAvg').textContent = [900, 1800, 3600].map(avgOf).join(' / ') + ' W';
   $('ovWinLab').textContent = '最近 ' + ({900: '15 分钟', 3600: '1 小时', 21600: '6 小时'}[PW.win] || span(PW.win));
-  $('ovAvg').textContent = avgW.toFixed(1) + ' W';
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
 function thBattery(c, last){
