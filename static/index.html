@@ -1144,11 +1144,11 @@ function pwSummary(){
         leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
         leaf('rails_other', '其他部件'),
       ], {sub: 'CPU、GPU、内存……'}),
-      leaf('rest', '主轨其余', {sub: 'SSD、无线、转换损耗'}),
-    ], {sub: 'SoC、内存、SSD、无线'}),
+      leaf('rest', '主轨其余', {sub: isM1 ? 'SSD、转换损耗' : 'SSD、无线、转换损耗'}),
+    ], {sub: isM1 ? 'SoC、内存、SSD' : 'SoC、内存、SSD、无线'}),
     v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
     // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-    leaf('off', '其他', {sub: '不走主电源轨的部分，主要是屏幕'}),
+    leaf('off', '其他', {sub: isM1 ? '不走主轨（屏幕、无线等）' : '不走主电源轨的部分，主要是屏幕'}),
   ], {sub: ac ? '接电源，读 PSTR' : (isM1 ? '读 PSTR（与电量计一致）' : '电池放电功率')});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
@@ -1171,7 +1171,7 @@ function pwSummary(){
     (base == null || exp == null ? '' : (() => {
       if (isM1) {
         const gap = off - exp;
-        return `<br>注：“其他”是整机（<code>PSTR</code>）减去主电源轨（和 USB-C 向外供电）的实测差值，里面主要是屏幕。按本机亮度标定，当前亮度下预期约 ${exp.toFixed(2)} W（其中亮度 0% 时底数 ${base.toFixed(2)} W，随亮度增加约 ${(exp - base).toFixed(2)} W），当前实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W（键盘背光、扬声器或读数波动会体现在这个差里）。`;
+        return `<br>注：“其他”是整机（<code>PSTR</code>）减去主电源轨（和 USB-C 向外供电）的实测差值，包含屏幕和无线模块（M1 实测 <code>BCM4378</code> Wi-Fi+蓝牙走主轨之外：双开空闲约 0.60 W，仅开蓝牙约 0.27 W，双关可完全省掉）。按本机亮度标定（双开无线下测得），当前亮度下预期约 ${exp.toFixed(2)} W（其中亮度 0% 时底数 ${base.toFixed(2)} W，含约 0.60 W 无线待机、约 1.0 W 面板电子；随亮度增加约 ${(exp - base).toFixed(2)} W），当前实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W（无线收发、关无线、键盘背光或读数波动会体现在这个差里）。`;
       }
       const scr = exp - OFF_DARK_W, gap = off - scr;
       return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定估算，当前亮度下屏幕约 ${scr.toFixed(2)} W，` +
@@ -1188,9 +1188,9 @@ function pwSummary(){
     gpu: `<code>${rk.gpu}</code>。M1 上 Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.9–1.0 W（0.45–0.51 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W（跑满时 8.8 W，高于实测轨），堆叠图用实测的轨` : ''),
     rails_other: `其余 ${rails.length} 路电源轨的和，逐个读数见下，平时合计约 0.2 W。CLPC 模型现在给 Neural Engine ${v('m_ane').toFixed(2)} W`,
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。M1 实测 4 线程流式拷贝（98 GB/s）对比 4 线程纯计算（两者 CLPC CPU 均为 8.8 W），只有这三路明显上涨：<code>PR4b</code> +1.50 W（1.05–1.06 V，几乎恒压，对应 LPDDR4X 颗粒供电 VDD2，与 CLPC DRAM 增量 +1.43 W 吻合），<code>PP2b</code> +0.35 W（0.87 V），<code>PP9b</code> +0.22 W（0.77 V）。CLPC 模型（DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
-    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲约 3.5 W，满载约 5–6 W），主要包含降压转换损耗以及 SSD、无线等没有单独传感器的部件',
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲约 1–1.5 W，满载约 4–5 W），主要包含降压转换损耗与 SSD 等没有单独传感器的部件（M1 实测 Wi-Fi/蓝牙不走主轨）',
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
-    off: '整机减去主电源轨，再减去 USB-C 向外供电，里面主要是屏幕背光和面板驱动（接电源时还含适配器输入端的转换损耗）。用电池运行 <code>python3 power_calib.py</code> 可标定本机屏幕亮度曲线',
+    off: '整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度标定底数 1.62 W 中约 0.60 W 为无线待机、约 1.0 W 为面板电子；接电源时还含适配器输入端的转换损耗',
   } : {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
