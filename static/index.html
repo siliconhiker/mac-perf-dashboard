@@ -1147,21 +1147,27 @@ function pwSummary(){
   ], {sub: ac ? '接电源，读 PSTR' : '电池放电功率'});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
-  (function lay(t, x, d){
+  const nodes = [];      // 悬停浮窗用：每个格子的完整信息，按格子上的 data-i 取
+  (function lay(t, x, d, parent){
     const wp = 100 * t.w / total, rows = t.kids.length ? 1 : D - d;
     const wide = wp >= 9, mid = wp >= 4.5, thin = wp >= 1.6, pct = (100 * t.w / total).toFixed(0) + '%';
     const label = wide ? `<b>${esc(t.name)}</b>${t.tag ? pwTag(t.tag) : ''}<br><b>${t.w.toFixed(2)} W</b> <span class="sub">${(100 * t.w / total).toFixed(0)}%${t.sub && wp >= 16 ? ' · ' + esc(t.sub) : ''}</span>`
       : mid ? `<b>${esc(t.name)}</b><br><b>${t.w.toFixed(2)} W</b> <span class="sub">${pct}</span>`
       : thin ? `<b>${esc(t.name)}</b><br><span class="sub">${pct}</span>` : '';
-    cells += `<div class="n" style="left:${x}%;width:${wp}%;top:${d * RH}px;height:${rows * RH}px;${t.col ? `--c:var(${t.col})` : ''}" title="${esc(t.name)} ${t.w.toFixed(2)} W（${(100 * t.w / total).toFixed(1)}%）${t.sub ? '：' + esc(t.sub) : ''}">${label}</div>`;
+    nodes.push({name: t.name, w: t.w, tag: t.tag, sub: t.sub, parent, path: (parent ? parent.path + ' › ' : '') + t.name, kids: t.kids.length});
+    t.path = nodes[nodes.length - 1].path;
+    cells += `<div class="n" data-i="${nodes.length - 1}" style="left:${x}%;width:${wp}%;top:${d * RH}px;height:${rows * RH}px;${t.col ? `--c:var(${t.col})` : ''}">${label}</div>`;
     let cx = x;
-    for (const k of t.kids){ lay(k, cx, d + 1); cx += 100 * k.w / total; }
-  })(tree, 0, 0);
+    for (const k of t.kids){ lay(k, cx, d + 1, t); cx += 100 * k.w / total; }
+  })(tree, 0, 0, null);
+  PW.nodes = nodes; PW.total = total;
   $('pwTree').style.height = D * RH + 'px';
   $('pwTree').innerHTML = cells;
+  // 树每 5 秒整个重画一次，鼠标停着不动时浮窗也要跟着换成新读数
+  if (PW.treeMouse) pwTreeHover(PW.treeMouse);
   $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上“其他”这一格应为 ${exp.toFixed(1)} W）`) +
     ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
-    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值' +
+    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标移到格子上看完整数值' +
     (ac ? (TH.battery && TH.battery.charging
       // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
       ? '<br>现在接着电源，而且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，这棵树的整机和“其他”这两格可能偏大。'
@@ -1207,6 +1213,27 @@ function pwSummary(){
     : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
     : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
 }
+
+function pwTreeHover(ev){
+  PW.treeMouse = {clientX: ev.clientX, clientY: ev.clientY};
+  const el = document.elementFromPoint(ev.clientX, ev.clientY), cell = el && el.closest('#pwTree .n'), n = cell && PW.nodes ? PW.nodes[+cell.dataset.i] : null, tip = $('tip');
+  if (!n){ tip.style.display = 'none'; return; }
+  const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
+  tip.className = '';
+  tip.innerHTML = `<h4>${esc(n.name)} ${n.tag ? pwTag(n.tag) : ''}</h4>` + (n.parent ? `<div class="tp">${esc(n.path)}</div>` : '') + '<dl>' +
+    row('功率', `${n.w.toFixed(3)} W`) +
+    row('占整机', `${(100 * n.w / PW.total).toFixed(1)}%`) +
+    (n.parent && n.parent.path && n.parent.path.includes('›') ? row(`占“${esc(n.parent.name)}”`, `${(100 * n.w / Math.max(1e-9, n.parent.w)).toFixed(1)}%`) : '') +
+    (n.sub ? row('包括', esc(n.sub)) : '') +
+    (n.tag ? row('来源', {m: '传感器实测', d: '两个实测量相减', i: '功率实测，这一路给谁供电是按负载推断的', x: '亮度标定', e: '芯片自报的模型值'}[n.tag] || '') : '') +
+    '</dl><div class="tp" style="margin:6px 0 0">最近 30 秒的平均，每 5 秒更新</div>';
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = Math.max(8, Math.min(ev.clientY + 14, window.innerHeight - r.height - 12)) + 'px';
+}
+$('pwTree').addEventListener('mousemove', pwTreeHover);
+$('pwTree').addEventListener('mouseleave', () => { PW.treeMouse = null; $('tip').style.display = 'none'; });
 
 function pwHover(ev){
   const V = PW.view, svg = $('pwChart'), tip = $('tip'), cur = document.getElementById('pwCur');
