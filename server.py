@@ -6,12 +6,15 @@
 import argparse
 import json
 import os
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import appinfo
+import attrib
+import persist
 import collector
 import power
 import thermal
@@ -188,6 +191,7 @@ def loop(interval):
                     app["name"] = info["display"]
                 if app["name"] != key and not key.startswith("· "):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
+            attrib.record_cpu(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
             snap["interval"] = interval
@@ -219,6 +223,17 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 since = 0.0
             body = json.dumps(power.payload(since)).encode()
+            ctype = "application/json"
+        elif self.path.startswith("/api/attrib"):
+            # 功耗跳变归因：?b0=&b1=&a0=&a1=，基线和对比段的起止时间（Unix 秒）
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                b0, b1, a0, a1 = (float(q[k][0]) for k in ("b0", "b1", "a0", "a1"))
+            except (KeyError, ValueError):
+                self.send_error(400)
+                return
+            p = power.payload()
+            body = json.dumps(attrib.compare(b0, b1, a0, a1, p["rows"], p["cols"])).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/uarch"):
             body = json.dumps(uarch_payload()).encode()
@@ -273,8 +288,18 @@ if __name__ == "__main__":
     ap.add_argument("--interval", type=float, default=30.0)
     ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
+    # 重启前攒下的曲线和逐进程历史从 run/ 读回来，之后每分钟存一次，退出时再存一次
+    persist.register("thermal_history.json", thermal.history, thermal.lock, lambda r: r[0], thermal.HISTORY_SECONDS, thermal.COLS)
+    persist.register("power_history.json", power.history, power.lock, lambda r: r[0], power.HISTORY_SECONDS, power.COLS)
+    persist.register("cpu_history.json", attrib.cpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
+    persist.register("gpu_history.json", attrib.gpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
+    persist.start()
+    import atexit, signal
+    atexit.register(persist.save_all)
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # kill 的时候也走 atexit
     thermal.start(args.thermal_interval)
-    power.start(args.thermal_interval)      # 和散热面板用同一个间隔，两张图的时间轴对得上
+    power.start(args.thermal_interval)
+    attrib.start(args.thermal_interval)         # 逐进程的 GPU 时间，和功耗用同一个间隔      # 和散热面板用同一个间隔，两张图的时间轴对得上
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

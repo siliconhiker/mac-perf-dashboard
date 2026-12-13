@@ -143,6 +143,16 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid currentColor;margin-left:6px;vertical-align:1px;white-space:nowrap}
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+
+.pwjumps{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:6px 0 2px}
+.pwjumps button{font:inherit;font-size:12px;padding:1px 9px;border-radius:9px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer}
+.pwjumps button.on{background:var(--track);font-weight:600}
+.pwjumps .up{color:var(--stall)}.pwjumps .down{color:var(--cpu)}
+.pwattrib{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0 4px;font-size:13px}
+.pwattrib h4{margin:0 0 6px;font-size:13.5px}.pwattrib .why{max-width:none;font-size:12.5px;margin:0 0 8px;color:var(--text)}
+.pwattrib .cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 22px}
+.pwattrib table{min-width:0;font-size:12.5px}.pwattrib td,.pwattrib th{padding:3px 6px}.pwattrib td:first-child{white-space:normal}
+.pwattrib .pos{color:var(--stall)}.pwattrib .neg{color:var(--cpu)}
 </style>
 </head>
 <body>
@@ -205,7 +215,9 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
-  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化"></svg>
+  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" style="cursor:crosshair"></svg>
+  <div class="pwjumps" id="pwJumps"></div>
+  <div class="pwattrib" id="pwAttrib" hidden></div>
   <details id="pwMore">
     <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
     <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
@@ -1109,8 +1121,12 @@ function pwDraw(){
     g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${hm(t)}</text>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
   svg.style.height = (bottom + 22) + 'px';
-  svg.innerHTML = g + areas + `<line id="pwCur" class="guide" y1="${y0}" y2="${bottom}" style="display:none"/>`;
-  PW.view = {B, L, pw, W};
+  // 选中的对比段（深）和它前面的基线段（浅）
+  const band = (t0, t1, op) => { const xa = Math.max(L, x(t0)), xb = Math.min(L + pw, x(t1)); return xb > xa ? `<rect x="${xa}" y="${y0}" width="${xb - xa}" height="${H}" fill="var(--text)" opacity="${op}"/>` : ''; };
+  const sel = PW.sel ? band(PW.sel.b0, PW.sel.b1, .05) + band(PW.sel.a0, PW.sel.a1, .11) : '';
+  svg.innerHTML = g + areas + sel + `<rect id="pwDrag" y="${y0}" height="${H}" fill="var(--text)" opacity=".12" style="display:none"/><line id="pwCur" class="guide" y1="${y0}" y2="${bottom}" style="display:none"/>`;
+  PW.view = {B, L, pw, W, x};
+  pwJumps(B);
 }
 
 // 熄屏时“整机 − 主轨”还剩的部分（2026-12-11 实测 0.45 W，±0.014）。它等于 PPBR 比 PSTR 高出的那一截（熄屏时 PSTR − PMVC 约为 0），
@@ -1234,6 +1250,105 @@ function pwTreeHover(ev){
 }
 $('pwTree').addEventListener('mousemove', pwTreeHover);
 $('pwTree').addEventListener('mouseleave', () => { PW.treeMouse = null; $('tip').style.display = 'none'; });
+
+// ---- 功耗跳变归因 ------------------------------------------------------------
+// 在当前时间窗里找整机功率的台阶：按分钟求平均，比较每个分钟边界前后各 4 分钟的平均，
+// 涨跌够大（至少 0.8 W，且至少是之前的 15%）而且是前后 5 分钟里变化最大的那个，就算一次跳变
+function pwJumps(B){
+  const c = PW.cols, mins = new Map();
+  for (const r of PW.rows){
+    if (r[0] < B.t0 || r[c.total] == null) continue;
+    const m = Math.floor(r[0] / 60) * 60, a = mins.get(m) || mins.set(m, [0, 0]).get(m);
+    a[0] += r[c.total]; a[1]++;
+  }
+  const keys = [...mins.keys()].sort((a, b) => a - b), avg = m => { const a = mins.get(m); return a ? a[0] / a[1] : null; };
+  const cand = [];
+  for (const m of keys){
+    const pre = [1, 2, 3, 4].map(k => avg(m - 60 * k)).filter(v => v != null), post = [0, 1, 2, 3].map(k => avg(m + 60 * k)).filter(v => v != null);
+    if (pre.length < 3 || post.length < 3) continue;
+    const before = pre.reduce((s, v) => s + v, 0) / pre.length, after = post.reduce((s, v) => s + v, 0) / post.length, d = after - before;
+    if (Math.abs(d) >= 0.8 && Math.abs(d) >= 0.15 * before) cand.push({t: m, before, after, d});
+  }
+  const ev = cand.filter(e => !cand.some(o => o !== e && Math.abs(o.t - e.t) <= 300 && Math.abs(o.d) > Math.abs(e.d))).slice(-6);
+  PW.jumps = ev;
+  $('pwJumps').innerHTML = (ev.length ? '自动找到的跳变（点一下看是谁）：' + ev.map((e, i) => `<button data-j="${i}" class="${PW.sel && PW.sel.a0 === e.t ? 'on' : ''}">${hm(e.t)} <span class="${e.d > 0 ? 'up' : 'down'}">${e.d > 0 ? '+' : '−'}${Math.abs(e.d).toFixed(1)} W</span></button>`).join('')
+    : '当前时间窗里没有找到明显的跳变（前后 4 分钟平均相差 0.8 W 以上）。') +
+    ' <span>· 也可以在曲线上按住鼠标拖出一段，和它前面同样长的一段比</span>';
+}
+$('pwJumps').addEventListener('click', e => {
+  const b = e.target.closest('button[data-j]');
+  if (!b) return;
+  const j = PW.jumps[+b.dataset.j];
+  pwCompare(j.t - 240, j.t, j.t, j.t + 240);
+});
+
+async function pwCompare(b0, b1, a0, a1){
+  PW.sel = {b0, b1, a0, a1};
+  pwDraw();
+  const box = $('pwAttrib');
+  box.hidden = false;
+  box.innerHTML = '<span class="dim">正在比较…</span>';
+  let d;
+  try {
+    const r = await fetch(`/api/attrib?b0=${b0}&b1=${b1}&a0=${a0}&a1=${a1}`);
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+  } catch (e) { box.innerHTML = '<span class="dim">后端还没有这个接口：重启 python3 server.py 之后才能用。</span>'; return; }
+  const B = d.blocks, tot = B.total;
+  if (tot[0] == null || tot[1] == null){ box.innerHTML = '<span class="dim">这两段里有一段没有功耗读数（机器在睡眠，或者服务刚启动）。</span>'; return; }
+  const fmt = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+  const cls = v => v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : 'dim';
+  // 分块：和分解树、堆叠图同一套块，按变化的大小排
+  const parts = PWL.map(l => ({name: l.short || l.name, col: l.col, b: B[l.k] ? B[l.k][0] || 0 : 0, a: B[l.k] ? B[l.k][1] || 0 : 0}))
+    .map(p => Object.assign(p, {d: p.a - p.b})).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+  const dt = tot[1] - tot[0], sg = Math.sign(dt) || 1;
+  const top = parts.filter(p => p.d * sg >= 0.1).slice(0, 3);
+  // 有一段完全没有逐进程记录时（服务刚启动、或者那时还没有这个功能），不拿 0 去比
+  const both = k => d[k].n[0] > 0 && d[k].n[1] > 0;
+  const gpuTop = both('gpu') ? d.gpu.items.filter(x => (x[2] - x[1]) * sg >= 2).slice(0, 2) : [];
+  const cpuTop = both('cpu') ? d.cpu.items.filter(x => (x[2] - x[1]) * sg >= 3).slice(0, 3) : [];
+  let why = `整机从 ${tot[0].toFixed(2)} W ${dt >= 0 ? '升到' : '降到'} ${tot[1].toFixed(2)} W（${fmt(dt)} W）。`;
+  if (top.length) why += `主要来自 ${top.map(p => `${p.name} ${fmt(p.d)} W`).join('、')}。`;
+  if (gpuTop.length) why += `同一段时间 GPU 时间变化最多的是 ${gpuTop.map(x => `${esc(x[0])}（${x[1].toFixed(0)}% → ${x[2].toFixed(0)}%）`).join('、')}。`;
+  if (cpuTop.length) why += `CPU 变化最多的是 ${cpuTop.map(x => `${esc(x[0])}（${x[1].toFixed(0)}% → ${x[2].toFixed(0)}%）`).join('、')}。`;
+  if (B.bright[0] != null && B.bright[1] != null && Math.abs(B.bright[1] - B.bright[0]) >= 0.03) why += `亮度从 ${Math.round(B.bright[0] * 100)}% 变到 ${Math.round(B.bright[1] * 100)}%，“其他”里的屏幕功率会跟着变。`;
+  if ((B.usb[1] || 0) - (B.usb[0] || 0) >= 0.3) why += 'USB-C 口上接了设备在取电。';
+  if (!top.length && !gpuTop.length && !cpuTop.length) why += '没有哪一块或哪个进程单独变化明显。';
+  const tbl = (head, rows) => `<table><thead><tr>${head.map((h, i) => `<th${i ? '' : ' class="l"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+  const na = '<span class="dim">无记录</span>';
+  const procRows = (items, n) => !n[0] && !n[1] ? '<tr><td colspan="4" class="dim">两段都没有逐进程记录（那时服务还没开始记，或者选的段太短）</td></tr>'
+    : !items.length ? '<tr><td colspan="4" class="dim">两段都没有明显占用</td></tr>'
+    : items.slice(0, 8).map(x => `<tr><td>${esc(x[0])}</td><td class="num">${n[0] ? x[1].toFixed(1) + '%' : na}</td><td class="num">${n[1] ? x[2].toFixed(1) + '%' : na}</td><td class="num ${n[0] && n[1] ? cls(x[2] - x[1]) : 'dim'}">${n[0] && n[1] ? fmt(x[2] - x[1]) : '–'}</td></tr>`).join('');
+  box.innerHTML = `<h4>基线 ${hm(b0)}–${hm(b1)} 对比 ${hm(a0)}–${hm(a1)}</h4><p class="why">${why}</p><div class="cols3">` +
+    `<div>${tbl(['功耗分解的各块（W）', '基线', '对比', '变化'], parts.map(p => `<tr><td><b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${p.col})"></b>${p.name}</td><td class="num">${p.b.toFixed(2)}</td><td class="num">${p.a.toFixed(2)}</td><td class="num ${cls(p.d)}">${fmt(p.d)}</td></tr>`).join(''))}</div>` +
+    `<div>${tbl(['GPU 时间（进程）', '基线', '对比', '变化'], procRows(d.gpu.items, d.gpu.n))}</div>` +
+    `<div>${tbl(['CPU（App）', '基线', '对比', '变化'], procRows(d.cpu.items, d.cpu.n))}</div></div>` +
+    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个进程干活的时间占比，读自每个 GPU 客户端的累计 GPU 时间，每 5 秒一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
+  $('pwAttribClose').onclick = e => { e.preventDefault(); PW.sel = null; box.hidden = true; pwDraw(); };
+}
+
+// 在曲线上按住鼠标拖出一段：松开后和它前面同样长的一段比（短于 1 分钟当作单击，不比较）
+(function(){
+  const svg = $('pwChart');
+  const tAt = ev => { const V = PW.view, box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * V.W / box.width; return V.B.t0 + Math.max(0, Math.min(1, (px - V.L) / V.pw)) * (V.B.t1 - V.B.t0); };
+  let start = null;
+  svg.addEventListener('mousedown', ev => { if (!PW.view) return; start = tAt(ev); ev.preventDefault(); });
+  window.addEventListener('mousemove', ev => {
+    if (start == null) return;
+    const V = PW.view, t = tAt(ev), r = document.getElementById('pwDrag');
+    if (!r) return;
+    const xa = V.x(Math.min(start, t)), xb = V.x(Math.max(start, t));
+    r.setAttribute('x', xa); r.setAttribute('width', Math.max(1, xb - xa)); r.style.display = '';
+  });
+  window.addEventListener('mouseup', ev => {
+    if (start == null) return;
+    const t = tAt(ev), a0 = Math.min(start, t), a1 = Math.max(start, t);
+    start = null;
+    const r = document.getElementById('pwDrag'); if (r) r.style.display = 'none';
+    if (a1 - a0 < 60) return;
+    pwCompare(a0 - (a1 - a0), a0, a0, a1);
+  });
+})();
 
 function pwHover(ev){
   const V = PW.view, svg = $('pwChart'), tip = $('tip'), cur = document.getElementById('pwCur');
