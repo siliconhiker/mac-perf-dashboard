@@ -1178,7 +1178,6 @@ function pwSummary(){
   $('pwTree').style.height = D * RH + 'px';
   $('pwTree').innerHTML = cells;
   const pills = [
-    `<span class="pill">亮度 <b>${bright == null ? '–' : Math.round(bright * 100) + '%'}</b>${exp == null ? '' : `<span>标定预期 ${exp.toFixed(1)} W</span>`}</span>`,
     `<span class="pill">磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b></span>`,
     `<span class="pill">网络 <b>${v('net').toFixed(1)} MB/s</b></span>`,
     v('m_dram') ? `<span class="pill">内存模型对照 <b>${v('m_dram').toFixed(2)} W</b></span>` : '',
