@@ -1232,8 +1232,7 @@ function pwSummary(){
           `无线芯片（苹果 N1，驱动 <code>AppleCentauriAlpha/Beta</code>，在主轨上，空闲时 Wi-Fi、蓝牙各不超过约 <b>0.2 W</b>，两个都关最多省 <b>0.1–0.3 W</b>）；` +
           `SSD 待机（这台 Air 没装这一路的电流检测，读不出来）；` +
           `主板常驻小部件（电源管理芯片静态电流、USB-C/雷电控制器）；降压转换的固定损耗。</li>` +
-        `<li><b>随负载部分</b>：主要是降压转换损耗，主轨 3.8 V 降到各路核心电压时损失的那一截，SoC 哪块功耗涨它也跟着涨（每多 1 W 约多 <b>0.4 W</b>，负载高了变平）。</li>` +
-        `<li><b>SSD 读写、无线传数据</b>：活跃时自己也会涨，同样算在随负载部分里。当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>，网络 <b>${v('net').toFixed(1)} MB/s</b>。</li>` +
+        `<li><b>随负载部分</b>：降压转换损耗（主轨 3.8 V 降到各路核心电压时损失的那一截，SoC 功耗每多 1 W 约多 <b>0.4 W</b>，负载高了变平），加上 SSD 读写和无线传数据时多出来的功耗。当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>，网络 <b>${v('net').toFixed(1)} MB/s</b>。</li>` +
       `</ul></div></div>`;
   }
   const acNote = !ac ? '' : TH.battery && TH.battery.charging
