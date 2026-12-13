@@ -76,7 +76,7 @@ details.arch>summary{cursor:pointer;list-style:none;display:flex;align-items:bas
 details.arch>summary::-webkit-details-marker{display:none}
 details.arch>summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
 details.arch[open]>summary::before{transform:rotate(90deg)}
-/* 五个大模块：每个可以整体折叠，折叠状态记在 localStorage */
+/* 四个大模块：每个可以整体折叠，折叠状态记在 localStorage */
 details.mod{margin-bottom:14px}
 details.mod>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:4px 2px 8px;user-select:none}
 details.mod>summary::-webkit-details-marker{display:none}
@@ -84,7 +84,7 @@ details.mod>summary::before{content:"▸";color:var(--muted);transition:transfor
 details.mod[open]>summary::before{transform:rotate(90deg)}
 details.mod>summary .modt{font-weight:650;font-size:16px}
 details.mod>summary .seg{margin-left:auto}
-details.mod>.grid{margin-bottom:0}details.mod>section.card{margin:0}
+details.mod>.grid{margin-bottom:0}details.mod>section.card{margin:0}details.mod>section.card+section.card{margin-top:12px}
 details.mod>details.arch:first-of-type{margin-top:0}
 .sumt{font-weight:650;font-size:15px}
 .arch h3{font-size:14px;margin:22px 0 8px}
@@ -123,7 +123,7 @@ table.spec td{white-space:normal;font-size:13px}table.spec td:first-child{white-
 #uarchTable td:last-child{white-space:normal}
 svg.sp{vertical-align:middle}
 
-#thermal{margin-bottom:12px}
+#thermal{margin-bottom:0}
 #thermal h2{display:flex;justify-content:space-between;align-items:center}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .seg button{border:0;border-radius:0;background:none;padding:2px 10px;font-size:12px;color:var(--muted)}
@@ -219,7 +219,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <h2>功耗 · 温度 · 续航</h2>
     <div><span class="big num" id="ovPower">–</span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt data-tip="下面“整机功耗与分解”右上角选的时间窗里的平均整机功率。睡眠期间没有采样，只算醒着的时间">平均功率（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovAvg">–</dd>
+      <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里的平均整机功率。睡眠期间没有采样，只算醒着的时间">平均功率（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovAvg">–</dd>
       <dt data-tip="同一个时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量</dt><dd class="num" id="ovEnergy">–</dd>
       <dt data-tip="电量和续航：剩余能量除以最近 1 分钟的平均整机功率；括号里是系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
@@ -230,7 +230,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="mod" id="mod-power" open>
-  <summary><span class="modt">2 · 整机功耗与分解</span><span class="sub">整机功率拆到各部件，按时间的变化和跳变归因</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
+  <summary><span class="modt">2 · 整机功耗、散热与降频</span><span class="sub">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
 <section class="card" id="power">
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
@@ -248,11 +248,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描；<span class="tag g">估算</span>没有传感器，是按实测过的规律算出来的（接电源时的输入损耗、USB-C 升压损耗）。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源、电池不充不放时多出的输入端损耗按估算单独列一格；电池正在充电的情况没有实测过，那时整机和“其他”不可信。</p>
   </details>
 </section>
-</details>
-
-<details class="mod" id="mod-thermal" open>
-  <summary><span class="modt">3 · 散热与降频</span><span class="sub">热压力等级、各簇频率和温度</span><span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
 <section class="card" id="thermal">
+  <h2>散热与降频</h2>
   <div class="tiles" id="thTiles"></div>
   <details id="thCurves">
     <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
@@ -270,7 +267,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="mod" id="mod-apps" open>
-  <summary><span class="modt">4 · 各 App 使用情况</span><span class="sub">CPU、内存、唤醒和判定</span></summary>
+  <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
   <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
@@ -289,9 +286,9 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="mod" id="mod-perf">
-  <summary><span class="modt">5 · 性能剖析</span><span class="sub">系统和微架构、内存 benchmark、Top-Down</span></summary>
+  <summary><span class="modt">4 · 性能剖析</span><span class="sub">系统和微架构、内存 benchmark、Top-Down</span></summary>
 <details class="card arch" id="arch">
-  <summary><span class="sumt">5.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
+  <summary><span class="sumt">4.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
 
   <div class="srcs">
     <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、PMU 事件库、实测）</span>
@@ -428,7 +425,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="card arch" id="mem">
-  <summary><span class="sumt">5.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <summary><span class="sumt">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
   <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
     <button id="memRun">重新测量</button>
     <span class="sub" id="memMsg">约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存</span>
@@ -472,7 +469,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
 </details>
 <details class="card arch" id="topdown">
-  <summary><span class="sumt">5.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub">点开展开</span></summary>
+  <summary><span class="sumt">4.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub">点开展开</span></summary>
   <div id="pmu" style="margin-top:14px"></div>
 </details>
 </details>
@@ -1121,13 +1118,6 @@ function thLeave(){ $('tip').style.display = 'none'; const cur = document.getEle
 $('thCurves').addEventListener('toggle', () => { if ($('thCurves').open) thDraw(); });
 $('thChart').addEventListener('mousemove', thHover);
 $('thChart').addEventListener('mouseleave', thLeave);
-$('thWin').addEventListener('click', e => {
-  e.preventDefault();       // 选择器在模块标题栏（summary）里，不拦住的话点一下会把模块折叠
-  if (!e.target.dataset.s) return;
-  TH.win = +e.target.dataset.s;
-  $('thWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
-  thDraw(); thSummary();
-});
 window.addEventListener('resize', thDraw);
 
 async function thTick(){
@@ -1516,19 +1506,18 @@ $('pwChart').addEventListener('mouseleave', pwLeave);
 $('pwWin').addEventListener('click', e => {
   e.preventDefault();
   if (!e.target.dataset.s) return;
-  PW.win = +e.target.dataset.s;
+  PW.win = TH.win = +e.target.dataset.s;       // 功耗和散热共用这一个时间窗
   $('pwWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
-  pwDraw(); pwOverview();
+  pwDraw(); pwOverview(); thDraw(); thSummary();
 });
-// 五个大模块的折叠状态记在 localStorage；展开时把按宽度画的两张曲线重画一遍（折叠着的时候宽度是 0）
+// 四个大模块的折叠状态记在 localStorage；展开时把按宽度画的两张曲线重画一遍（折叠着的时候宽度是 0）
 document.querySelectorAll('details.mod').forEach(d => {
   const saved = localStorage.getItem('fold:' + d.id);
   if (saved != null) d.open = saved === '1';
   d.addEventListener('toggle', () => {
     localStorage.setItem('fold:' + d.id, d.open ? '1' : '0');
     if (!d.open) return;
-    if (d.id === 'mod-power') pwDraw();
-    if (d.id === 'mod-thermal' && $('thCurves').open) thDraw();
+    if (d.id === 'mod-power') { pwDraw(); if ($('thCurves').open) thDraw(); }
   });
 });
 window.addEventListener('resize', pwDraw);
