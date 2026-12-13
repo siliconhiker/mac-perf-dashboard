@@ -1027,7 +1027,6 @@ function thSummary(){
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
     tile(f(pwRecent(30) ?? v('w_sys'), 1) + ' W', '整机功率' + thBattery(c, last)) +
     tile(f(avgW, 1) + ' W', `平均功率（最近 ${span(TH.win)}）<br>其中醒着 ${span(awake)}，共用电 ${(avgW * awake / 3600).toFixed(1)} Wh`) +
-    tile(f(v('t_p'), 0) + ' ℃', 'P 核最高温度') +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
 
   // 每个等级：占了多少时间，以及 P 簇基本占满（平均至少四分之三的核在跑）时的频率。等级升高后这一栏变小，就是被限频的直接证据。
