@@ -144,6 +144,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}.tag.g{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 
+[data-tip]{cursor:help;text-decoration:underline dotted var(--line);text-underline-offset:3px}
 .pwmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 8px}
 .pwmeta .pill{display:inline-flex;align-items:baseline;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--muted)}
 .pwmeta .pill b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
@@ -184,7 +185,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div class="corelab" id="corelab"></div>
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
-      <dt title="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
+      <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
     </dl>
   </section>
@@ -192,14 +193,14 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <h2>内存 · 磁盘 · 网络</h2>
     <div><span class="big num" id="memPress"></span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt title="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
-      <dt title="App 内存：各进程自己在用、还没被压缩的内存。内核锁定（wired，活动监视器里叫“联动内存”）：内核、驱动和显卡占着、不能压缩也不能换出的内存。压缩器：压缩后的数据实际占的物理内存">　已用：App / 内核锁定 / 压缩器</dt><dd class="num" id="memUsed">–</dd>
-      <dt title="缓存：文件缓存和可清除内存，别的程序要用时可以直接回收。空闲：完全没被用的内存">　可用：缓存 / 空闲</dt><dd class="num" id="memCap"></dd>
-      <dt title="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
+      <dt data-tip="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
+      <dt data-tip="App 内存：各进程自己在用、还没被压缩的内存。内核锁定（wired，活动监视器里叫“联动内存”）：内核、驱动和显卡占着、不能压缩也不能换出的内存。压缩器：压缩后的数据实际占的物理内存">　已用：App / 内核锁定 / 压缩器</dt><dd class="num" id="memUsed">–</dd>
+      <dt data-tip="缓存：文件缓存和可清除内存，别的程序要用时可以直接回收。空闲：完全没被用的内存">　可用：缓存 / 空闲</dt><dd class="num" id="memCap"></dd>
+      <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
       <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
       <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
-      <dt title="系统累计读写字节数求差，最近 30 秒平均">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
-      <dt title="网卡累计收发字节数求差，最近 30 秒平均">网络 IO 下行 / 上行</dt><dd class="num" id="ioNet">–</dd>
+      <dt data-tip="系统累计读写字节数求差，最近 30 秒平均">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
+      <dt data-tip="网卡累计收发字节数求差，最近 30 秒平均">网络 IO 下行 / 上行</dt><dd class="num" id="ioNet">–</dd>
     </dl>
   </section>
   <section class="card">
@@ -889,6 +890,18 @@ $('sortbar').querySelectorAll('button').forEach(b => {
     if (lastSnap) render(lastSnap);
   };
 });
+// 带 data-tip 的标题：鼠标移上去马上出浮窗。浏览器自带的 title 提示要停一两秒才出，嵌在 App 里的网页视图还可能根本不显示
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest && e.target.closest('[data-tip]'), tip = $('tip');
+  if (!el) return;
+  tip.className = '';
+  tip.innerHTML = `<h4>${esc(el.textContent.trim())}</h4><p style="margin:0">${esc(el.dataset.tip)}</p>`;
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect(), b = el.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(b.left, window.innerWidth - r.width - 12)) + 'px';
+  tip.style.top = (b.bottom + 8 + r.height > window.innerHeight ? Math.max(8, b.top - r.height - 8) : b.bottom + 8) + 'px';
+});
+document.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('[data-tip]')) $('tip').style.display = 'none'; });
 document.querySelectorAll('#appTable th[data-help]').forEach(th => {
   th.addEventListener('mouseenter', () => showHelp(th));
   th.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
