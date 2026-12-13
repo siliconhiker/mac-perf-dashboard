@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -134,10 +135,13 @@ int main(void) {
         build(arena[paged], n, paged);
     }
     int first = 1;
+    int np = 4;
+    size_t npl = sizeof(np);
+    sysctlbyname("hw.perflevel0.logicalcpu", &np, &npl, NULL, 0);
     printf("{\"line\":%d,\"bytes\":%zu,\"rows\":[", LINE, bytes);
     run("P", QOS_CLASS_USER_INTERACTIVE, 0, arena, n, &first);
     run("E-low", QOS_CLASS_BACKGROUND, 0, arena, n, &first);       // 后台 QoS：只在 E 核，E 簇停在低频
-    run("E-high", QOS_CLASS_UTILITY, 4, arena, n, &first);         // P 核被占满，测量线程被挤到 E 核
+    run("E-high", QOS_CLASS_UTILITY, np, arena, n, &first);        // P 核被占满，测量线程被挤到 E 核
     printf("\n]}\n");
     return 0;
 }

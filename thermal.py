@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 
+import chips
 import collector
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -127,6 +128,7 @@ def _run(interval):
     energy = _Energy()
     energy.sample()
     hw = collector.HW
+    power_total_keys = chips.get("keys", "total", default=["PSTR", "PPBR"])
     tables = {"P": hw.get("freq_p_mhz"), "E": hw.get("freq_e_mhz")}
     gtab = hw.get("freq_gpu_mhz")
     # 上次运行记下的最后一个等级。停机期间等级变了的话，第一个点就能补记一笔（时间只能记成现在）
@@ -140,6 +142,10 @@ def _run(interval):
             if chan in d["res"]:
                 k = kind.lower()
                 row[k + "_ghz"], row[k + "_cap"], row[k + "_busy"] = _cluster(d["res"][chan], tables[kind])
+                # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
+                cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
+                if cores:
+                    row[k + "_cores"] = sum(1 - st[0][1] / max(1, sum(x for _, x in st)) for st in cores)
         g = d["res"].get("GPUPH")
         if g and gtab:
             # GPUPH 有 OFF 加 P1–P15，本机的表只有 12 档，多出来的几档从来没停留过，截掉
@@ -148,10 +154,6 @@ def _run(interval):
             if row["gpu_busy"] is not None:
                 # 使用率 = 忙的时间比例 × 平均频率 / 最高频率，也就是“相当于满频跑了多少时间”
                 row["gpu_use"] = row["gpu_busy"] * (row["gpu_ghz"] or gtab[0] / 1000) / (gtab[-1] / 1000)
-            # 每个核一个通道，名字是簇的通道名加核的序号。各核不空闲的时间比例加起来就是平均在跑的核数
-            cores = [v for name, v in d["res"].items() if name.startswith(chan) and name[len(chan):].isdigit()]
-            if cores:
-                row[kind.lower() + "_cores"] = sum(1 - st[0][1] / max(1, sum(x for _, x in st)) for st in cores)
         smc = d["smc"]
         groups = {}
         for name, pick in TEMPS.items():
@@ -159,8 +161,8 @@ def _run(interval):
             vals = {k: v for k, v in smc.items() if pick(k) and 1 < v < 150}
             groups[name] = vals
             row[name] = max(vals.values()) if vals else None
-        # 和功耗分解用同一个“整机”：PSTR（和电池库仑计对得最好，见 power.py）
-        row["w_sys"] = smc.get("PSTR", smc.get("PPBR"))
+        # 和功耗分解用同一个“整机”，读哪个键由芯片配置定（见 power.py）
+        row["w_sys"] = next((smc[k] for k in power_total_keys if k in smc), None)
         e = energy.sample()
         if e:
             row["w_p"], row["w_e"] = e[0] / dt, e[1] / dt
@@ -247,7 +249,7 @@ def battery():
         v = {"percent": b.get("CurrentCapacity"),
              "wh": mah * mv / 1e6 if mah and mv else None,
              "external": bool(b.get("ExternalConnected")), "charging": bool(b.get("IsCharging")),
-             "os_minutes": ttl if ttl and ttl < 65535 else None}     # 系统自己的估计，65535 表示没有
+             "os_minutes": ttl if ttl and 0 < ttl < 3600 else None}  # 系统自己的估计。65535 表示没有，刚唤醒时也会给出六万多分钟这样的数
     except Exception:
         pass
     _batt.update(ts=time.time(), v=v)

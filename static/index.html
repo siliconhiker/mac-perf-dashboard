@@ -9,12 +9,12 @@
 :root{
   --bg:#f6f5f1;--panel:#fff;--line:#e3e1da;--text:#1d1c19;--muted:#77746b;
   --p:#c2571a;--e:#2f7f86;--idle:#a9a69c;--cpu:#2e7d4f;--stall:#b3261e;
-  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;
+  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;--ssd:#9c5a7a;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#161614;--panel:#1f1f1c;--line:#33322d;--text:#eceae3;--muted:#99968c;
   --p:#f08a4b;--e:#5fb8bf;--idle:#6f6c64;--cpu:#62c088;--stall:#f2766d;
-  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;
+  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;--ssd:#d48fb0;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"PingFang SC",sans-serif;padding:20px 16px 40px}
@@ -154,6 +154,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}.tag.g{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 
+#chipNote{border:1px solid var(--sched);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:13px;line-height:1.6}
+#chipNote h4{margin:0 0 4px;font-size:14px}#chipNote ol{margin:6px 0 0;padding-left:20px}#chipNote code{font-size:12px}
 [data-tip]{cursor:help;text-decoration:underline dotted var(--line);text-underline-offset:3px}
 .pwmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 8px}
 .pwmeta .pill{display:inline-flex;align-items:baseline;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--muted)}
@@ -232,6 +234,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 <details class="mod" id="mod-power" open>
   <summary><span class="modt">2 · 整机功耗、散热与降频</span><span class="sub">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
 <section class="card" id="power">
+  <div id="chipNote" hidden></div>
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
   <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" style="cursor:crosshair"></svg>
@@ -287,187 +290,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
 <details class="mod" id="mod-perf">
   <summary><span class="modt">4 · 性能剖析</span><span class="sub">系统和微架构、内存 benchmark、Top-Down</span></summary>
-<details class="card arch" id="arch">
-  <summary><span class="sumt">4.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
-
-  <div class="srcs">
-    <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、PMU 事件库、实测）</span>
-    <span><i class="src s-a"></i>Apple 公布</span>
-    <span><i class="src s-t"></i>第三方测量，且是 M1 或 M4 的数</span>
-    <span><i class="src s-u"></i>未公开</span>
-  </div>
-
-  <h3>系统：谁和谁相连</h3>
-  <div class="svgwrap">
-  <svg viewBox="0 0 1100 512" role="img" aria-label="M5 系统架构图">
-    <rect x="8" y="26" width="836" height="478" rx="12" class="soc"/>
-    <text x="24" y="50" class="th">Apple M5 SoC</text><text x="140" y="50" class="ts">第三代 3 nm 工艺 · 单封装</text>
-
-    <g class="gp">
-      <rect x="28" y="66" width="262" height="196" rx="8" class="blk"/>
-      <text x="42" y="90" class="th">P 簇 · <tspan data-hw="n_p">4</tspan> 个 Super 核</text>
-      <g class="core"><rect x="42" y="102" width="52" height="40" rx="5"/><rect x="102" y="102" width="52" height="40" rx="5"/><rect x="162" y="102" width="52" height="40" rx="5"/><rect x="222" y="102" width="52" height="40" rx="5"/></g>
-      <text x="68" y="127" class="tc">P6</text><text x="128" y="127" class="tc">P7</text><text x="188" y="127" class="tc">P8</text><text x="248" y="127" class="tc">P9</text>
-      <text x="42" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_p_kb">192</tspan> KB · L1D <tspan data-hw="l1d_p_kb">128</tspan> KB</text>
-      <text x="42" y="182" class="ts">调频 <tspan data-hw="fp_range">1.31–4.46</tspan> GHz，跑满时 4.46</text>
-      <rect x="42" y="196" width="232" height="50" rx="6" class="cache"/>
-      <text x="158" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_p_mb">16</tspan> MB</text>
-      <text x="158" y="236" class="tcs">4 个核共用一份</text>
-    </g>
-
-    <g class="ge">
-      <rect x="304" y="66" width="296" height="196" rx="8" class="blk"/>
-      <text x="318" y="90" class="th">E 簇 · <tspan data-hw="n_e">6</tspan> 个 Efficiency 核</text>
-      <g class="core"><rect x="318" y="102" width="38" height="40" rx="5"/><rect x="363" y="102" width="38" height="40" rx="5"/><rect x="408" y="102" width="38" height="40" rx="5"/><rect x="453" y="102" width="38" height="40" rx="5"/><rect x="498" y="102" width="38" height="40" rx="5"/><rect x="543" y="102" width="38" height="40" rx="5"/></g>
-      <text x="337" y="127" class="tc">E0</text><text x="382" y="127" class="tc">E1</text><text x="427" y="127" class="tc">E2</text><text x="472" y="127" class="tc">E3</text><text x="517" y="127" class="tc">E4</text><text x="562" y="127" class="tc">E5</text>
-      <text x="318" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_e_kb">128</tspan> KB · L1D <tspan data-hw="l1d_e_kb">64</tspan> KB</text>
-      <text x="318" y="182" class="ts">调频 <tspan data-hw="fe_range">0.97–3.05</tspan> GHz，日常约 1.2–1.3</text>
-      <rect x="318" y="196" width="264" height="50" rx="6" class="cache"/>
-      <text x="450" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_e_mb">6</tspan> MB</text>
-      <text x="450" y="236" class="tcs">6 个核共用一份</text>
-    </g>
-
-    <g class="gx">
-      <rect x="614" y="66" width="212" height="92" rx="8" class="blk"/>
-      <text x="628" y="90" class="th">GPU · <tspan data-hw="gpu_cores">10</tspan> 核</text>
-      <text x="628" y="110" class="ts">每核带一个 Neural Accelerator</text>
-      <text x="628" y="128" class="ts">地址转换用 UAT，不经 DART</text>
-      <text x="628" y="146" class="ts">读内存会填进 SLC，与 CPU 一致</text>
-      <rect x="614" y="170" width="176" height="92" rx="8" class="blk"/>
-      <text x="626" y="194" class="th">Neural Engine · 16 核</text>
-      <text x="626" y="214" class="ts">只能经 Core ML 使用</text>
-      <text x="626" y="232" class="ts">经独立的 DART 访问内存</text>
-      <text x="626" y="250" class="ts">是否进 SLC：未公开</text>
-    </g>
-
-    <path class="wire coh" d="M158 262V340 M450 262V340 M808 158V340"/>
-    <text x="166" y="306" class="ts">在缓存一致性域内</text><text x="458" y="306" class="ts">在缓存一致性域内</text>
-    <path class="wire dma" d="M702 262V282 M702 306V340"/>
-    <rect x="650" y="282" width="104" height="24" rx="12" class="dart"/><text x="702" y="298" class="tcs">DART（IOMMU）</text>
-    <rect x="28" y="340" width="798" height="52" rx="8" class="bus"/>
-    <text x="427" y="362" class="tcm">片上互连 + 系统级缓存（SLC）+ 内存控制器</text>
-    <text x="427" y="380" class="tcs">物理内存只有一份，谁都不用拷贝；但只有 CPU 两个簇和 GPU 确认共用 SLC 并保持缓存一致</text>
-
-    <path class="wire dma" d="M122 392V424 M324 392V424 M526 392V424"/>
-    <path class="wire" d="M730 392V424"/>
-    <g class="gx">
-      <rect x="28" y="424" width="188" height="62" rx="8" class="blk"/><text x="122" y="450" class="tcm">显示引擎</text><text x="122" y="469" class="tcs">内屏 + 外接显示器 · 经 DART</text>
-      <rect x="230" y="424" width="188" height="62" rx="8" class="blk"/><text x="324" y="450" class="tcm">媒体引擎</text><text x="324" y="469" class="tcs">视频编解码 · 经 DART</text>
-      <rect x="432" y="424" width="188" height="62" rx="8" class="blk"/><text x="526" y="450" class="tcm">Thunderbolt / USB</text><text x="526" y="469" class="tcs">外设 · 经 DART</text>
-      <rect x="634" y="424" width="192" height="62" rx="8" class="blk"/><text x="730" y="450" class="tcm">SSD 控制器</text><text x="730" y="469" class="tcs">NVMe，主控在 SoC 里</text>
-    </g>
-
-    <path class="wire coh" d="M826 366H872"/>
-    <g class="gm">
-      <rect x="872" y="66" width="220" height="326" rx="8" class="blk"/>
-      <text x="886" y="90" class="th">统一内存</text>
-      <text x="886" y="116" class="tbig"><tspan data-hw="mem_gb">32</tspan> GB</text>
-      <text x="886" y="140" class="ts"><tspan data-hw="mem_type">LPDDR5</tspan> · <tspan data-hw="mem_vendor">Micron</tspan></text>
-      <text x="886" y="170" class="ts">1 个控制器 · 8 通道 × 16 位</text>
-      <text x="886" y="188" class="ts">带宽上限 153 GB/s（Apple 公布）</text>
-      <text x="886" y="218" class="ts">页大小 <tspan data-hw="page_kb">16</tspan> KB</text>
-      <text x="886" y="236" class="ts">缓存行 <tspan data-hw="cacheline">128</tspan> 字节</text>
-      <text x="886" y="254" class="ts">虚拟地址 <tspan data-hw="va_bits">47</tspan> 位</text>
-      <text x="886" y="296" class="ts">内存颗粒和 SoC 封装在一起，</text>
-      <text x="886" y="314" class="ts">走线短，所以带宽高</text>
-    </g>
-    <g class="gm"><rect x="872" y="424" width="220" height="62" rx="8" class="blk"/><text x="982" y="450" class="tcm">NAND 闪存 · 1 TB</text><text x="982" y="469" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
-    <path class="wire" d="M826 455H872"/>
-  </svg>
-  </div>
-  <div class="legend" style="margin:6px 0 4px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--text)" stroke-width="2.6"/></svg> 在缓存层次里：共用 SLC，硬件保持缓存一致（CPU 两个簇、GPU）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/></svg> 按外设方式接入：经各自的 DART（IOMMU）读写内存</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6"/></svg> 设备树里没看到对应的 DART</span>
-  </div>
-
-  <div class="tablewrap"><table class="spec">
-    <thead><tr><th>模块</th><th class="l">关键参数</th><th class="l">来源</th></tr></thead>
-    <tbody>
-      <tr><td>P 核（Super）</td><td class="l"><span data-hw="n_p">4</span> 个，L1I <span data-hw="l1i_p_kb">192</span> KB、L1D <span data-hw="l1d_p_kb">128</span> KB 每核私有；L2 <span data-hw="l2_p_mb">16</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>E 核（Efficiency）</td><td class="l"><span data-hw="n_e">6</span> 个，L1I <span data-hw="l1i_e_kb">128</span> KB、L1D <span data-hw="l1d_e_kb">64</span> KB 每核私有；L2 <span data-hw="l2_e_mb">6</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>工作频率</td><td class="l">P 簇有 <span data-hw="fp_n">19</span> 档，<span data-hw="fp_range">1.31–4.46</span> GHz；E 簇有 <span data-hw="fe_n">8</span> 档，<span data-hw="fe_range">0.97–3.05</span> GHz。实测：P 核只要有线程跑满就直接升到最高档 4.46 GHz，日常零星负载时平均 2 到 3.9 GHz；E 核日常平均 1.2 到 1.3 GHz，后台 QoS 的线程跑满时也停在 1.2 GHz 左右，只有短时突发才冲到 3.05 GHz</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>L2 之后</td><td class="l">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。这是 SLAC、EXAM 两篇侧信道论文在 M1 上逆向出来的（M1 上约 8 MB，比 P 簇的 L2 还小）。M5 的 SLC 容量没有公开。本机 PMU 事件库里的 <code>LD_SRC_LL_CACHE</code> 和它对得上；延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i>论文（M1）<br><i class="src s-u"></i>M5 容量</td></tr>
-      <tr><td>内存</td><td class="l"><span data-hw="mem_gb">32</span> GB <span data-hw="mem_type">LPDDR5</span>（<span data-hw="mem_vendor">Micron</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>内存带宽</td><td class="l">153 GB/s，M4 是 120 GB/s。实测 CPU 最多跑到约 133 GB/s</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
-      <tr><td>内存控制器</td><td class="l">1 个内存控制器（设备树里 <code>amcc-count</code> = 1），下面挂 8 个通道（<code>dcs-count-per-amcc</code> = 8，8 个全部启用）。LPDDR5 每个通道 16 根数据线，合计 128 根。每根线最高 9600 Mb/s，128 × 9600 ÷ 8 = 153.6 GB/s，正好是 Apple 公布的带宽。内存接口自己也会调频：设备树里有 8 档按带宽需求升降的阈值</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-u"></i>9600 是推算</td></tr>
-      <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">10</span> 核，支持 Metal 4；每核带 Neural Accelerator</td><td class="l"><i class="src s-m"></i>核数　<i class="src s-a"></i>其余</td></tr>
-      <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
-      <tr><td>GPU 与 Neural Engine 怎么接内存</td><td class="l">GPU：设备树里没有对应的 DART，带的是 <code>uat-*</code> 属性，用另一套地址转换；论文在 M1 上测到它的读操作会填进 SLC，CPU 的 L2 里有的数据它直接取，和 CPU 保持缓存一致。Neural Engine：前面挂着专属的 <code>dart-ane</code>，和显示、视频编解码、USB 一样按外设方式接入；它是否经过 SLC、是否和 CPU 保持硬件缓存一致，没有公开资料</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-t"></i>SLC 行为（M1）<br><i class="src s-u"></i>ANE 一致性</td></tr>
-      <tr><td>指令集扩展</td><td class="l">SME2（流式向量长度 <span data-hw="sme_bits">512</span> 位）、MTE 内存标记、指针认证（PAuth）、BTI</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>工艺</td><td class="l">第三代 3 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
-    </tbody>
-  </table></div>
-
-  <h3>核内部：一条指令走过的路</h3>
-  <p class="note" style="margin-top:0">图里带“/周期”和“周期”的数字都是在这台机器上用微基准测出来的（<code>bench/uarch.c</code>、<code>bench/membench.c</code>），不是公开资料。Apple 没有公布过 M5 任何一种核的这些参数。</p>
-  <div class="svgwrap" id="coreP"></div>
-  <div class="svgwrap" id="coreE" style="margin-top:14px"></div>
-
-  <h3>P 核与 E 核对比（本机实测）</h3>
-  <div class="tablewrap"><table class="spec" id="uarchTable"></table></div>
-  <p class="note">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限。它反映的是整条流水线里最窄的那一环，所以“整数加法 7.7 条/周期”说明至少有 8 个整数执行单元，也可能更多但被别处限制。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
-
-  <div class="tablewrap"><table class="spec">
-    <thead><tr><th>看板上的指标</th><th class="l">对应图里的哪一段</th><th class="l">数字偏高时意味着什么</th></tr></thead>
-    <tbody>
-      <tr><td>前端停顿</td><td class="l">分支预测、取指、译码</td><td class="l">后端有空位，前端却送不出指令。常见原因是代码体量大造成 L1I 或指令 TLB 缺失</td></tr>
-      <tr><td>L1I MPKI</td><td class="l">取指</td><td class="l">热代码装不进 <span data-hw="l1i_p_kb">192</span> KB 的指令缓存</td></tr>
-      <tr><td>误预测、分支 MPKI</td><td class="l">分支预测，以及回到取指的那条虚线</td><td class="l">每次预测错都要冲刷流水线，乱序窗口越深浪费越多</td></tr>
-      <tr><td>后端停顿</td><td class="l">乱序窗口、执行单元、Load / Store 单元</td><td class="l">窗口被一条迟迟完不成的指令堵住，多数情况是在等访存</td></tr>
-      <tr><td>L1D、L2 MPKI</td><td class="l">L1D 和 L2</td><td class="l">数据局部性差。L2 缺失之后要去共享缓存或内存取，代价是上百个周期</td></tr>
-      <tr><td>dTLB MPKI</td><td class="l">数据 TLB</td><td class="l">访问的页太分散。页是 16 KB，同样的条目数能覆盖 x86 上 4 KB 页的 4 倍地址范围</td></tr>
-      <tr><td>IPC</td><td class="l">退休</td><td class="l">偏低才是问题。它是以上所有环节的综合结果</td></tr>
-    </tbody>
-  </table></div>
-
-  <p class="note">作为参照，第三方对前几代的测量是：M1 的 P 核（Firestorm）每周期 8 条、乱序窗口约 630 条，出自 Dougall Johnson 的逆向；M4 的 P 核译码宽度 10，出自极客湾的测试。本机测到 M5 的 P 核也是每周期 10 条。分支预测器的规模和 TLB 的条目数这里没有测。SME 引擎不在核里：每个簇有一个，簇内的核共用，它和核之间通过共享的 L2 交换数据。这一点出自对 M4 的两份分析（Deng 等人的 arXiv 论文和 tzakharko 的 m4-sme-exploration），和本机 PMU 事件库里 <code>CORE_WAITING_SME_ENGINE_CYCLE</code> 这类事件名一致；M5 上没有人专门测过。</p>
-</details>
-
-<details class="card arch" id="mem">
-  <summary><span class="sumt">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
-  <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
-    <button id="memRun">重新测量</button>
-    <span class="sub" id="memMsg">约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存</span>
-  </div>
-
-  <h3>延时：一次访存要等多久</h3>
-  <div class="tiles" id="memTiles"></div>
-  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化"></svg></div>
-  <div class="legend" style="margin-top:6px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核，全随机（含 TLB 缺失）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> P 核，页内随机（TLB 命中）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，全随机</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> E 核，页内随机</span>
-  </div>
-  <p class="note">测法是追指针：每个节点占一整条 128 字节的缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失；虚线在一页之内随机跳完再换页，TLB 基本命中，剩下的就是 cache 和内存本身的延时。两条线之间的差距就是页表遍历的代价。纵轴是对数刻度，每个点取多段里最快的一段。</p>
-
-  <h3>核降频时，谁跟着降</h3>
-  <div class="tablewrap"><table class="spec">
-    <thead><tr><th>访存落在哪一层</th><th class="l">P 核</th><th class="l">E 核</th><th class="l">结论</th></tr></thead>
-    <tbody>
-      <tr><td>L1</td><td class="l num">6.0 周期，2.0 到 4.5 GHz 下不变</td><td class="l num">5.2 周期，1.0 到 3.0 GHz 下不变</td><td class="l" style="white-space:normal">跟核同一个时钟。核降一半频率，L1 延时按纳秒算就长一倍</td></tr>
-      <tr><td>L2</td><td class="l num">13.5 周期，2.0 到 2.8 GHz 下不变</td><td class="l num">17 到 19 周期，1.0 到 2.8 GHz 下基本不变</td><td class="l" style="white-space:normal">也跟着簇的时钟走。L2 是整簇共用的，整簇又是同一个频率</td></tr>
-      <tr><td>内存</td><td class="l num">约 48 周期 + 35 ns</td><td class="l num">约 36 周期 + 103 ns</td><td class="l" style="white-space:normal">分成两段：核这边的几十个周期跟着核降频；内存那边是固定的纳秒数，不随核的频率变</td></tr>
-    </tbody>
-  </table></div>
-  <p class="note">测法（<code>bench/fscale.c</code>）：同一段追指针，中间插不同长度的休眠，让系统把核调到不同频率，每一小段记下频率和每次访存的周期数，再拟合成“周期数 = 固定周期 + 固定纳秒 × 频率”。内存那段固定纳秒数自己也有状态：P 核连续猛跑时整次访存只要约 27 ns，断断续续跑时约 50 ns，歇了 10 毫秒以上再访问要约 137 ns；E 核在后台 QoS 下一直是 117 到 140 ns。这说明内存接口有自己的调频和省电状态，由访存需求决定，不由核的频率决定。</p>
-
-  <h3>带宽：每秒能搬多少数据</h3>
-  <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
-  <p class="note" id="bwIdle"></p>
-  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 153 GB/s。这个数正好等于 9600 Mb/s × 128 根数据线 ÷ 8：设备树显示有 8 个通道，每个通道 16 根数据线；9600 Mb/s 是每根线的速率，按数值推算得出。所以它是内存接口的理论上限，不是 CPU 实际能跑到的值。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（IOReport 的 <code>DCS BW</code> 直方图，按每档中点平均），和本程序的记账无关，可以拿来对。P 核上两者对得上（直方图每档 4 GB/s，最高一档是 128 GB/s 及以上，所以控制器的数略偏小）。E 核的拷贝和 triad 控制器读数反而比持续值大：拷贝时读是写的 2 倍、triad 是 3 倍，P 核上是 1 倍和 2 倍，多出来的是写分配，E 核写一条缓存行之前先把它从内存读进来，P 核不读。所以 STREAM 口径在 E 核上低估了真实流量。“全部 10 核”的峰值比持续值低，因为峰值要等最慢的一个线程跑完一遍，E 核拖了后腿。E 核分两种测法：“后台”用后台 QoS，E 簇停在 1 GHz 左右，是日常后台任务的情形；“高频”先用空转线程占满 P 核，测量线程被挤到 E 核上，E 簇升到 3 GHz 左右，这才是 E 核本身的能力。高频那两行会有一小部分时间跑到 P 核上（标 ⚠ 的），峰值因此偏高，看持续值更可靠。</p>
-  <h3>并发：一个核能同时挂住几个 cache miss</h3>
-  <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
-  <div class="legend" style="margin-top:6px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核（4.4 GHz）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，高频（P 核被占满时挤过来，3.0 GHz）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--idle)" stroke-width="2.2"/></svg> E 核，后台 QoS（1.2–2 GHz）</span>
-    <span>实线全随机，虚线页内随机</span>
-  </div>
-  <p class="note">测法（<code>bench/mlp.c</code>，手动运行）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。三种情况都在 K = 24 左右饱和。P 核和高频下的 E 核几乎重合：全随机时单链都是约 90 ns，饱和后都是每秒约 2 亿次访存，按 Little 定律（吞吐 × 单链延时）折合约 18 个 miss 同时在途。后台 QoS 下的 E 核慢 3 倍，是因为 E 簇停在低频，在途的个数并没有少。用 2、3、4 个 P 核同时跑，总吞吐是 3.7、5.1、6.0 亿次，所以单核的 2 亿次是核自己的上限，不是内存那一侧的。把鼠标移到图上看每一点的读数。</p>
-
-</details>
+<!--CHIP_PERF-->
 <details class="card arch" id="topdown">
   <summary><span class="sumt">4.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub">点开展开</span></summary>
   <div id="pmu" style="margin-top:14px"></div>
@@ -476,6 +299,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 
 </main>
 
+<!--CHIP_BOOT-->
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -566,7 +390,7 @@ function render(s){
   renderPmu(s.pmu, hw);
   if (!render.hwDone){
     const rng = t => t && t.length ? (t[0]/1000).toFixed(2) + '–' + (t[t.length-1]/1000).toFixed(2) : null;
-    hw.fp_range = rng(hw.freq_p_mhz) || '1.31–4.46'; hw.fe_range = rng(hw.freq_e_mhz) || '0.97–3.05';
+    hw.fp_range = rng(hw.freq_p_mhz) || '?'; hw.fe_range = rng(hw.freq_e_mhz) || '?';
     hw.fp_n = (hw.freq_p_mhz || []).length || 19; hw.fe_n = (hw.freq_e_mhz || []).length || 8;   // 架构卡片里的数字用本机读出的值覆盖，读不到就保留页面里写的默认值
     document.querySelectorAll('[data-hw]').forEach(el => { const v = hw[el.dataset.hw]; if (v != null && v !== '' && v !== 0) el.textContent = typeof v === 'number' ? Math.round(v) : v; });
     render.hwDone = true; memHw = hw; loadMem(); loadUarch();
@@ -615,7 +439,12 @@ function render(s){
 // ---- 核的流水线图（P、E 各一张，数字来自实测） -------------------------------
 let uarch = null, membenchRes = null;
 function coreSVG(k, hw, u, mb){
-  const P = k === 'P', col = P ? '--p' : '--e', name = (P ? 'P 核（Super）' : 'E 核（Efficiency）') + ' · ' + (P ? hw.fp_range : hw.fe_range) + ' GHz';
+  // 核的名字来自芯片配置；矩阵运算那一格按本机有没有 SME 画（没有的是苹果私有的 AMX 协处理器）
+  const cn = ((window.CHIP || {}).profile || {}).ui && window.CHIP.profile.ui.coreNames || {};
+  const P = k === 'P', col = P ? '--p' : '--e', name = (P ? 'P 核' : 'E 核') + (cn[k] ? `（${cn[k]}）` : '') + ' · ' + (P ? hw.fp_range : hw.fe_range) + ' GHz';
+  const matBox = hw.sme_bits
+    ? `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">SME 引擎</text><text x="524" y="276" class="tcs">矩阵运算单元</text><text x="524" y="292" class="tcs">整簇共用一个，在核外</text><text x="524" y="308" class="tcs">经 L2 和核交换数据</text>`
+    : `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">AMX 协处理器</text><text x="524" y="276" class="tcs">苹果私有矩阵单元</text><text x="524" y="292" class="tcs">整簇共用，无 ARM SME</text><text x="524" y="308" class="tcs">经 Accelerate 调用</text>`;
   const l1i = P ? hw.l1i_p_kb : hw.l1i_e_kb, l1d = P ? hw.l1d_p_kb : hw.l1d_e_kb, l2 = P ? hw.l2_p_mb : hw.l2_e_mb, nshare = P ? hw.n_p : hw.n_e;
   const r = v => v == null ? '?' : (Math.abs(v - Math.round(v)) < 0.06 ? String(Math.round(v)) : v.toFixed(1));
   const lat = (mode, bytes) => { const v = mb && mb.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) : null; };
@@ -636,7 +465,7 @@ function coreSVG(k, hw, u, mb){
       <rect x="604" y="78" width="156" height="108" rx="8" class="blk"/><text x="682" y="104" class="tcm">乱序窗口</text><text x="682" y="124" class="tcs">写寄存器的指令：</text><text x="682" y="140" class="tcs">${win(wa)}</text><text x="682" y="158" class="tcs">不写寄存器的（nop）：</text><text x="682" y="174" class="tcs">${win(wn)}</text>
       <rect x="776" y="78" width="140" height="108" rx="8" class="blk"/><text x="846" y="104" class="tcm">执行单元</text><text x="846" y="124" class="tcs">整数加法 ${r(u.add)} 条/周期</text><text x="846" y="140" class="tcs">乘法 ${r(u.mul)} 条/周期</text><text x="846" y="156" class="tcs">浮点加法 ${r(u.fadd)} 条/周期</text><text x="846" y="172" class="tcs">分支 ${r(u.br_nt)} 条/周期</text>
       <rect x="932" y="78" width="146" height="108" rx="8" class="blk"/><text x="1005" y="104" class="tcm">退休</text><text x="1005" y="124" class="tcs">按程序顺序提交</text><text x="1005" y="150" class="tcs">每周期最多 ${r(u.nop)} 条</text>
-      <rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">SME 引擎</text><text x="524" y="276" class="tcs">矩阵运算单元</text><text x="524" y="292" class="tcs">整簇共用一个，在核外</text><text x="524" y="308" class="tcs">经 L2 和核交换数据</text>
+      ${matBox}
       <rect x="604" y="228" width="156" height="100" rx="8" class="blk"/><text x="682" y="256" class="tcm">Load / Store 单元</text><text x="682" y="276" class="tcs">load ${r(u.load)} 条/周期</text><text x="682" y="292" class="tcs">store ${r(u.store)} 条/周期</text>
       <rect x="776" y="228" width="140" height="100" rx="8" class="blk"/><text x="846" y="256" class="tcm">L1D ${l1d} KB</text><text x="846" y="276" class="tcs">${l1c ? '追指针 ' + l1c + ' 周期一次' : '数据 TLB'}</text><text x="846" y="292" class="tcs">页 ${hw.page_kb} KB</text>
       <rect x="932" y="228" width="146" height="100" rx="8" class="blk"/><text x="1005" y="256" class="tcm">L2 ${l2} MB</text><text x="1005" y="276" class="tcs">${nshare} 个核共享</text><text x="1005" y="292" class="tcs">${l2c ? '命中约 ' + l2c + ' 周期' : ''}</text>
@@ -667,7 +496,7 @@ function drawCores(){
     ['乱序窗口，填充指令写寄存器', win(P.win_add), win(E.win_add), '受整数物理寄存器的数量限制'],
     ['乱序窗口，填充指令是 nop', win(P.win_nop), win(E.win_nop), 'nop 不占寄存器，受退休队列容量限制'],
     ['分支误预测代价', '约 ' + P.mispredict + ' 周期', '约 ' + E.mispredict + ' 周期', '从取指到发现预测错的流水线深度'],
-    ['调频范围', `${hw.fp_range} GHz，${hw.fp_n} 档`, `${hw.fe_range} GHz，${hw.fe_n} 档`, '系统的调频档位表；跑满的 P 核在最高档，E 核日常在 1.2 GHz 左右'],
+    ['调频范围', `${hw.fp_range} GHz，${hw.fp_n} 档`, `${hw.fe_range} GHz，${hw.fe_n} 档`, '系统的调频档位表；跑满的 P 核在最高档，E 核日常停在低档'],
     ['L1I / L1D', `${hw.l1i_p_kb} / ${hw.l1d_p_kb} KB`, `${hw.l1i_e_kb} / ${hw.l1d_e_kb} KB`, '每核私有'],
     ['L2', `${hw.l2_p_mb} MB，${hw.n_p} 核共享`, `${hw.l2_e_mb} MB，${hw.n_e} 核共享`, '整簇一份'],
     ['追指针命中 L1 的延时', lat('P','paged',32*1024), lat('E','paged',32*1024), '含算地址的 1 到 2 个周期'],
@@ -766,7 +595,7 @@ function drawLatency(d){
     tile(at('E','paged',32*1024),'E 核 · L1 命中') + tile(at('E','paged',2**20),'E 核 · L2 命中（1 MB）');
 }
 function drawBandwidth(d){
-  const ks = [['read','顺序读'],['write','顺序写'],['copy','拷贝'],['triad','triad']], FULL = 153.6;
+  const ks = [['read','顺序读'],['write','顺序写'],['copy','拷贝'],['triad','triad']], FULL = (((window.CHIP || {}).profile || {}).ui || {}).memBandwidthGBs || Math.max(1, ...d.bandwidth.flatMap(r => ks.map(k => r[k[0]] || 0)));       // 满格：配置里的接口上限；没有配置就用这次测到的最大值
   const colr = c => c === 'P' ? '--p' : c === 'all' ? '--mixed' : c === 'Ehigh' ? '--e' : '--idle';
   const ctl = (r, k) => r[k + '_rd'] == null || r[k + '_rd'] < 0 ? '' : ` · 控制器 ${(r[k + '_rd'] + r[k + '_wr']).toFixed(0)}<span class="dim">（读 ${r[k + '_rd'].toFixed(0)} 写 ${r[k + '_wr'].toFixed(0)}）</span>`;
   const cell = (r, k) => `<td class="l" style="white-space:nowrap"><span class="bwbar"><i style="width:${Math.min(100, 100 * r[k] / FULL).toFixed(1)}%;background:var(${colr(r.cluster)})"></i></span><span class="num">${r[k].toFixed(0)} GB/s</span>` +
@@ -884,17 +713,26 @@ $('rows').addEventListener('mouseleave', () => { $('tip').style.display = 'none'
 let verdicts = [];
 let cfgInterval = 30;
 const secs = () => Math.round(cfgInterval);
+// 芯片配置里页面用的数，比如 chipNum('ipcWidth', 'P')；没有配置时是 null，对应的句子就不写
+const chipNum = (...path) => path.reduce((o, k) => (o && typeof o === 'object' && k in o) ? o[k] : null, ((window.CHIP || {}).profile || {}).ui || null);
 const HELP = {
   app: ['App', '同一个 App 的所有进程合并成一行，包括它的 Helper 进程和它启动的子进程。前面带“·”的是没有 App 包的后台进程。把鼠标停在某一行的名称上可以看它是什么。'],
   verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
   spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
-  ipcp: ['IPC P', '在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。P 核最多每周期 10 条。显示“–”表示这个采样窗口里它没上过 P 核。'],
-  ipce: ['IPC E', '在 E 核上每个时钟周期平均退休多少条指令。E 核最多每周期 6 条，所以它和 IPC P 不能直接比大小。'],
-  ghz: ['等效 GHz', '<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。比如 80% 的时间在 1.2 GHz 的 E 核、20% 的时间在 4.4 GHz 的 P 核，结果约 1.8。</p><p>直观理解：它反映系统给这个 App 多快的时钟。接近 4.4 说明它主要在全速的 P 核上跑；1.0 到 1.3 说明它被放在低频的 E 核上慢跑。它和 App 自己写得好不好无关，是调度和调频的结果。</p><p>调频是整簇一起调的，同一个簇里的核共用一个时钟和电压。所以几个只跑在 E 核上的 App 显示同一个数是正常的，那就是 E 簇当时所在的档位，最低档是 0.97。</p><p>轻的负载留在 E 核也是正常的：P 簇没活干时整簇断电，把它叫醒要付出唤醒延迟和漏电，调度器只在线程的 QoS 够高、或者 E 核忙不过来时才这样做。</p>'],
+  ipcp: ['IPC P', () => `在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。${chipNum('ipcWidth', 'P') ? `这款芯片的 P 核最多每周期 ${chipNum('ipcWidth', 'P')} 条。` : ''}显示“–”表示这个采样窗口里它没上过 P 核。`],
+  ipce: ['IPC E', () => `在 E 核上每个时钟周期平均退休多少条指令。${chipNum('ipcWidth', 'E') ? `这款芯片的 E 核最多每周期 ${chipNum('ipcWidth', 'E')} 条，所以` : 'E 核比 P 核窄，所以'}它和 IPC P 不能直接比大小。`],
+  ghz: ['等效 GHz', () => {
+    // 例子里的频率用本机调频表的最低、最高档，换一款芯片数字跟着变
+    const hw = (lastSnap || {}).hw || {}, pm = hw.freq_p_mhz, em = hw.freq_e_mhz;
+    const pMax = pm ? pm[pm.length - 1] / 1000 : null, eMin = em ? em[0] / 1000 : null;
+    const eg = pMax && eMin ? `比如 80% 的时间在 ${eMin.toFixed(1)} GHz 的 E 核、20% 的时间在 ${pMax.toFixed(1)} GHz 的 P 核，结果约 ${(0.8 * eMin + 0.2 * pMax).toFixed(1)}。` : '';
+    const read = pMax && eMin ? `接近 ${pMax.toFixed(1)} 说明它主要在全速的 P 核上跑；接近 ${eMin.toFixed(1)} 说明它被放在低频的 E 核上慢跑。` : '';
+    return `<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。${eg}</p><p>直观理解：它反映系统给这个 App 多快的时钟。${read}它和 App 自己写得好不好无关，是调度和调频的结果。</p><p>调频是整簇一起调的，同一个簇里的核共用一个时钟和电压。所以几个只跑在 E 核上的 App 显示同一个数是正常的，那就是 E 簇当时所在的档位${eMin ? `，最低档是 ${eMin.toFixed(2)}` : ''}。</p><p>轻的负载留在 E 核也是正常的：P 簇没活干时整簇断电，把它叫醒要付出唤醒延迟和漏电，调度器只在线程的 QoS 够高、或者 E 核忙不过来时才这样做。</p>`;
+  }],
   mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
-  wait: ['排队', '<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p><p>如果几乎所有 App 的排队都在 90% 以上，问题在整机：要么可运行的线程远多于核数（终端里 <code>uptime</code> 的负载均值远大于 10），要么系统把 P 簇停用了，这时表格上方会有一条提示。</p>'],
+  wait: ['排队', () => `<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p><p>如果几乎所有 App 的排队都在 90% 以上，问题在整机：要么可运行的线程远多于核数（终端里 <code>uptime</code> 的负载均值远大于 ${((lastSnap || {}).hw || {}).n_cpu || '核数'}），要么系统把 P 簇停用了，这时表格上方会有一条提示。</p>`],
   wake: ['P 核唤醒/秒', () => `<p>估算这个 App 每秒有多少次唤醒落在 P 核上，是 ${secs()} 秒窗口里的平均值。后面小字“共”是它在所有核上的唤醒总数。</p><p>为什么看这个：P 簇没活干时整簇断电，每把它叫起来一次都要付上电和重新入睡的开销，比叫醒 E 核贵得多。唤醒总数很高但这一列是“–”的 App，只是在不停地叫醒 E 核。</p><p><b>这是估算，不是直接读数。</b>内核只给每个进程记唤醒总数（<code>interrupt_wkups</code>），不按核的类型分开。这里按进程算：它这段时间的 CPU 时间有多大比例花在 P 核上，就认为有多大比例的唤醒落在 P 核上，再把 App 的各个进程加起来。完全没上过 P 核的进程是准的；P、E 两种核都跑的进程，如果它在 P 核上每次跑得久、在 E 核上每次跑得短，这个数会偏大。要精确的数只能用 root 抓调度事件。</p><p>把鼠标停在数字上可以看 App 里是哪个进程最多。</p>`],
   why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
 };
@@ -1135,7 +973,7 @@ async function thTick(){
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
 
 // ---- 整机功耗分解 ------------------------------------------------------------
-const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null};
+const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null, profile: (window.CHIP || {}).profile || null, chip: (window.CHIP || {}).info || null, pmp: null, keys: {total: [], main: 'PMVC'}};
 // 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
 const PWL = [
   {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
@@ -1143,10 +981,11 @@ const PWL = [
   {k: 'sram', name: 'CPU 缓存', col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
   {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
+  {k: 'ssd', name: 'SSD (NAND)', short: 'SSD', col: '--ssd', tag: 'i'},
   {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
-  {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
+  {k: 'rest', name: '主轨其余', short: '主轨其余', col: '--idle', tag: 'd'},
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
-  {k: 'off', name: '其他（主轨之外，主要是屏幕）', short: '其他', col: '--cpu', tag: 'd'},
+  {k: 'off', name: '其他（主轨之外）', short: '其他', col: '--cpu', tag: 'd'},
 ];
 const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算', g: '估算'};
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
@@ -1210,19 +1049,73 @@ function pwDraw(){
   pwJumps(B);
 }
 
-// 亮度调到最暗、屏幕还亮着时屏幕本身的功率，2026-12-11 熄屏对照测得（标定曲线亮度 0 那一点减去熄屏时的读数）。
-// 整机改用 PSTR 之后，熄屏时“其他”约为 0，标定曲线亮度 0 那一点就是这个数
-const SCREEN_MIN_W = 0.88;
-// “主轨其余”里不随 SoC 负载变的基础开销。2026-12-13 用 6 小时历史里磁盘安静的点拟合：主轨其余 ≈ 1.1 + 0.39 ×（有读数各路之和），
-// R² 0.70，散布约 ±0.5 W；截距是外推值，只当量级看
-const REST_BASE_W = 1.1;
-// 接电源、USB-C 口上接着设备时，“整机 − 主轨”里多出来的两份损耗，都没有传感器，只能估算（2026-12-13）：
-// - 电源输入损耗：接电源时 PSTR 是在适配器输入一侧量的，多了一级输入端转换。电池不充不放时实测整机 6 W 可忽略，
-//   之后大约每多 1 W 整机多 0.07 W（20 W 约 1.0 W，23 W 约 1.2 W）；6 小时历史里“其他 − 亮度标定”的残差也是这个量级。正在充电时没测过
-// - USB-C 升压损耗：口上有设备取电（0.5–1.5 W）时，用电池的“其他”比不接设备时高约 0.55–0.65 W，和输出多少关系不大；
-//   早先一个口输出 6.1 W 时多出 0.5 W，所以按固定 0.55 W 算
-const acLossW = total => Math.max(0, 0.07 * (total - 6));
-const USB_BOOST_LOSS_W = 0.55;
+// 和芯片有关的数和说明都来自后端给的芯片配置（PW.profile，即 chips/<id>/profile.json 里页面用的那部分）。
+// 没有配置（PW.profile 是 null）或者配置里没有某一项时，对应的格子和说明就不出现，不拿别的芯片的数来凑。
+// 这里不按芯片名字分支，只问“配置里有没有这一项”
+const prof = (...path) => path.reduce((o, k) => (o && typeof o === 'object' && k in o) ? o[k] : null, PW.profile);
+const profHas = id => !!(PW.profile && (PW.profile.blocks || []).some(b => b.id === id));
+
+// 配置里的说明文字带占位符，由这里填上当前值：
+//   {{rest|2}}      当前值，保留 2 位小数；{{io|r}} 是速率的写法（10 以下 1 位小数）；{{n_other_rails}} 原样
+//   {{keys:dram}}   配置里这一块对应的 SMC 键
+//   [[A||B]]        A 里的占位符都有值（不是空、不是 0）时用 A，否则用 B；B 可以省略
+function pwFill(text, vals){
+  const one = (t, strict) => {
+    let ok = true;
+    const out = t.replace(/\{\{([a-z_0-9]+)(?::([a-z_0-9]+))?(?:\|([0-9r]))?\}\}/g, (m, a, b, fmt) => {
+      if (a === 'keys'){
+        const ks = ((prof('blocks') || []).find(x => x.id === b) || {}).keys || [];
+        if (!ks.length) ok = false;
+        return ks.map(k => `<code>${k}</code>`).join(' + ');
+      }
+      const x = vals[a];
+      if (x == null || (strict && !x)){ ok = false; return '–'; }
+      return typeof x !== 'number' ? x : fmt === 'r' ? (x < 10 ? x.toFixed(1) : x.toFixed(0)) : fmt != null ? x.toFixed(+fmt) : String(x);
+    });
+    return {out, ok};
+  };
+  const body = String(text).replace(/\[\[([\s\S]*?)\]\]/g, (m, inner) => {
+    const [a, b] = inner.split('||'), ra = one(a, true);
+    return ra.ok ? ra.out : b != null ? one(b, false).out : '';
+  });
+  return one(body, false).out;
+}
+
+// 配置到了以后改一次的东西：图例的名字、没有配置时的提示
+function pwApplyProfile(){
+  if (pwApplyProfile.done) return;
+  pwApplyProfile.done = true;
+  const T = prof('ui', 'tree') || {};
+  // 图例里只留这款芯片有的块：曲线的浮窗、跳变归因的表也都按 PWL 列，没有的块不该出现一行 0
+  for (let i = PWL.length - 1; i >= 0; i--) if (['cpu_p', 'cpu_e', 'sram', 'gpu', 'dram', 'ssd'].includes(PWL[i].k) && !profHas(PWL[i].k)) PWL.splice(i, 1);
+  if (T.restName) PWL.find(l => l.k === 'rest').name = T.restName;
+  if (!PW.profile) Object.assign(PWL.find(l => l.k === 'rails_other'), {name: '各路电源轨之和（还没归到部件）', short: '各路电源轨之和'});
+  const chip = PW.chip || {}, el = $('chipNote');
+  const who = `${esc(chip.brand || '未知芯片')}（平台 <code>${esc(chip.platform || '?')}</code>，机型 <code>${esc(chip.model || '?')}</code>）`;
+  if (chip.support === 'unsupported'){
+    el.hidden = false;
+    el.innerHTML = `<h4>这款芯片还没有适配：${who}</h4>` +
+      `功耗只能给到整机、主电源轨和各路电源轨的原始读数，不能拆到 P 核、GPU、内存这些部件：电源轨和部件的对应关系苹果没有公开，每款芯片都要实测一遍。` +
+      `Overview、各 App、热压力等级和频率用的是通用接口，照常显示。现有配置：${(chip.known || []).map(k => `<code>${esc(k)}</code>`).join('、') || '无'}。` +
+      `<ol><li>在项目目录运行 <code>python3 tools/chip_probe.py</code>（约 3 分钟，会依次跑满 P 核、E 核、内存、磁盘，记录每一路电源轨的变化）。</li>` +
+      `<li>它会打印哪一路跟着哪种负载动，并在 <code>chips/${esc(chip.platform || 'tXXXX')}/profile.json</code> 写一份草稿。</li>` +
+      `<li>对照 <code>docs/porting.md</code> 核对草稿，重启服务。屏幕部分再跑一次 <code>python3 power_calib.py</code>。</li></ol>`;
+  } else if (chip.support === 'unverified' && !(chip.verified_models || []).length){
+    el.hidden = false;
+    el.innerHTML = `<h4>用的是一份还没核对的配置草稿：${who}</h4>` +
+      `<code>chips/${esc(chip.profile_id || '')}/profile.json</code> 是探测脚本生成的草稿${chip.draft_for ? `（在 <code>${esc(chip.draft_for)}</code> 上生成）` : ''}，哪一路电源轨对应哪个部件是它猜的。` +
+      `对照 <code>docs/porting.md</code> 逐项核对，确认后把本机型 <code>${esc(chip.model || '')}</code> 加进配置的 <code>verifiedModels</code>，再跑一次 <code>python3 power_calib.py</code> 做屏幕标定。`;
+  } else if (chip.support === 'unverified'){
+    el.hidden = false;
+    el.innerHTML = `<h4>这个机型没有验证过：${who}</h4>` +
+      `用的是 ${esc(chip.profile_name || '')} 的配置，它是在 ${(chip.verified_models || []).map(k => `<code>${esc(k)}</code>`).join('、')} 上对出来的。同一款芯片装在不同机型上，主板上的传感器和电源轨可能不一样，` +
+      `下面的分解只能当参考；屏幕标定曲线是那个机型的，这里不用。核对方法见 <code>docs/porting.md</code>，核对无误后把本机型加进配置的 <code>verifiedModels</code>。`;
+  }
+  if (chip.faked) el.hidden = false;
+  if (chip.faked) el.innerHTML += `<div class="dim" style="margin-top:6px">（现在是用环境变量 DASH_PLATFORM / DASH_MODEL 冒充的芯片，只用来检查页面；传感器读的还是本机的。）</div>`;
+}
+
+pwApplyProfile();
 
 function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
@@ -1231,29 +1124,42 @@ function pwSummary(){
   if (!recent.length){ $('pwTree').style.height = 'auto'; $('pwTree').innerHTML = `<div class="tiles">${tile('不可用', esc(PW.error || '还没有读数'))}</div>`; return; }
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
-  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('rails_other');
+  // 可能整列都没有的量（比如片上能耗模型只有部分芯片有）：没有数时给 null，不当成 0
+  const vp = k => { const i = c[k]; if (i == null) return null; const rs = recent.filter(r => r[i] != null); return rs.length ? rs.reduce((s, r) => s + r[i], 0) / rs.length : null; };
+  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('ssd') + v('rails_other');
+  const hasMain = vp('main') != null, T = prof('ui', 'tree') || {};
+  const totalKey = (PW.keys.total || []).find(k => PW.rails && k in PW.rails) || 'PSTR';
   const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), offRaw = v('off');
-  // 两份估算的损耗逐点算了再平均（刚插拔电源的 30 秒里两种状态混在一起），合计不超过“整机 − 主轨”本身
+  // 两份估算的损耗（配置里有才算）逐点算了再平均（刚插拔电源的 30 秒里两种状态混在一起），合计不超过“整机 − 主轨”本身
   const mean = f => recent.reduce((s, r) => s + f(r), 0) / recent.length;
-  let acLoss = mean(r => r[c.ac] ? acLossW(r[c.total]) : 0), usbLoss = mean(r => (r[c.usb] || 0) > 0.05 ? USB_BOOST_LOSS_W : 0);
+  const lossAc = prof('acInputLoss'), lossUsb = prof('usbBoostLossWatts'), restBase = prof('restBaseWatts');
+  let acLoss = lossAc ? mean(r => r[c.ac] ? Math.max(0, lossAc.perWatt * (r[c.total] - lossAc.freeBelowWatts)) : 0) : 0;
+  let usbLoss = lossUsb ? mean(r => (r[c.usb] || 0) > 0.05 ? lossUsb : 0) : 0;
   const lossScale = Math.min(1, Math.max(0, offRaw) / ((acLoss + usbLoss) || 1));
   acLoss *= lossScale; usbLoss *= lossScale;
   const off = offRaw - acLoss - usbLoss;
   const io = v('disk_r') + v('disk_w');
-  // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致
+  // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致。
+  // 部件那一层按配置里有哪些块来画；没有配置时各路电源轨只给一个合计，不归到部件
   const col = k => (PWL.find(l => l.k === k) || {}).col;
   const node = (name, w, tag, kids, extra) => Object.assign({name, w: Math.max(0, w), tag, kids: (kids || []).filter(Boolean)}, extra);
   const leaf = (k, name, extra) => node(name || (PWL.find(l => l.k === k) || {}).short || (PWL.find(l => l.k === k) || {}).name, v(k), (PWL.find(l => l.k === k) || {}).tag, null, Object.assign({col: col(k)}, extra));
-  const tree = node('整机', total, 'm', [
-    node('主电源轨', v('main'), 'm', [
-      node('有单独读数的部件', soc, 'm', [
-        node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', [leaf('cpu_p'), leaf('cpu_e'), leaf('sram', '缓存')]),
-        leaf('gpu'),
-        leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
+  const rk = PW.railKeys || {};
+  const cpuKids = [profHas('cpu_p') && leaf('cpu_p'), profHas('cpu_e') && leaf('cpu_e'), profHas('sram') && leaf('sram', '缓存')].filter(Boolean);
+  const sensed = PW.profile
+    ? node('有单独读数的部件', soc, 'm', [
+        cpuKids.length && node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', cpuKids),
+        profHas('gpu') && leaf('gpu'),
+        profHas('dram') && leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
+        profHas('ssd') && v('ssd') > 0.01 && leaf('ssd', 'SSD', {sub: rk.ssd}),
         leaf('rails_other', '其他部件'),
-      ], {sub: 'CPU、GPU、内存……'}),
-      leaf('rest', '主轨其余', {sub: 'SSD、无线、转换损耗'}),
-    ], {sub: 'SoC、内存、SSD、无线'}),
+      ], {sub: 'CPU、GPU、内存……'})
+    : node('各路电源轨之和', soc, 'm', null, {col: col('rails_other'), sub: '还没有归到部件，逐路读数在下面折叠栏里'});
+  const tree = node('整机', total, 'm', !hasMain ? [] : [
+    node('主电源轨', v('main'), 'm', [
+      sensed,
+      leaf('rest', '主轨其余', {sub: T.restSub || '主电源轨减去各路电源轨之和'}),
+    ], {sub: T.mainSub || PW.keys.main}),
     // 主轨之外的几块收在一个父格里：整机 − 主轨是实测的差值，下面再分 USB-C 供电（实测）、两份估算的损耗和剩下的“其他”。
     // 只有“其他”一块时（用电池、没接设备）不套这一层
     (outside => outside.length > 1 ? node('主轨之外', v('usb') + usbLoss + acLoss + off, 'd', outside, {sub: '整机减去主电源轨'}) : outside[0])([
@@ -1261,9 +1167,9 @@ function pwSummary(){
       usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
       acLoss > 0.01 && node('电源输入损耗', acLoss, 'g', null, {col: col('off'), sub: '接电源时输入端的转换损耗，按整机功率估算'}),
       // 屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-      node('其他', off, 'd', null, {col: col('off'), sub: '不走主电源轨的部分，主要是屏幕'}),
+      node('其他', off, 'd', null, {col: col('off'), sub: T.offSub || '整机减去主电源轨和 USB-C 向外供电'}),
     ].filter(Boolean)),
-  ], {sub: `PSTR，最近 30 秒平均${ac ? '，接着电源' : ''}`});
+  ], {sub: `${totalKey}，最近 30 秒平均${ac ? '，接着电源' : ''}`});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
   const nodes = [];      // 悬停浮窗用：每个格子的完整信息，按格子上的 data-i 取
@@ -1292,52 +1198,51 @@ function pwSummary(){
   const pills = [
     `<span class="hint">鼠标停在格子上看完整数值</span>`,
   ].filter(Boolean).join('');
+  // 说明文字里要填的当前值
+  const rest = v('rest'), pmp = ['pmp_soc', 'pmp_disp', 'pmp_gsram', 'pmp_media'].map(vp);
+  const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
+  const vals = {
+    off, exp, base, bright_delta: base != null && exp != null ? exp - base : null,
+    span: PW.calib ? PW.calib.points[PW.calib.points.length - 1][1] - base : null,
+    rest, rest_base: restBase, rest_load: restBase != null ? Math.max(0, rest - restBase) : null,
+    io, net: v('net'), soc, soc_x025: soc * 0.25, soc_x040: soc * 0.40, cpu_sum: v('cpu_p') + v('cpu_e') + v('sram'),
+    m_cpu: v('m_cpu'), m_dram: v('m_dram'), m_ane: v('m_ane'), gpu_model: v('gpu_model'), ssd: v('ssd'), n_other_rails: rails.length,
+    pmp_soc: pmp[0], pmp_disp: pmp[1], pmp_gsram: pmp[2], pmp_media: pmp[3], pmp_sum: pmp[0] != null ? pmp.reduce((a, b) => a + (b || 0), 0) : null,
+  };
   let noteRows = '';
-  if (base != null && exp != null) {
-    // M5：“其他”基本只有屏幕（熄屏≈0）；无线芯片 N1 在主轨上，写进“主轨其余”的构成
-    const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
-    const span = PW.calib.points[PW.calib.points.length - 1][1] - base;
-    const rest = v('rest');
-    noteRows =
-      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电${acLoss + usbLoss > 0.01 ? `，再扣掉估算的${[acLoss > 0.01 ? `电源输入损耗 <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C 升压损耗 <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' 和 ')}` : ''}，当前 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。整机读数本身有约 ±0.3 W 的不确定度（库仑计对照）。</div></div>` +
-      `<div class="row"><span class="k">「其他」构成</span><ul class="parts">` +
-        `<li><b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较最暗增加约 <b>${(exp - base).toFixed(2)} W</b>（最暗 → 100% 增幅约 <b>${span.toFixed(1)} W</b>，40%–50% 之间有一个台阶）。</li>` +
-        `<li><b>① 亮度调到最暗</b>（屏幕还亮着，系统醒着）：背光在最低档，面板驱动（TCON、行列驱动 IC）仍在 60 Hz 工作，两者分不开，“其他”约 <b>${base.toFixed(2)} W</b>。</li>` +
-        `<li><b>② 关闭显示器</b>（Display Sleep，系统还醒着，后台下载、采样照跑）：背光和面板驱动一并断电，“其他”约为 <b>0</b>；这时主轨 <code>PMVC</code> 约 <b>1.3–1.7 W</b>，整机约 <b>1.9–2.3 W</b>（用电池实测，无线在主轨里）。</li>` +
-        `<li><b>③ 整机睡眠 / 合盖</b>：全部暂停，看板曲线会断成空白，读不到功率；按系统睡眠日志里的电量变化折算，平均约 <b>0.13–0.17 W</b>（16.6 小时掉 4%，9.2 小时掉 3%，含定时的暗唤醒）。</li>` +
-        `<li><b>键盘背光等小部件</b>：不走主轨的负载落在此处，键盘背光调到最亮约多 <b>0.5–0.6 W</b>。无线芯片不在这里，见下一行。</li>` +
-      `</ul></div>` +
-      `<div class="row"><span class="k">「主轨其余」构成</span><div>主电源轨减去各路有读数的部件，当前 <b>${rest.toFixed(2)} W</b> = 基础开销约 <b>${REST_BASE_W.toFixed(1)} W</b> + 随负载部分约 <b>${Math.max(0, rest - REST_BASE_W).toFixed(2)} W</b>。里面的东西没有单独的传感器，下面各项是推断，分不开：<ul class="parts">` +
-        `<li><b>基础开销</b>（约 <b>${REST_BASE_W.toFixed(1)} W</b>，机器醒着就有，不随 CPU、GPU、内存负载变；由历史数据拟合外推，散布约 ±0.5 W）主要是：` +
-          `SoC 里没有单独读数的模块（显示引擎、常开区、片上互连，芯片自报约 <b>0.2–0.3 W</b>）；` +
-          `无线芯片（苹果 N1，驱动 <code>AppleCentauriAlpha/Beta</code>，在主轨上，空闲时 Wi-Fi、蓝牙各不超过约 <b>0.2 W</b>，两个都关最多省 <b>0.1–0.3 W</b>）；` +
-          `SSD 待机（这台 Air 没装这一路的电流检测，读不出来）；` +
-          `主板常驻小部件（电源管理芯片静态电流、USB-C/雷电控制器）；降压转换的固定损耗。</li>` +
-        `<li><b>随负载部分</b>：降压转换损耗（主轨 3.8 V 降到各路核心电压时损失的那一截，SoC 功耗每多 1 W 约多 <b>0.4 W</b>，负载高了变平），加上 SSD 读写和无线传数据时多出来的功耗。当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>，网络 <b>${v('net').toFixed(1)} MB/s</b>。</li>` +
-      `</ul></div></div>`;
+  if (hasMain && base != null && exp != null) {
+    // “其他”和亮度标定的对照：各款芯片一个算法，扣掉的损耗和不确定度配置里有才写
+    const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo'), unc = prof('totalUncertaintyWatts');
+    noteRows +=
+      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>${totalKey}</code> 减去主电源轨与 USB-C 向外供电${acLoss + usbLoss > 0.01 ? `，再扣掉估算的${[acLoss > 0.01 ? `电源输入损耗 <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C 升压损耗 <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' 和 ')}` : ''}，当前 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。${unc ? `整机读数本身有约 ±${unc} W 的不确定度（库仑计对照）。` : ''}</div></div>`;
   }
+  // 各块的构成说明是每款芯片自己的，写在配置的 ui.notes 里
+  for (const n of prof('ui', 'notes') || [])
+    noteRows += `<div class="row"><span class="k">${esc(n.k)}</span><div>${n.lead ? pwFill(n.lead, vals) : ''}<ul class="parts">${(n.items || []).map(t => `<li>${pwFill(t, vals)}</li>`).join('')}</ul></div></div>`;
+  if (!PW.profile && hasMain)
+    noteRows += `<div class="row"><span class="k">还没有适配</span><div>这款芯片没有配置，所以“各路电源轨之和”没有拆到部件，“主轨其余”和“其他”里各有什么也没有实测过。适配步骤见上面的提示和 <code>docs/porting.md</code>。</div></div>`;
   const acNote = !ac ? '' : TH.battery && TH.battery.charging
     // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
-    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，整机可能偏大，“电源输入损耗”这一格的估算也不适用，“其他”和亮度标定的偏差不可信。</div>`
-    : `<div class="ac">当前接电源、电池不充不放：整机读 <code>PSTR</code>（适配器输入侧），多出的输入端转换损耗单独放在“电源输入损耗”一格，按整机功率估算（6 W 以下忽略，之后每多 1 W 约多 0.07 W），已经从“其他”里扣掉。</div>`;
+    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有系统地测过，整机读数 <code>${totalKey}</code> 里包不包含给电池充电的功率不确定${lossAc ? '，“电源输入损耗”这一格的估算也不适用' : ''}，“其他”和亮度标定的偏差不可信。</div>`
+    : lossAc ? `<div class="ac">当前接电源、电池不充不放：整机读 <code>${totalKey}</code>（适配器输入侧），多出的输入端转换损耗单独放在“电源输入损耗”一格，按整机功率估算（${lossAc.freeBelowWatts} W 以下忽略，之后每多 1 W 约多 ${lossAc.perWatt} W），已经从“其他”里扣掉。</div>`
+    : `<div class="ac">${prof('ui', 'acNote') || `当前接电源：整机读 <code>${totalKey}</code>（适配器输入侧），“其他”里多了一份输入端的转换损耗，这款芯片上没有估算过。`}</div>`;
   $('pwCtx').className = '';
   $('pwCtx').style.margin = '0';
   $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
 
-  const rk = PW.railKeys, how = {
-    cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
-    cpu_e: `<code>${rk.cpu_e}</code>。10 个线程跑满（6 个落在 E 核）时 1.7 W，电压从 0.65 升到 0.95 V；只有 P 核在跑时不动。后台 QoS 的线程把 E 核跑满也只有 0.4 W，因为那时 E 核停在低频`,
-    sram: `<code>${rk.sram}</code>。电压约等于 P 核、E 核两路里较高的那个再加 0.06 V，P 核压得很低时它停在 0.77–0.85 V 不再往下，像是缓存 SRAM 的单独供电（SRAM 有最低可用电压）。P 核完全空闲、只有 E 核在高频跑时，它也有 0.77–0.90 W，所以按两簇共用算，叫 CPU 缓存。这是推断，E 核单独跑的样本只有几秒（调度器不让线程只待在 E 核上），证据仍然最弱。早先一次拷内存测试里它升到 1.75 W，但那次其实在换页；受控的拷内存测试里它基本不动（见 README“内存的电源轨”）`,
-    gpu: `<code>${rk.gpu}</code>。Core ML 跑在 GPU 上时 14.3 W、电压 0.97 V，其他负载下停在 0.8 W（0.4 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W；GPU 跑满时模型给 17.7 W，这一路实测 13.0 W，模型加上 CPU 之后比整个主电源轨还大，所以堆叠图用实测的轨` : ''),
-    rails_other: '其余 22 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
-    dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。按内存控制器实测的带宽做过受控阶梯（2026-12-12）：三路之和约等于 0.2 W 加上每 GB/s 44 mW，跑满时约 5 W，4 个核空转不碰内存时只有 0.35 W。4 线程拷内存（80–104 GB/s）和 4 线程纯计算交替三轮，只有这三路跟着涨：<code>PP4b</code> +1.8–2.2 W（电压 1.03–1.05 V，几乎不随负载变，对得上 LPDDR5X 颗粒的 VDD2H），<code>PP2b</code> +0.8 W，<code>PP9b</code> +0.5–0.7 W（都在 0.85–0.9 V）。后两路分不清是内存颗粒还是 SoC 里的内存控制器、物理层，都算在内存里。跑 Neural Engine、写 SSD 时它们也会升，因为这些负载都大量走内存。CLPC 模型（芯片自报的 DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
-    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
-    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数。分层图里口上有设备取电时按固定 0.55 W 估算，单独画成“USB-C 升压损耗”一格；这张表和下面的曲线没有拆，仍在下面那一块里',
-    off: '整机减去主电源轨，再减去 USB-C 向外供电。接电源时多出的输入端转换损耗、USB-C 升压损耗在分层图里按估算各拆成一格并从“其他”里扣掉，这张表和下面的曲线没有拆；按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
+  // “每一块是怎么来的”：有配置的块用配置里的说明，其余用通用的
+  const blockNote = id => { const b = (prof('blocks') || []).find(x => x.id === id); return b && b.note ? pwFill(b.note, vals) : null; };
+  const generic = {
+    rails_other: `${rails.length} 路电源轨（<code>PP?b</code>、<code>PP?l</code>、<code>PR??</code>）的和，逐个读数见下。${PW.profile ? '' : '这款芯片还没有配置，哪一路给哪个部件供电没有对过，所以全部合在这里'}`,
+    rest: `主电源轨 <code>${PW.keys.main}</code> 减去上面所有电源轨。没有单独的传感器，里面通常有降压转换的损耗和没有单独读数的部件`,
+    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
+    off: '整机减去主电源轨，再减去 USB-C 向外供电：不走主电源轨的部分，通常主要是屏幕',
   };
+  const how = k => blockNote(k) || (prof('notes', k) ? pwFill(prof('notes', k), vals) : null) || generic[k] || '';
+  const shown = PWL.filter(l => !['cpu_p', 'cpu_e', 'sram', 'gpu', 'dram', 'ssd'].includes(l.k) || profHas(l.k));
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PSTR</code>，系统总功率。用电池时拿电量计的库仑计（剩余容量的下降 × 电压）对过两次：电池实际放出 6.79 W 时 <code>PSTR</code> 高 0.31 W，14.9 W 时低 0.31 W；以前用的电池放电功率 <code>PPBR</code> 分别是高 0.75 W 和低 0.27 W。所以整机这一格的不确定度约 ±0.3 W，其余各块是各路电源轨自己的读数，不受影响</td></tr>` +
-    PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} ${prof('notes', 'total') ? pwFill(prof('notes', 'total'), vals) : `<code>${totalKey}</code>，系统总功率。这款芯片上没有拿别的参照核对过它`}</td></tr>` +
+    shown.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(PW.profile || !['rails_other'].includes(l.k) ? l.tag : 'm')} ${how(l.k)}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
     const p = PW.calib.points, mx = Math.max(...p.map(q => q[1])), X = b => 30 + b * 250, Y = w => 96 - w / mx * 84;
@@ -1347,16 +1252,16 @@ function pwSummary(){
       `<polyline fill="none" stroke="var(--cpu)" stroke-width="1.6" points="${p.map(q => X(q[0]) + ',' + Y(q[1])).join(' ')}"/>` +
       p.map(q => `<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="2.5" fill="var(--cpu)"/>`).join('') +
       (bright == null ? '' : `<line class="guide" x1="${X(bright)}" x2="${X(bright)}" y1="10" y2="96"/><circle cx="${X(bright)}" cy="${Y(Math.min(mx, off))}" r="4" fill="none" stroke="var(--text)" stroke-width="1.5"/>`) +
-      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} 在本机扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以重做）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数；40% 到 50% 之间有一个台阶。</div>`;
-  } else $('pwCalib').innerHTML = '<span class="dim">还没有标定。用电池时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
+      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} ${PW.calib.source === 'local' ? '在本机' : '在同机型的另一台机器上（随配置带的参考曲线）'}扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以${PW.calib.source === 'local' ? '重做' : '在本机重做一遍'}）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数${T.calibStep ? '；' + T.calibStep : ''}。</div>`;
+  } else $('pwCalib').innerHTML = '<span class="dim">这个机型还没有屏幕标定。用电池、拔掉外设时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
 
-  const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
   $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
   const e = PW.energy;
-  $('pwEnergy').innerHTML = !e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在本机读不到：不带 root、带 root（2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。内存改用实测的三路电源轨；CLPC 那一组隐藏通道只作对照，里面也没有显示引擎。'
+  const pmpLine = PW.pmp ? '片上各域的能耗模型（IOReport 的 PMP / Energy Counters，不需要 root，是芯片自己的估算，只作对照）：' + Object.entries(PW.pmp).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ') + '<br>' : '';
+  $('pwEnergy').innerHTML = pmpLine + (!e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在 macOS 27 上读不到：不带 root、带 root 计数器都是冻结的，需要私有 entitlement。CLPC 那一组隐藏通道只在有通道号的芯片上能读，只作对照。'
     : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
-    : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
+    : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · '));
 }
 
 function pwTreeHover(ev){
@@ -1527,7 +1432,8 @@ async function pwTick(){
     const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/power?since=' + since)).json();
     p.cols.forEach((k, i) => PW.cols[k] = i);
-    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error});
+    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error, profile: p.profile, chip: p.chip, pmp: p.pmp, keys: p.keys || PW.keys});
+    pwApplyProfile();
     PW.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();

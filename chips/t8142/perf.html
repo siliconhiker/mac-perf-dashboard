@@ -1,0 +1,181 @@
+<details class="card arch" id="arch">
+  <summary><span class="sumt">4.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
+
+  <div class="srcs">
+    <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、PMU 事件库、实测）</span>
+    <span><i class="src s-a"></i>Apple 公布</span>
+    <span><i class="src s-t"></i>第三方测量，且是 M1 或 M4 的数</span>
+    <span><i class="src s-u"></i>未公开</span>
+  </div>
+
+  <h3>系统：谁和谁相连</h3>
+  <div class="svgwrap">
+  <svg viewBox="0 0 1100 512" role="img" aria-label="M5 系统架构图">
+    <rect x="8" y="26" width="836" height="478" rx="12" class="soc"/>
+    <text x="24" y="50" class="th">Apple M5 SoC</text><text x="140" y="50" class="ts">第三代 3 nm 工艺 · 单封装</text>
+
+    <g class="gp">
+      <rect x="28" y="66" width="262" height="196" rx="8" class="blk"/>
+      <text x="42" y="90" class="th">P 簇 · <tspan data-hw="n_p">4</tspan> 个 Super 核</text>
+      <g class="core"><rect x="42" y="102" width="52" height="40" rx="5"/><rect x="102" y="102" width="52" height="40" rx="5"/><rect x="162" y="102" width="52" height="40" rx="5"/><rect x="222" y="102" width="52" height="40" rx="5"/></g>
+      <text x="68" y="127" class="tc">P6</text><text x="128" y="127" class="tc">P7</text><text x="188" y="127" class="tc">P8</text><text x="248" y="127" class="tc">P9</text>
+      <text x="42" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_p_kb">192</tspan> KB · L1D <tspan data-hw="l1d_p_kb">128</tspan> KB</text>
+      <text x="42" y="182" class="ts">调频 <tspan data-hw="fp_range">1.31–4.46</tspan> GHz，跑满时 4.46</text>
+      <rect x="42" y="196" width="232" height="50" rx="6" class="cache"/>
+      <text x="158" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_p_mb">16</tspan> MB</text>
+      <text x="158" y="236" class="tcs">4 个核共用一份</text>
+    </g>
+
+    <g class="ge">
+      <rect x="304" y="66" width="296" height="196" rx="8" class="blk"/>
+      <text x="318" y="90" class="th">E 簇 · <tspan data-hw="n_e">6</tspan> 个 Efficiency 核</text>
+      <g class="core"><rect x="318" y="102" width="38" height="40" rx="5"/><rect x="363" y="102" width="38" height="40" rx="5"/><rect x="408" y="102" width="38" height="40" rx="5"/><rect x="453" y="102" width="38" height="40" rx="5"/><rect x="498" y="102" width="38" height="40" rx="5"/><rect x="543" y="102" width="38" height="40" rx="5"/></g>
+      <text x="337" y="127" class="tc">E0</text><text x="382" y="127" class="tc">E1</text><text x="427" y="127" class="tc">E2</text><text x="472" y="127" class="tc">E3</text><text x="517" y="127" class="tc">E4</text><text x="562" y="127" class="tc">E5</text>
+      <text x="318" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_e_kb">128</tspan> KB · L1D <tspan data-hw="l1d_e_kb">64</tspan> KB</text>
+      <text x="318" y="182" class="ts">调频 <tspan data-hw="fe_range">0.97–3.05</tspan> GHz，日常约 1.2–1.3</text>
+      <rect x="318" y="196" width="264" height="50" rx="6" class="cache"/>
+      <text x="450" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_e_mb">6</tspan> MB</text>
+      <text x="450" y="236" class="tcs">6 个核共用一份</text>
+    </g>
+
+    <g class="gx">
+      <rect x="614" y="66" width="212" height="92" rx="8" class="blk"/>
+      <text x="628" y="90" class="th">GPU · <tspan data-hw="gpu_cores">10</tspan> 核</text>
+      <text x="628" y="110" class="ts">每核带一个 Neural Accelerator</text>
+      <text x="628" y="128" class="ts">地址转换用 UAT，不经 DART</text>
+      <text x="628" y="146" class="ts">读内存会填进 SLC，与 CPU 一致</text>
+      <rect x="614" y="170" width="176" height="92" rx="8" class="blk"/>
+      <text x="626" y="194" class="th">Neural Engine · 16 核</text>
+      <text x="626" y="214" class="ts">只能经 Core ML 使用</text>
+      <text x="626" y="232" class="ts">经独立的 DART 访问内存</text>
+      <text x="626" y="250" class="ts">是否进 SLC：未公开</text>
+    </g>
+
+    <path class="wire coh" d="M158 262V340 M450 262V340 M808 158V340"/>
+    <text x="166" y="306" class="ts">在缓存一致性域内</text><text x="458" y="306" class="ts">在缓存一致性域内</text>
+    <path class="wire dma" d="M702 262V282 M702 306V340"/>
+    <rect x="650" y="282" width="104" height="24" rx="12" class="dart"/><text x="702" y="298" class="tcs">DART（IOMMU）</text>
+    <rect x="28" y="340" width="798" height="52" rx="8" class="bus"/>
+    <text x="427" y="362" class="tcm">片上互连 + 系统级缓存（SLC）+ 内存控制器</text>
+    <text x="427" y="380" class="tcs">物理内存只有一份，谁都不用拷贝；但只有 CPU 两个簇和 GPU 确认共用 SLC 并保持缓存一致</text>
+
+    <path class="wire dma" d="M122 392V424 M324 392V424 M526 392V424"/>
+    <path class="wire" d="M730 392V424"/>
+    <g class="gx">
+      <rect x="28" y="424" width="188" height="62" rx="8" class="blk"/><text x="122" y="450" class="tcm">显示引擎</text><text x="122" y="469" class="tcs">内屏 + 外接显示器 · 经 DART</text>
+      <rect x="230" y="424" width="188" height="62" rx="8" class="blk"/><text x="324" y="450" class="tcm">媒体引擎</text><text x="324" y="469" class="tcs">视频编解码 · 经 DART</text>
+      <rect x="432" y="424" width="188" height="62" rx="8" class="blk"/><text x="526" y="450" class="tcm">Thunderbolt / USB</text><text x="526" y="469" class="tcs">外设 · 经 DART</text>
+      <rect x="634" y="424" width="192" height="62" rx="8" class="blk"/><text x="730" y="450" class="tcm">SSD 控制器</text><text x="730" y="469" class="tcs">NVMe，主控在 SoC 里</text>
+    </g>
+
+    <path class="wire coh" d="M826 366H872"/>
+    <g class="gm">
+      <rect x="872" y="66" width="220" height="326" rx="8" class="blk"/>
+      <text x="886" y="90" class="th">统一内存</text>
+      <text x="886" y="116" class="tbig"><tspan data-hw="mem_gb">32</tspan> GB</text>
+      <text x="886" y="140" class="ts"><tspan data-hw="mem_type">LPDDR5</tspan> · <tspan data-hw="mem_vendor">Micron</tspan></text>
+      <text x="886" y="170" class="ts">1 个控制器 · 8 通道 × 16 位</text>
+      <text x="886" y="188" class="ts">带宽上限 153 GB/s（Apple 公布）</text>
+      <text x="886" y="218" class="ts">页大小 <tspan data-hw="page_kb">16</tspan> KB</text>
+      <text x="886" y="236" class="ts">缓存行 <tspan data-hw="cacheline">128</tspan> 字节</text>
+      <text x="886" y="254" class="ts">虚拟地址 <tspan data-hw="va_bits">47</tspan> 位</text>
+      <text x="886" y="296" class="ts">内存颗粒和 SoC 封装在一起，</text>
+      <text x="886" y="314" class="ts">走线短，所以带宽高</text>
+    </g>
+    <g class="gm"><rect x="872" y="424" width="220" height="62" rx="8" class="blk"/><text x="982" y="450" class="tcm">NAND 闪存 · 1 TB</text><text x="982" y="469" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
+    <path class="wire" d="M826 455H872"/>
+  </svg>
+  </div>
+  <div class="legend" style="margin:6px 0 4px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--text)" stroke-width="2.6"/></svg> 在缓存层次里：共用 SLC，硬件保持缓存一致（CPU 两个簇、GPU）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/></svg> 按外设方式接入：经各自的 DART（IOMMU）读写内存</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6"/></svg> 设备树里没看到对应的 DART</span>
+  </div>
+
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>模块</th><th class="l">关键参数</th><th class="l">来源</th></tr></thead>
+    <tbody>
+      <tr><td>P 核（Super）</td><td class="l"><span data-hw="n_p">4</span> 个，L1I <span data-hw="l1i_p_kb">192</span> KB、L1D <span data-hw="l1d_p_kb">128</span> KB 每核私有；L2 <span data-hw="l2_p_mb">16</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>E 核（Efficiency）</td><td class="l"><span data-hw="n_e">6</span> 个，L1I <span data-hw="l1i_e_kb">128</span> KB、L1D <span data-hw="l1d_e_kb">64</span> KB 每核私有；L2 <span data-hw="l2_e_mb">6</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>工作频率</td><td class="l">P 簇有 <span data-hw="fp_n">19</span> 档，<span data-hw="fp_range">1.31–4.46</span> GHz；E 簇有 <span data-hw="fe_n">8</span> 档，<span data-hw="fe_range">0.97–3.05</span> GHz。实测：P 核只要有线程跑满就直接升到最高档 4.46 GHz，日常零星负载时平均 2 到 3.9 GHz；E 核日常平均 1.2 到 1.3 GHz，后台 QoS 的线程跑满时也停在 1.2 GHz 左右，只有短时突发才冲到 3.05 GHz</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>L2 之后</td><td class="l">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。这是 SLAC、EXAM 两篇侧信道论文在 M1 上逆向出来的（M1 上约 8 MB，比 P 簇的 L2 还小）。M5 的 SLC 容量没有公开。本机 PMU 事件库里的 <code>LD_SRC_LL_CACHE</code> 和它对得上；延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i>论文（M1）<br><i class="src s-u"></i>M5 容量</td></tr>
+      <tr><td>内存</td><td class="l"><span data-hw="mem_gb">32</span> GB <span data-hw="mem_type">LPDDR5</span>（<span data-hw="mem_vendor">Micron</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>内存带宽</td><td class="l">153 GB/s，M4 是 120 GB/s。实测 CPU 最多跑到约 133 GB/s</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
+      <tr><td>内存控制器</td><td class="l">1 个内存控制器（设备树里 <code>amcc-count</code> = 1），下面挂 8 个通道（<code>dcs-count-per-amcc</code> = 8，8 个全部启用）。LPDDR5 每个通道 16 根数据线，合计 128 根。每根线最高 9600 Mb/s，128 × 9600 ÷ 8 = 153.6 GB/s，正好是 Apple 公布的带宽。内存接口自己也会调频：设备树里有 8 档按带宽需求升降的阈值</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-u"></i>9600 是推算</td></tr>
+      <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">10</span> 核，支持 Metal 4；每核带 Neural Accelerator</td><td class="l"><i class="src s-m"></i>核数　<i class="src s-a"></i>其余</td></tr>
+      <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+      <tr><td>GPU 与 Neural Engine 怎么接内存</td><td class="l">GPU：设备树里没有对应的 DART，带的是 <code>uat-*</code> 属性，用另一套地址转换；论文在 M1 上测到它的读操作会填进 SLC，CPU 的 L2 里有的数据它直接取，和 CPU 保持缓存一致。Neural Engine：前面挂着专属的 <code>dart-ane</code>，和显示、视频编解码、USB 一样按外设方式接入；它是否经过 SLC、是否和 CPU 保持硬件缓存一致，没有公开资料</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-t"></i>SLC 行为（M1）<br><i class="src s-u"></i>ANE 一致性</td></tr>
+      <tr><td>指令集扩展</td><td class="l">SME2（流式向量长度 <span data-hw="sme_bits">512</span> 位）、MTE 内存标记、指针认证（PAuth）、BTI</td><td class="l"><i class="src s-m"></i>本机</td></tr>
+      <tr><td>工艺</td><td class="l">第三代 3 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>核内部：一条指令走过的路</h3>
+  <p class="note" style="margin-top:0">图里带“/周期”和“周期”的数字都是在这台机器上用微基准测出来的（<code>bench/uarch.c</code>、<code>bench/membench.c</code>），不是公开资料。Apple 没有公布过 M5 任何一种核的这些参数。</p>
+  <div class="svgwrap" id="coreP"></div>
+  <div class="svgwrap" id="coreE" style="margin-top:14px"></div>
+
+  <h3>P 核与 E 核对比（本机实测）</h3>
+  <div class="tablewrap"><table class="spec" id="uarchTable"></table></div>
+  <p class="note">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限。它反映的是整条流水线里最窄的那一环，所以“整数加法 7.7 条/周期”说明至少有 8 个整数执行单元，也可能更多但被别处限制。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
+
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>看板上的指标</th><th class="l">对应图里的哪一段</th><th class="l">数字偏高时意味着什么</th></tr></thead>
+    <tbody>
+      <tr><td>前端停顿</td><td class="l">分支预测、取指、译码</td><td class="l">后端有空位，前端却送不出指令。常见原因是代码体量大造成 L1I 或指令 TLB 缺失</td></tr>
+      <tr><td>L1I MPKI</td><td class="l">取指</td><td class="l">热代码装不进 <span data-hw="l1i_p_kb">192</span> KB 的指令缓存</td></tr>
+      <tr><td>误预测、分支 MPKI</td><td class="l">分支预测，以及回到取指的那条虚线</td><td class="l">每次预测错都要冲刷流水线，乱序窗口越深浪费越多</td></tr>
+      <tr><td>后端停顿</td><td class="l">乱序窗口、执行单元、Load / Store 单元</td><td class="l">窗口被一条迟迟完不成的指令堵住，多数情况是在等访存</td></tr>
+      <tr><td>L1D、L2 MPKI</td><td class="l">L1D 和 L2</td><td class="l">数据局部性差。L2 缺失之后要去共享缓存或内存取，代价是上百个周期</td></tr>
+      <tr><td>dTLB MPKI</td><td class="l">数据 TLB</td><td class="l">访问的页太分散。页是 16 KB，同样的条目数能覆盖 x86 上 4 KB 页的 4 倍地址范围</td></tr>
+      <tr><td>IPC</td><td class="l">退休</td><td class="l">偏低才是问题。它是以上所有环节的综合结果</td></tr>
+    </tbody>
+  </table></div>
+
+  <p class="note">作为参照，第三方对前几代的测量是：M1 的 P 核（Firestorm）每周期 8 条、乱序窗口约 630 条，出自 Dougall Johnson 的逆向；M4 的 P 核译码宽度 10，出自极客湾的测试。本机测到 M5 的 P 核也是每周期 10 条。分支预测器的规模和 TLB 的条目数这里没有测。SME 引擎不在核里：每个簇有一个，簇内的核共用，它和核之间通过共享的 L2 交换数据。这一点出自对 M4 的两份分析（Deng 等人的 arXiv 论文和 tzakharko 的 m4-sme-exploration），和本机 PMU 事件库里 <code>CORE_WAITING_SME_ENGINE_CYCLE</code> 这类事件名一致；M5 上没有人专门测过。</p>
+</details>
+
+<details class="card arch" id="mem">
+  <summary><span class="sumt">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
+    <button id="memRun">重新测量</button>
+    <span class="sub" id="memMsg">约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存</span>
+  </div>
+
+  <h3>延时：一次访存要等多久</h3>
+  <div class="tiles" id="memTiles"></div>
+  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化"></svg></div>
+  <div class="legend" style="margin-top:6px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核，全随机（含 TLB 缺失）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> P 核，页内随机（TLB 命中）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，全随机</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> E 核，页内随机</span>
+  </div>
+  <p class="note">测法是追指针：每个节点占一整条 128 字节的缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失；虚线在一页之内随机跳完再换页，TLB 基本命中，剩下的就是 cache 和内存本身的延时。两条线之间的差距就是页表遍历的代价。纵轴是对数刻度，每个点取多段里最快的一段。</p>
+
+  <h3>核降频时，谁跟着降</h3>
+  <div class="tablewrap"><table class="spec">
+    <thead><tr><th>访存落在哪一层</th><th class="l">P 核</th><th class="l">E 核</th><th class="l">结论</th></tr></thead>
+    <tbody>
+      <tr><td>L1</td><td class="l num">6.0 周期，2.0 到 4.5 GHz 下不变</td><td class="l num">5.2 周期，1.0 到 3.0 GHz 下不变</td><td class="l" style="white-space:normal">跟核同一个时钟。核降一半频率，L1 延时按纳秒算就长一倍</td></tr>
+      <tr><td>L2</td><td class="l num">13.5 周期，2.0 到 2.8 GHz 下不变</td><td class="l num">17 到 19 周期，1.0 到 2.8 GHz 下基本不变</td><td class="l" style="white-space:normal">也跟着簇的时钟走。L2 是整簇共用的，整簇又是同一个频率</td></tr>
+      <tr><td>内存</td><td class="l num">约 48 周期 + 35 ns</td><td class="l num">约 36 周期 + 103 ns</td><td class="l" style="white-space:normal">分成两段：核这边的几十个周期跟着核降频；内存那边是固定的纳秒数，不随核的频率变</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">测法（<code>bench/fscale.c</code>）：同一段追指针，中间插不同长度的休眠，让系统把核调到不同频率，每一小段记下频率和每次访存的周期数，再拟合成“周期数 = 固定周期 + 固定纳秒 × 频率”。内存那段固定纳秒数自己也有状态：P 核连续猛跑时整次访存只要约 27 ns，断断续续跑时约 50 ns，歇了 10 毫秒以上再访问要约 137 ns；E 核在后台 QoS 下一直是 117 到 140 ns。这说明内存接口有自己的调频和省电状态，由访存需求决定，不由核的频率决定。</p>
+
+  <h3>带宽：每秒能搬多少数据</h3>
+  <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
+  <p class="note" id="bwIdle"></p>
+  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 153 GB/s。这个数正好等于 9600 Mb/s × 128 根数据线 ÷ 8：设备树显示有 8 个通道，每个通道 16 根数据线；9600 Mb/s 是每根线的速率，按数值推算得出。所以它是内存接口的理论上限，不是 CPU 实际能跑到的值。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（IOReport 的 <code>DCS BW</code> 直方图，按每档中点平均），和本程序的记账无关，可以拿来对。P 核上两者对得上（直方图每档 4 GB/s，最高一档是 128 GB/s 及以上，所以控制器的数略偏小）。E 核的拷贝和 triad 控制器读数反而比持续值大：拷贝时读是写的 2 倍、triad 是 3 倍，P 核上是 1 倍和 2 倍，多出来的是写分配，E 核写一条缓存行之前先把它从内存读进来，P 核不读。所以 STREAM 口径在 E 核上低估了真实流量。“全部 10 核”的峰值比持续值低，因为峰值要等最慢的一个线程跑完一遍，E 核拖了后腿。E 核分两种测法：“后台”用后台 QoS，E 簇停在 1 GHz 左右，是日常后台任务的情形；“高频”先用空转线程占满 P 核，测量线程被挤到 E 核上，E 簇升到 3 GHz 左右，这才是 E 核本身的能力。高频那两行会有一小部分时间跑到 P 核上（标 ⚠ 的），峰值因此偏高，看持续值更可靠。</p>
+  <h3>并发：一个核能同时挂住几个 cache miss</h3>
+  <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
+  <div class="legend" style="margin-top:6px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核（4.4 GHz）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，高频（P 核被占满时挤过来，3.0 GHz）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--idle)" stroke-width="2.2"/></svg> E 核，后台 QoS（1.2–2 GHz）</span>
+    <span>实线全随机，虚线页内随机</span>
+  </div>
+  <p class="note">测法（<code>bench/mlp.c</code>，手动运行）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。三种情况都在 K = 24 左右饱和。P 核和高频下的 E 核几乎重合：全随机时单链都是约 90 ns，饱和后都是每秒约 2 亿次访存，按 Little 定律（吞吐 × 单链延时）折合约 18 个 miss 同时在途。后台 QoS 下的 E 核慢 3 倍，是因为 E 簇停在低频，在途的个数并没有少。用 2、3、4 个 P 核同时跑，总吞吐是 3.7、5.1、6.0 亿次，所以单核的 2 亿次是核自己的上限，不是内存那一侧的。把鼠标移到图上看每一点的读数。</p>
+
+</details>

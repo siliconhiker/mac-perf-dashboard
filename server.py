@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import appinfo
 import attrib
+import chips
 import persist
 import collector
 import power
@@ -23,14 +24,24 @@ from classify import classify, verdict_help
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PMU_FILE = os.path.join(ROOT, "run", "pmu.json")
 # 一次误预测损失的周期数，用 bench/bench.c 在本机实测：随机分支与可预测分支的周期差 ÷ 误预测次数
-BRANCH_PENALTY = {"P": 18, "E": 14}
+# 每款芯片的数在配置里（M5：P 18、E 14；M1：P 14、E 16）。没有配置的芯片没有实测值，Top-Down 里不折算“误预测”那一份
+BRANCH_PENALTY = chips.get("branchPenalty")
 
 os.makedirs(os.path.dirname(PMU_FILE), exist_ok=True)
 latest = {"ready": False}
 lock = threading.Lock()
 
 BENCH_DIR = os.path.join(ROOT, "bench")
-MEMBENCH_JSON = os.path.join(BENCH_DIR, "membench.json")
+# 基准结果是每台机器自己的数。仓库里带的参考结果在 chips/<id>/bench/ 下（在配置验证过的那台机器上测的）；
+# 页面上点“重新测量”得到的本机结果写到 run/bench/，有就优先用
+LOCAL_BENCH = os.path.join(ROOT, "run", "bench")
+MEMBENCH_JSON = os.path.join(LOCAL_BENCH, "membench.json")
+
+
+def _bench_file(name):
+    """某个基准结果文件：本机测过的优先，否则用配置里带的参考结果，都没有返回 None。"""
+    local = os.path.join(LOCAL_BENCH, name)
+    return local if os.path.exists(local) else chips.data_file(os.path.join("bench", name))
 membench_state = {"running": False, "error": None}
 
 
@@ -49,7 +60,8 @@ def run_membench():
         data = _bench("membench", ["-framework", "CoreFoundation", "-lIOReport"])
         mlp = _bench("mlp")
         # MLP 另存一份，/api/mlp 读它；也放进 membench.json，页面重新测量后一次就能拿到
-        with open(os.path.join(BENCH_DIR, "mlp.json"), "w") as f:
+        os.makedirs(LOCAL_BENCH, exist_ok=True)
+        with open(os.path.join(LOCAL_BENCH, "mlp.json"), "w") as f:
             json.dump(mlp, f)
         data["mlp"] = mlp
         data["ts"] = time.time()
@@ -63,7 +75,6 @@ def run_membench():
         membench_state["running"] = False
 
 
-UARCH_JSON = os.path.join(BENCH_DIR, "uarch.json")
 
 
 def _window(rows):
@@ -88,27 +99,30 @@ def _window(rows):
 
 
 def uarch_payload():
+    path = _bench_file("uarch.json")
     try:
-        with open(UARCH_JSON) as f:
+        with open(path) as f:
             raw = json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         return {"result": None}
     out = {}
     for k in ("P", "E"):
         c = {r["test"]: r["ipc"] for r in raw["throughput"] if r["cluster"] == k}
         for fill in ("add", "nop"):
             c["win_" + fill] = _window([r for r in raw["window"] if r["cluster"] == k and r["filler"] == fill])
-        c["mispredict"] = BRANCH_PENALTY[k]
+        c["mispredict"] = BRANCH_PENALTY[k] if BRANCH_PENALTY else None
         out[k] = c
-    return {"result": out, "ts": os.path.getmtime(UARCH_JSON)}
+    return {"result": out, "ts": os.path.getmtime(path)}
 
 
 def membench_payload():
+    path = _bench_file("membench.json")
     try:
-        with open(MEMBENCH_JSON) as f:
+        with open(path) as f:
             data = json.load(f)
-        data.setdefault("ts", os.path.getmtime(MEMBENCH_JSON))
-    except (OSError, ValueError):
+        data.setdefault("ts", os.path.getmtime(path))
+        data["local"] = path.startswith(LOCAL_BENCH)      # 是本机测的，还是配置里带的参考结果
+    except (OSError, ValueError, TypeError):
         data = None
     return {"result": data, **membench_state}
 
@@ -136,7 +150,8 @@ def read_pmu(interval):
             continue
         fe = c.get("ARM_STALL_FRONTEND", 0) / cyc
         be = c.get("ARM_STALL_BACKEND", 0) / cyc
-        bad = c.get("BRANCH_MISPRED_NONSPEC", 0) * BRANCH_PENALTY[kind] / cyc
+        # 没有实测过误预测代价的芯片按 0 算：那一份会留在“前端 / 后端停顿”里，不单列
+        bad = c.get("BRANCH_MISPRED_NONSPEC", 0) * (BRANCH_PENALTY[kind] if BRANCH_PENALTY else 0) / cyc
         over = fe + be + bad
         if over > 1:   # 三种停顿的口径有重叠，超过 1 时按比例压回去
             fe, be, bad = fe / over, be / over, bad / over
@@ -204,6 +219,25 @@ def loop(interval):
                 latest = {"ready": False, "error": repr(e)}
 
 
+def index_page():
+    """页面 = static/index.html 加上两处按芯片填的内容：
+
+    - “性能剖析”里系统架构、内存基准那两节的图文。每款芯片各写各的，在 chips/<id>/perf.html；没有配置的芯片用
+      static/perf-generic.html，里面只有哪款芯片都能测的图表。
+    - 一小段脚本，把认出的芯片和配置里页面要用的部分交给页面（window.CHIP），页面一加载就能用，不用等第一次取数。
+    """
+    with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    try:
+        with open(chips.data_file("perf.html") or os.path.join(ROOT, "static", "perf-generic.html"), encoding="utf-8") as f:
+            perf = f.read()
+    except OSError:
+        perf = ""
+    boot = json.dumps({"info": chips.info(), "profile": power._profile()}, ensure_ascii=False).replace("</", "<\\/")
+    html = html.replace("<!--CHIP_PERF-->", perf).replace("<!--CHIP_BOOT-->", f"<script>window.CHIP = {boot};</script>")
+    return html.encode("utf-8")
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/snapshot"):
@@ -239,19 +273,18 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(uarch_payload()).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/mlp"):
-            # bench/mlp.c 的结果，手动跑：cd bench && clang -O3 -o mlp mlp.c && ./mlp > mlp.json
+            # bench/mlp.c 的结果。手动跑：cd bench && clang -O3 -o mlp mlp.c && ./mlp > ../run/bench/mlp.json
             try:
-                with open(os.path.join(BENCH_DIR, "mlp.json"), "rb") as f:
+                with open(_bench_file("mlp.json"), "rb") as f:
                     body = f.read()
-            except OSError:
+            except (OSError, TypeError):
                 body = b'{"rows":[]}'
             ctype = "application/json"
         elif self.path.startswith("/api/membench"):
             body = json.dumps(membench_payload()).encode()
             ctype = "application/json"
         elif self.path in ("/", "/index.html"):
-            with open(os.path.join(ROOT, "static", "index.html"), "rb") as f:
-                body = f.read()
+            body = index_page()
             ctype = "text/html; charset=utf-8"
         else:
             self.send_error(404)

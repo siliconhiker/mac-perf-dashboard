@@ -1,16 +1,16 @@
 """整机功耗分解：启动 power_helper（不需要 root），把 SMC 的各路功率拆成几块攒成时间序列。
 
-拆法是一棵三层的树，每一层的来源不同，页面上分开标：
+拆法是一棵树，每一层的来源不同，页面上分开标：
 
-    整机（实测）                    PSTR，系统总功率（和电池库仑计对得最好，见 docs/power.md“熄屏后剩下的 0.45 W”）
-    ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
-    │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
-    │   │   └─ 其中内存               PP4b + PP2b + PP9b，拷内存对纯计算时只有这三路跟着涨
-    │   └─ 主轨其余（差值）          PMVC − 各路之和：SSD、无线、转换损耗，没有单独的传感器
+    整机（实测）                    系统总功率，读哪个键由芯片配置定（M1、M5 都是 PSTR）
+    ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路
+    │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR??；哪一路供哪个模块是按负载对出来的（推断），记在芯片配置的 blocks 里
+    │   └─ 主轨其余（差值）          PMVC − 各路之和
     ├─ USB-C 向外供电（实测）         电池管理芯片报的各口输出功率，从主轨之外取电
-    └─ 其他（主轨之外，主要是屏幕）（差值）         PSTR − PMVC − USB-C：实测只随亮度变，不随 CPU / GPU / SSD 负载变
+    └─ 其他（差值）                  整机 − PMVC − USB-C
 
-对应关系的实验记录在 docs/power.md。
+和芯片有关的东西（哪个键是 P 核、内存是哪几路、有没有 SSD 轨、屏幕标定）都在 chips/<id>/profile.json 里，见 chips.py。
+没有配置的芯片只给整机、主轨和各路电源轨的原始读数，不归到部件。实验记录在 docs/power.md，怎么给新芯片写配置在 docs/porting.md。
 """
 import collections
 import json
@@ -19,24 +19,25 @@ import subprocess
 import threading
 import time
 
+import chips
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(ROOT, "power_helper")
 HELPER_SRC = HELPER + ".c"
-CALIB_FILE = os.path.join(ROOT, "power_calib.json")
+CALIB_FILE = os.path.join(ROOT, "run", "power_calib.json")       # 本机自己跑 power_calib.py 的结果；没有就用配置里带的
 ENERGY_FILE = os.path.join(ROOT, "run", "energy.json")
 HISTORY_SECONDS = 6 * 3600
 
-# 按阶跃负载对出来的电源轨（2026-12-11，M5 MacBook Air）。没列在这里的轨合在 “rails_other” 里
-RAILS = {
-    "cpu_p": "PP0b",    # 1 / 4 个 P 核跑满时 3.8 / 9.8 W，电压升到 1.0 V；E 核和 GPU 负载下不动
-    "cpu_e": "PPbb",    # 10 个线程跑满（6 个落在 E 核）时 1.7 W，电压 0.65 → 0.95 V；只有 P 核跑时不动
-    "sram": "PP7b",     # CPU 缓存（推断，两簇共用）：电压 ≈ max(P 核, E 核) + 0.06 V，有下限；P 核空闲、E 核高频时也有 0.8–0.9 W
-    "gpu": "PP1b",      # Core ML 跑在 GPU 上时 14.3 W，其他负载下停在 0.8 W
-}
-# 内存的电源轨。4 线程拷内存（80–104 GB/s）对 4 线程纯计算交替三轮，只有这三路跟着涨：
-# PP4b（1.03–1.05 V，几乎不随负载变，像 LPDDR5X 颗粒的 VDD2H）+1.8–2.2 W，PP2b（约 0.85 V）+0.8 W，
-# PP9b（0.85–0.91 V）+0.5–0.7 W。后两路分不清是颗粒还是 SoC 里的内存控制器 / 物理层，都算内存
-MEM_RAILS = ("PP4b", "PP2b", "PP9b")
+# 电源轨和部件的对应关系来自芯片配置（按阶跃负载对出来的，依据写在配置每一块的 note 里）。
+# 没列在这里的轨合在 “rails_other” 里；没有配置时 RAILS、MEM_RAILS 都是空的，所有轨都进 rails_other
+RAILS = {b: chips.block_keys(b)[0] for b in ("cpu_p", "cpu_e", "sram", "gpu", "ssd") if len(chips.block_keys(b)) == 1}
+MEM_RAILS = tuple(chips.block_keys("dram"))
+TOTAL_KEYS = chips.get("keys", "total", default=["PSTR", "PPBR"])
+MAIN_KEY = chips.get("keys", "main", default="PMVC")
+AC_KEY = chips.get("keys", "acInput", default="PDTR")
+BATT_KEY = chips.get("keys", "battery", default="PPBR")
+# 有的机器接着电源时适配器输入读数会短暂是 0，这时靠“电池放电功率很小”补判；M1 上这个键有 2 W 上下的零点偏置，不能这么用
+AC_BATT_BELOW = chips.get("acDetect", "batteryBelowWatts")
 
 COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
@@ -46,10 +47,13 @@ COLS = ["ts", "total", "main", "off",
         "usb",                                      # USB-C 口向外供电
         "dram",                                     # 内存，实测的三路电源轨之和
         "mem_rd", "mem_wr",                         # 内存控制器统计的读、写带宽，GB/s（IOReport 的 DCS BW）
-        "net_in", "net_out"]                        # 网络下行、上行，MB/s；net 是两者之和
+        "net_in", "net_out",                        # 网络下行、上行，MB/s；net 是两者之和
+        "ssd",                                      # SSD 闪存的电源轨（配置里有 ssd 这一块的芯片才有，M1 是 PR6b）
+        "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media"]  # 片上各域的能耗模型（IOReport PMP / Energy Counters，M1 上不带 root 是活的），只作对照
+# 各款芯片用同一套列：persist 发现列变了会丢掉整份历史
 
 history = collections.deque()
-state = {"error": None, "interval": None, "rails": None}
+state = {"error": None, "interval": None, "rails": None, "pmp": None}
 lock = threading.Lock()
 
 
@@ -65,22 +69,26 @@ def is_rail(key):
     return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
 
 
-def split(smc, clpc=None, usb=0.0):
-    """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
-    main = smc.get("PMVC")
-    # 整机一律用 PSTR。2026-12-13 用电量计的库仑计（原始剩余容量的下降 × 电压）做参照，用电池 19 分钟：
-    # 电池实际放出 6.79 W，PSTR 7.10、Pb0f 7.23、PPBR 7.54。PSTR 最接近；以前用的 PPBR 高 11%，熄屏时“其他”里
-    # 剩的 0.45 W 就是 PPBR 比 PSTR 多出的那一截。接电源（电池不充不放）时 PSTR 和适配器输入 PDTR 相差 0.35 W 以内。
-    # 正在充电时 PSTR 包不包含充电功率没有测过
-    ac = smc.get("PDTR", 0) > 0.5 or smc.get("PPBR", 0) < 0.5
-    total = smc.get("PSTR", smc.get("PPBR"))
-    if main is None or total is None:
+def split(smc, clpc=None, usb=0.0, pmp=None):
+    """一组 SMC 读数（加上 CLPC、PMP 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
+    main = smc.get(MAIN_KEY)
+    # 整机读哪个键由配置定，依据在各芯片配置的 notes.total 里（M5：拿电量计的库仑计对过，PSTR 最接近；
+    # M1：PPBR 有零点偏置，PSTR 和电量计、适配器输入都对得上）。接电源（电池不充不放）时 PSTR 是适配器输入一侧的数。
+    # 正在充电时没有系统地测过
+    ac = smc.get(AC_KEY, 0) > 0.5 or (AC_BATT_BELOW is not None and smc.get(BATT_KEY, 0) < AC_BATT_BELOW)
+    total = next((smc[k] for k in TOTAL_KEYS if k in smc), None)
+    if total is None:
         return None
+    if main is None:
+        # 没有主电源轨这个键的机器（没有配置的芯片可能遇到）：只给整机，页面上不画分解
+        return {"total": total, "ac": int(ac), "usb": usb or 0.0}
     rails = {k: v for k, v in smc.items() if is_rail(k)}
     # 外设从主轨之外取电（实测：口上输出 6.1 W 时整机 − 主轨多出 6.6 W），不扣掉就会算进屏幕那一块。
     # 升压的损耗（约 0.5 W）没有读数，还留在屏幕那一块里
     usb = min(usb or 0.0, max(0.0, total - main))
     out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac)}
+    if "ssd" not in RAILS:
+        out["ssd"] = 0.0
     for name, key in RAILS.items():
         out[name] = rails.get(key, 0.0)
     out["dram"] = sum(rails.get(k, 0.0) for k in MEM_RAILS)
@@ -92,6 +100,14 @@ def split(smc, clpc=None, usb=0.0):
         # 而它实际走的三路轨已经算在各路之和里，等于算了两遍
         out.update(gpu_model=clpc.get("gpu"), m_cpu=clpc.get("cpu"), m_ane=clpc.get("ane"), m_pkg=clpc.get("pkg"),
                    m_dram=clpc.get("dram", 0.0) + clpc.get("dcs", 0.0))
+    if pmp and any(v > 0 for v in pmp.values()):
+        # 片上各域的能耗模型，只用来对照解释“主轨其余”。通道名按 M1 上看到的写；别的芯片没有这些通道时这几列是空的
+        out.update(
+            pmp_soc=pmp.get("SOC_REST", 0.0) + pmp.get("SOC_AON", 0.0),
+            pmp_disp=pmp.get("DISP", 0.0) + pmp.get("DISPX", 0.0),
+            pmp_gsram=pmp.get("GPU SRAM", 0.0),
+            pmp_media=pmp.get("AVE", 0.0) + pmp.get("VDEC", 0.0) + pmp.get("ISP", 0.0) + pmp.get("MSR", 0.0),
+        )
     return out
 
 
@@ -103,7 +119,8 @@ def _run(interval):
         d = json.loads(line)
         row = dict.fromkeys(COLS)
         row["ts"] = d["ts"]
-        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"))
+        pmp = d.get("pmp")
+        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"), pmp)
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
@@ -123,6 +140,7 @@ def _run(interval):
                 history.popleft()
             # 每一路轨的当前读数原样带给页面，“其他已测电源轨”展开后按键名列出来
             state["rails"] = {k: round(v, 3) for k, v in d["smc"].items()}
+            state["pmp"] = {k: round(v, 4) for k, v in pmp.items()} if pmp and any(v > 0 for v in pmp.values()) else None
             state["error"] = None
     raise RuntimeError(f"power_helper 退出了（返回码 {proc.wait()}）")
 
@@ -143,11 +161,29 @@ def start(interval):
 
 
 def _calib():
+    """屏幕标定曲线：本机自己跑过 power_calib.py 就用那份（要是这台机器的），否则用配置里这个机型的那条。
+
+    换了机型就不用：屏幕不一样，曲线对不上，宁可不显示估算。
+    """
     try:
         with open(CALIB_FILE) as f:
-            return json.load(f)
+            c = json.load(f)
+        if c.get("platform") == chips.PLATFORM and c.get("model") == chips.MODEL:
+            c["source"] = "local"
+            return c
     except (OSError, ValueError):
+        pass
+    c = chips.get("screen", chips.MODEL)
+    return dict(c, source="profile") if c else None
+
+
+def _profile():
+    """配置里页面要用的那部分。没有配置返回 None。"""
+    if not chips.PROFILE:
         return None
+    keep = ("id", "name", "verifiedOn", "keys", "blocks", "notes", "ui", "acInputLoss", "usbBoostLossWatts",
+            "restBaseWatts", "totalUncertaintyWatts")
+    return {k: chips.PROFILE[k] for k in keep if k in chips.PROFILE}
 
 
 def _energy():
@@ -171,4 +207,6 @@ def payload(since=0.0):
             "cols": COLS, "rows": [r for r in history if r[0] > since],
             "interval": state["interval"], "error": state["error"], "rails": state["rails"],
             "rail_keys": RAILS, "mem_keys": MEM_RAILS, "calib": _calib(), "energy": _energy(),
+            "pmp": state["pmp"], "chip": chips.info(), "profile": _profile(),
+            "keys": {"total": TOTAL_KEYS, "main": MAIN_KEY},
         }

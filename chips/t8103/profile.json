@@ -1,0 +1,198 @@
+{
+ "schema": 1,
+ "id": "t8103",
+ "name": "Apple M1",
+ "platforms": [
+  "t8103"
+ ],
+ "verifiedModels": [
+  "MacBookAir10,1"
+ ],
+ "verifiedOn": "MacBook Air（MacBookAir10,1），macOS 27，2026-12-12 到 12-13",
+ "keys": {
+  "total": [
+   "PSTR"
+  ],
+  "main": "PMVC",
+  "acInput": "PDTR",
+  "battery": "PPBR"
+ },
+ "railPattern": "P[PR].[bl]",
+ "railExclude": [
+  "PPBR"
+ ],
+ "blocks": [
+  {
+   "id": "cpu_p",
+   "name": "P 核",
+   "keys": [
+    "PP0b"
+   ],
+   "group": "CPU",
+   "source": "inferred",
+   "note": "{{keys:cpu_p}}。CLPC 模型给整个 CPU {{m_cpu|2}} W（P 核、E 核、缓存三路实测合计 {{cpu_sum|2}} W）。M1 实测 1 个 / 4 个 P 核纯计算跑满时 3.1 / 6.2 W（0.94–0.95 V）；只跑 E 核或 GPU 时不动"
+  },
+  {
+   "id": "cpu_e",
+   "name": "E 核",
+   "keys": [
+    "PPbb"
+   ],
+   "group": "CPU",
+   "source": "inferred",
+   "note": "{{keys:cpu_e}}。M1 实测 4 个后台 QoS 线程（低频）0.38 W（0.67 V），8 线程跑满（4 个落在高频 E 核）时 0.91 W（0.86 V）；只跑 P 核或 GPU 时几乎不动"
+  },
+  {
+   "id": "sram",
+   "name": "缓存",
+   "keys": [
+    "PP7b"
+   ],
+   "group": "CPU",
+   "source": "inferred",
+   "note": "{{keys:sram}}。电压最低停在 0.84 V 附近，P 核满载时升到 1.08 V，符合缓存 SRAM 的单独供电特征。M1 空闲时 0 W，4 个 P 核纯计算 0.50 W，流式访存时 0.94–1.92 W"
+  },
+  {
+   "id": "gpu",
+   "name": "GPU",
+   "keys": [
+    "PP1b"
+   ],
+   "source": "inferred",
+   "note": "{{keys:gpu}}。M1 上 Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.9–1.0 W（0.45–0.51 V）[[。CLPC 模型现在给 GPU {{gpu_model|2}} W（跑满时 8.8 W，高于实测轨），堆叠图用实测的轨]]"
+  },
+  {
+   "id": "dram",
+   "name": "内存",
+   "keys": [
+    "PR4b",
+    "PP2b",
+    "PP9b"
+   ],
+   "source": "inferred",
+   "note": "{{keys:dram}}，三路都是 SMC 的功率传感器。M1 实测 4 线程流式拷贝（98 GB/s）对比 4 线程纯计算（两者 CLPC CPU 均为 8.8 W），只有这三路明显上涨：<code>PR4b</code> +1.50 W（1.05–1.06 V，几乎恒压，对应 LPDDR4X 颗粒供电 VDD2，与 CLPC DRAM 增量 +1.43 W 吻合），<code>PP2b</code> +0.35 W（0.87 V），<code>PP9b</code> +0.22 W（0.77 V）。CLPC 模型（DRAM + DCS）现在给 {{m_dram|2}} W，只作对照"
+  },
+  {
+   "id": "ssd",
+   "name": "SSD (NAND)",
+   "keys": [
+    "PR6b"
+   ],
+   "source": "inferred",
+   "note": "{{keys:ssd}}（2.59 V，NAND 闪存颗粒供电 VCC）。M1 实测空闲恒为 0.00 W，CPU/GPU 满载时不动；持续直写 2.63 GB/s 时 1.12 W，直读 2.97 GB/s 时 1.02 W（SSD 控制器与转换损耗另约 1.8 W，留在「主轨其余」里）"
+  }
+ ],
+ "notes": {
+  "rails_other": "其余 {{n_other_rails}} 路电源轨的和，逐个读数见下，平时合计约 0.2 W。CLPC 模型现在给 Neural Engine {{m_ane|2}} W",
+  "rest": "主电源轨 <code>PMVC</code>（3.8 V）减去上面所有已测电源轨。实测拆解由四部分组成：① 主板/PMIC 静态底座约 0.35–0.45 W（系统仍在运行、仅关闭显示器 Display Sleep 时实测，非合盖睡眠）；② 亮屏常驻的片上未传感 SoC 模块（<code>PMP / Energy Counters</code> 实时显示 <code>SOC_REST</code>、<code>DISP</code>、<code>GPU SRAM</code> 与媒体引擎，合计约 0.5 W）；③ VRM 降压转换损耗与未传感辅域（随已测各路增长，CPU/GPU 单路阶跃斜率 25.9% / 24.6%，混合负载约 25–40%）；④ SSD 持续满速读写时除 <code>PR6b</code> 外另约 1.8 W 的控制器与转换损耗（M1 实测 Wi-Fi/蓝牙不走主轨）",
+  "usb": "USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0",
+  "off": "整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度只是关背光、TCON/驱动 IC 仍在 60 Hz 工作（熄屏对照实测 <code>PPBR − PMVC</code> 差 1.01 W；系统未睡眠仅关闭显示器 Display Sleep 后驱动一并断电、整机仅 0.83 W、主轨之外 0.33 W 为 Wi-Fi 省电待机）；接电源时还含适配器输入端的转换损耗",
+  "total": "<code>PSTR</code>，系统总功率。M1 上用电池时它和电量计的电压 × 电流相差 0.07 W 以内，接电源时和适配器输入 <code>PDTR</code> 相差 0.06 W 以内；电池放电功率 <code>PPBR</code> 在这台机器上有约 1.5–2.5 W 的零点偏置，所以不用"
+ },
+ "screen": {
+  "MacBookAir10,1": {
+   "date": "2026-12-12",
+   "totalKey": "PSTR",
+   "passes": 2,
+   "ts": 1797066462.472905,
+   "points": [
+    [
+     0.0,
+     1.619,
+     3.19
+    ],
+    [
+     0.1,
+     2.173,
+     1.437
+    ],
+    [
+     0.2,
+     2.293,
+     2.096
+    ],
+    [
+     0.3,
+     2.114,
+     1.988
+    ],
+    [
+     0.4,
+     2.474,
+     1.973
+    ],
+    [
+     0.5,
+     3.333,
+     1.097
+    ],
+    [
+     0.6,
+     3.354,
+     0.928
+    ],
+    [
+     0.7,
+     3.783,
+     4.105
+    ],
+    [
+     0.8,
+     3.925,
+     2.334
+    ],
+    [
+     0.9,
+     4.329,
+     1.156
+    ],
+    [
+     1.0,
+     4.428,
+     2.703
+    ]
+   ]
+  }
+ },
+ "branchPenalty": {
+  "P": 14,
+  "E": 16
+ },
+ "ui": {
+  "coreNames": {
+   "P": "Firestorm",
+   "E": "Icestorm"
+  },
+  "ipcWidth": {
+   "P": 8,
+   "E": 4
+  },
+  "memBandwidthGBs": 68.25,
+  "tree": {
+   "mainSub": "SoC、内存、SSD",
+   "restName": "主轨其余（SoC 辅域、转换损耗、SSD 控制器）",
+   "restSub": "SoC 辅域、转换损耗、SSD 控制器",
+   "offSub": "不走主轨（屏幕、无线等）"
+  },
+  "acNote": "当前接电源：整机读 <code>PSTR</code>（适配器输入侧），“其他”中额外包含输入端转换损耗，这台机器上没有单独估算；电池充电状态未验证。",
+  "notes": [
+   {
+    "k": "「其他」构成",
+    "items": [
+     "<b>无线芯片</b>（<code>BCM4378</code>，走主轨之外）：Wi-Fi + 蓝牙双开空闲约 <b>0.60 W</b>，仅开 Wi-Fi 约 <b>0.56 W</b>，仅开蓝牙约 <b>0.27 W</b>（双关归零），活跃下载约 <b>0.88 W</b>。",
+     "<b>面板驱动</b>（TCON 与行列驱动 IC）：60 Hz 刷像素的常驻电子功耗，约 <b>0.8–1.0 W</b>（0% 亮度仍在工作，仅系统关闭显示器 Display Sleep 才断电）。",
+     "<b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较 0% 增加约 <b>{{bright_delta|2}} W</b>（0% → 100% 增幅约 <b>{{span|1}} W</b>；键盘背光等不走主轨的小部件也落在此处）。"
+    ]
+   },
+   {
+    "k": "「主轨其余」构成",
+    "items": [
+     "<b>主板/PMIC 底座</b>：约 <b>0.35–0.45 W</b>（系统仍在运行、仅关闭显示器 Display Sleep 时主轨 <code>PMVC</code> 降至 0.3–0.5 W，非合盖睡眠；含 SoC 外板载芯片/PMIC 静态电流、SSD 待机与内存自刷新）。",
+     "[[<b>片上未单列模块</b>（<code>PMP</code> 免 root 实时模型，当前合计 <b>{{pmp_sum|2}} W</b>）：片上互连 <code>SOC_REST</code> <b>{{pmp_soc|2}} W</b> · SoC 显示引擎 <code>DISP</code> <b>{{pmp_disp|2}} W</b> · GPU 缓存 <b>{{pmp_gsram|2}} W</b> · 媒体引擎 <b>{{pmp_media|2}} W</b>（亮屏常驻，连降压损耗约 0.5–0.7 W）。||<b>片上未单列模块</b>：亮屏常驻约 <b>0.45–0.55 W</b>（含片上互连 <code>SOC_REST</code>、SoC 显示引擎 <code>DISP</code>、GPU 缓存与媒体引擎，连降压损耗约 0.5–0.7 W）。]]",
+     "<b>VRM 降压损耗与未传感域</b>：<code>PMVC</code>（3.8 V）降压到 CPU/GPU（0.4–1.0 V）的转换损耗，随已测各路（<b>{{soc|2}} W</b>）增长，单路阶跃约 <b>25%</b>、混合负载约 <b>25–40%</b>（当前估算约 <b>{{soc_x025|2}}–{{soc_x040|2}} W</b>）。",
+     "<b>SSD 未单列部分</b>：{{keys:ssd}}（2.59 V，当前 <b>{{ssd|2}} W</b>）已单列为 <code>SSD (NAND)</code> 闪存轨；持续满速读写（~2.6–3.0 GB/s）时 SSD 控制器与转换损耗还会在此多出约 <b>1.8 W</b>（空闲 ≈ 0 W）。"
+    ]
+   }
+  ]
+ }
+}

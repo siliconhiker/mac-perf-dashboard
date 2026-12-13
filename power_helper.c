@@ -3,7 +3,9 @@
 //   clang -O2 -o power_helper power_helper.c -framework CoreFoundation -framework IOKit \
 //         -framework CoreGraphics -F/System/Library/PrivateFrameworks -framework DisplayServices -lIOReport
 //   ./power_helper 5                  # 不需要 root。每 5 秒一行 JSON：SMC 各路功率（周期内每秒读一次取平均）、
-//                                     # CLPC 的能耗模型、屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
+//                                     # CLPC 的能耗模型、片上各域的能耗模型（有的芯片才有）、内存读写带宽、屏幕亮度、
+//                                     # 磁盘和网络的累计字节数。由 power.py 启动并读取
+//   ./power_helper --all 2            # 同上，但把所有 P、V、I 开头的 SMC 键都读出来。适配新芯片时用（tools/chip_probe.py）
 //   ./power_helper --brightness [v]   # 打印当前亮度（0–1）；带参数时再把亮度设成 v。标定屏幕用
 //   sudo ./power_helper --energy run/energy.json 5
 //                                     # 需要 root。把 IOReport “Energy Model” 组各通道的平均功率写进文件。
@@ -47,7 +49,8 @@ typedef struct {
 } smc_t;
 enum { SMC_READ_BYTES = 5, SMC_READ_INDEX = 8, SMC_READ_KEYINFO = 9 };
 #define FOURCC(a, b, c, d) (((uint32_t)(a) << 24) | ((b) << 16) | ((c) << 8) | (d))
-#define MAX_KEYS 96
+#define MAX_KEYS 400
+static int want_all;
 
 static io_connect_t smc_conn;
 static struct { uint32_t key; smc_keyinfo_t info; double sum; int n; } keys[MAX_KEYS];
@@ -64,6 +67,8 @@ static bool wanted(const char *k) {
     static const char *EXACT[] = {"PPBR", "PSTR", "PDTR", "PMVC", "PHPS", "Pb0f"};
     for (size_t i = 0; i < sizeof(EXACT) / sizeof(EXACT[0]); i++)
         if (!strcmp(k, EXACT[i])) return true;
+    // --all：适配新芯片时用（tools/chip_probe.py），所有 P、V、I 开头的浮点键都读
+    if (want_all) return k[0] == 'P' || k[0] == 'V' || k[0] == 'I';
     return k[0] == 'P' && (k[1] == 'P' || k[1] == 'R') && (k[3] == 'b' || k[3] == 'l') && strcmp(k, "PPBR");
 }
 
@@ -164,11 +169,15 @@ static void net_bytes(unsigned *in, unsigned *out) {
 // macOS 27 上 “Energy Model” 组的计数器要私有 entitlement 才会刷新（带 root 也不行，本机实测）。
 // AppleCLPC 驱动另有一组不出现在 IOReportCopyAllChannels 里的能耗通道，知道通道号就能订阅，不需要 root。
 // 做法和通道号来自 macmon（src/clpc.rs、docs/clpc-discovery.md）：通道号 = (表内序号 << 32) | 32 位标识，
-// 是它从固件里逆出来的，每种芯片、每个大版本都不一样。这里只收了本机这一种：M5（T8142），macOS 27。
+// 是它从固件里逆出来的，每种芯片、每个大版本都不一样。下面按驱动的包名收了两种，都是 macOS 27 下的：
+// M1（T8103）和 M5（T8142）。别的芯片没有通道号，这一组就不读，页面上对照用的模型值是空的。
 // 这些数是芯片自己按模型算的能耗，不是传感器。
-static const struct { uint64_t id; const char *name; } CLPC_T8142_27[] = {
-    {0x1043708744ULL, "cpu"}, {0x196a010933ULL, "gpu"}, {0x18bc5efdf0ULL, "ane"},
-    {0x1ae13633aaULL, "dram"}, {0x1b2b8d7fecULL, "dcs"}, {0x09a65ab9a8ULL, "pkg"},
+static const char *CLPC_NAMES[6] = {"cpu", "gpu", "ane", "dram", "dcs", "pkg"};
+static const struct { const char *bundle; uint64_t ids[6]; } CLPC_27[] = {
+    {"com.apple.driver.AppleT8103CLPCv3",
+     {0x102cdd31f2ULL, 0x1921becf42ULL, 0x180667fb81ULL, 0x1ac0c20839ULL, 0x1b31d3e1e7ULL, 0x09d6858d06ULL}},
+    {"com.apple.driver.AppleT8142CLPC",
+     {0x1043708744ULL, 0x196a010933ULL, 0x18bc5efdf0ULL, 0x1ae13633aaULL, 0x1b2b8d7fecULL, 0x09a65ab9a8ULL}},
 };
 
 static CFNumberRef num64(int64_t v) { return CFNumberCreate(NULL, kCFNumberSInt64Type, &v); }
@@ -181,15 +190,20 @@ static CFMutableDictionaryRef clpc_channels(void) {
     size_t n = sizeof os;
     CFStringRef b = IORegistryEntryCreateCFProperty(svc, CFSTR("CFBundleIdentifier"), NULL, 0);
     if (b && CFGetTypeID(b) == CFStringGetTypeID()) CFStringGetCString(b, bundle, sizeof bundle, kCFStringEncodingUTF8);
+    if (b) CFRelease(b);
     sysctlbyname("kern.osproductversion", os, &n, NULL, 0);
     // 换了芯片或者系统大版本，通道号就对不上了，宁可不读
-    if (IORegistryEntryGetRegistryEntryID(svc, &driver) || strcmp(bundle, "com.apple.driver.AppleT8142CLPC") || strncmp(os, "27.", 3))
+    if (IORegistryEntryGetRegistryEntryID(svc, &driver) || strncmp(os, "27.", 3))
         return NULL;
+    const uint64_t *ids = NULL;
+    for (size_t i = 0; i < sizeof(CLPC_27) / sizeof(CLPC_27[0]); i++)
+        if (!strcmp(bundle, CLPC_27[i].bundle)) { ids = CLPC_27[i].ids; break; }
+    if (!ids) return NULL;
     CFMutableArrayRef arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-    for (size_t i = 0; i < sizeof(CLPC_T8142_27) / sizeof(CLPC_T8142_27[0]); i++) {
+    for (size_t i = 0; i < 6; i++) {
         // IOReportTypes.h：简单整数、功率类、一个元素；单位 nJ
-        CFTypeRef leg[3] = {num64(CLPC_T8142_27[i].id), num64(1LL | (2LL << 16) | (1LL << 32)),
-                            CFStringCreateWithCString(NULL, CLPC_T8142_27[i].name, kCFStringEncodingUTF8)};
+        CFTypeRef leg[3] = {num64(ids[i]), num64(1LL | (2LL << 16) | (1LL << 32)),
+                            CFStringCreateWithCString(NULL, CLPC_NAMES[i], kCFStringEncodingUTF8)};
         CFArrayRef legend = CFArrayCreate(NULL, leg, 3, &kCFTypeArrayCallBacks);
         CFTypeRef ik[1] = {CFSTR("IOReportChannelUnit")}, iv[1] = {num64((3LL << 56) | (118LL << 32))};
         CFDictionaryRef info = CFDictionaryCreate(NULL, ik, iv, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -213,8 +227,19 @@ static IOReportSubscriptionRef bw_sub;
 static CFMutableDictionaryRef bw_subbed;
 static CFDictionaryRef bw_prev;
 
+// 子组不存在时 IOReportCopyChannelsInGroup 返回的是空字典而不是 NULL，要看里面有没有通道
+static CFDictionaryRef channels_in(CFStringRef group, CFStringRef sub) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(group, sub, 0, 0, 0);
+    CFArrayRef arr = ch ? CFDictionaryGetValue(ch, CFSTR("IOReportChannels")) : NULL;
+    if (arr && CFGetTypeID(arr) == CFArrayGetTypeID() && CFArrayGetCount(arr) > 0) return ch;
+    if (ch) CFRelease(ch);
+    return NULL;
+}
+
 static void bw_init(void) {
-    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("DCS BW"), 0, 0, 0);
+    // M5 上在 “DCS BW” 子组（总量叫 AMCC RD / WR，每档 4 GB/s）；M1 上在 “Bandwidth” 子组（总量叫 DCS RD / WR，每档 1 GB/s）
+    CFDictionaryRef ch = channels_in(CFSTR("PMP"), CFSTR("DCS BW"));
+    if (!ch) ch = channels_in(CFSTR("PMP"), CFSTR("Bandwidth"));
     if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
     if (bw_sub) bw_prev = IOReportCreateSamples(bw_sub, bw_subbed, NULL);
 }
@@ -226,6 +251,7 @@ static int bw_rate(double *rd, double *wr) {
     CFDictionaryRef d = bw_prev && cur ? IOReportCreateSamplesDelta(bw_prev, cur, NULL) : NULL;
     CFArrayRef arr = d ? CFDictionaryGetValue(d, CFSTR("IOReportChannels")) : NULL;
     double tot[2] = {-1, -1}, agents[2] = {0, 0};
+    int tot_fine = 0, have_agents = 0;      // 总量通道的档够细（不超过 1 GB/s）时直接用它
     for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
         CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
         char name[64] = "", st[64];
@@ -235,7 +261,7 @@ static int bw_rate(double *rd, double *wr) {
         if (len < 4 || strstr(name, "RD+") || strstr(name, " RT ")) continue;      // 读写合计、实时子类都是重复计数
         int dir = !strcmp(name + len - 3, " RD") ? 0 : !strcmp(name + len - 3, " WR") ? 1 : -1;
         if (dir < 0) continue;
-        int amcc = !strncmp(name, "AMCC ", 5);
+        int amcc = !strncmp(name, "AMCC ", 5) || !strncmp(name, "DCS ", 4);
         double hits = 0, sum = 0, width = 0;
         for (int32_t k = 0; k < IOReportStateGetCount(it); k++) {
             CFStringRef sn = IOReportStateGetNameForIndex(it, k);
@@ -244,18 +270,31 @@ static int bw_rate(double *rd, double *wr) {
             if (k == 0) width = top;
             double c = (double)IOReportStateGetResidency(it, k);
             hits += c;
-            sum += c * (k == 0 && !amcc ? 0 : top - width / 2);
+            sum += c * (k == 0 && (!amcc || top <= 1.0) ? 0 : top - width / 2);
         }
         if (hits <= 0) continue;
-        if (amcc) tot[dir] = sum / hits; else agents[dir] += sum / hits;
+        if (amcc) { tot[dir] = sum / hits; if (width > 0 && width <= 1.0) tot_fine = 1; }
+        else { agents[dir] += sum / hits; have_agents = 1; }
     }
     if (d) CFRelease(d);
     if (bw_prev) CFRelease(bw_prev);
     bw_prev = cur;
     if (!arr) return 0;
-    *rd = tot[0] > 8 ? tot[0] : agents[0];
-    *wr = tot[1] > 8 ? tot[1] : agents[1];
+    int use_tot = tot_fine || !have_agents;
+    *rd = use_tot || tot[0] > 8 ? (tot[0] < 0 ? 0 : tot[0]) : agents[0];
+    *wr = use_tot || tot[1] > 8 ? (tot[1] < 0 ? 0 : tot[1]) : agents[1];
     return 1;
+}
+
+// ---- 片上各域的能耗模型（PMP / Energy Counters）------------------------------------
+// M1（T8103）上这一组不带 root 就是活的：SOC_REST、DISP、GPU SRAM、媒体引擎等片上各域的能耗，用来对照解释“主轨其余”。
+// M5 上没有这个子组（只有冻结的 “Energy Model”），那就不读。
+static CFMutableDictionaryRef pmp_channels(void) {
+    CFDictionaryRef ch = channels_in(CFSTR("PMP"), CFSTR("Energy Counters"));
+    if (!ch) return NULL;
+    CFMutableDictionaryRef want = CFDictionaryCreateMutableCopy(NULL, 0, ch);
+    CFRelease(ch);
+    return want;
 }
 
 static double now(void) {
@@ -323,6 +362,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "--energy"))
         return energy_loop(argv[2], argc >= 4 ? atof(argv[3]) : 5.0);
 
+    if (argc >= 2 && !strcmp(argv[1], "--all")) { want_all = 1; argv++; argc--; }
     double interval = argc >= 2 ? atof(argv[1]) : 5.0;
     if (interval < 1) interval = 1;
     smc_init();
@@ -332,6 +372,10 @@ int main(int argc, char **argv) {
     CFMutableDictionaryRef want = clpc_channels();
     if (want) sub = IOReportCreateSubscription(NULL, want, &subbed, 0, NULL);
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+    IOReportSubscriptionRef pmp_sub = NULL;
+    CFMutableDictionaryRef pmp_subbed = NULL, pmp_want = pmp_channels();
+    if (pmp_want) pmp_sub = IOReportCreateSubscription(NULL, pmp_want, &pmp_subbed, 0, NULL);
+    CFDictionaryRef pmp_prev = pmp_sub ? IOReportCreateSamples(pmp_sub, pmp_subbed, NULL) : NULL;
     bw_init();
     double t_prev = now();
     for (;;) {
@@ -367,6 +411,30 @@ int main(int argc, char **argv) {
         }
         if (prev) CFRelease(prev);
         prev = cur;
+        CFDictionaryRef pmp_cur = pmp_sub ? IOReportCreateSamples(pmp_sub, pmp_subbed, NULL) : NULL;
+        if (pmp_prev && pmp_cur) {
+            CFDictionaryRef delta = IOReportCreateSamplesDelta(pmp_prev, pmp_cur, NULL);
+            CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+            printf(",\"pmp\":{");
+            int first = 1;
+            for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+                CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+                char name[64], unit[16];
+                cstr(IOReportChannelGetChannelName(it), name, sizeof name);
+                cstr(IOReportChannelGetUnitLabel(it), unit, sizeof unit);
+                if (!name[0] || !strncmp(name, "ECORE", 5) || !strncmp(name, "PCORE", 5)) continue;     // 每核的细分不要
+                double scale = unit[0] == 'm' ? 1e-3 : unit[0] == 'u' ? 1e-6 : unit[0] == 'n' ? 1e-9 : 0;
+                if (!scale) continue;
+                double w = IOReportSimpleGetIntegerValue(it, 0) * scale / dt;
+                if (!(w >= 0 && w < 500)) w = 0;
+                printf("%s\"%s\":%.4f", first ? "" : ",", name, w);
+                first = 0;
+            }
+            printf("}");
+            if (delta) CFRelease(delta);
+        }
+        if (pmp_prev) CFRelease(pmp_prev);
+        pmp_prev = pmp_cur;
         float br = -1;
         if (DisplayServicesGetBrightness(CGMainDisplayID(), &br) == 0) printf(",\"bright\":%.4f", br);
         else printf(",\"bright\":null");

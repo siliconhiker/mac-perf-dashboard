@@ -104,17 +104,29 @@ HW = {
 
 
 def _profiler():
-    """GPU 核数和内存类型只有 system_profiler 报告；它要跑一秒左右，启动时读一次。"""
+    """GPU 核数、内存类型和内置 SSD 的容量。system_profiler 要跑一秒左右，启动时读一次。"""
     import json
+    import plistlib
+    out = {}
     try:
         d = json.loads(subprocess.run(
             ["system_profiler", "-json", "SPDisplaysDataType", "SPMemoryDataType"],
             capture_output=True, text=True, timeout=15).stdout)
         gpu, mem = d["SPDisplaysDataType"][0], d["SPMemoryDataType"][0]
-        return {"gpu_cores": int(gpu.get("sppci_cores", 0)),
-                "mem_type": mem.get("dimm_type", ""), "mem_vendor": mem.get("dimm_manufacturer", "")}
+        out.update({"gpu_cores": int(gpu.get("sppci_cores", 0)),
+                    "mem_type": mem.get("dimm_type", ""), "mem_vendor": mem.get("dimm_manufacturer", "")})
     except Exception:
-        return {}
+        pass
+    try:
+        info = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", "disk0"], capture_output=True, timeout=5).stdout)
+        gb = round(info.get("TotalSize", 0) / 1e9)
+        if gb:
+            # 标称容量：按常见的几档取整
+            nominal = min((128, 256, 512, 1000, 2000, 4000, 8000), key=lambda n: abs(n - gb))
+            out["disk_label"] = f"{nominal // 1000} TB" if nominal >= 1000 else f"{nominal} GB"
+    except Exception:
+        pass
+    return out
 
 
 HW.update(_profiler())
@@ -134,9 +146,13 @@ def _dvfs():
         tables = []
         for hexs in re.findall(r'"voltage-states\d+-sram" = <([0-9a-f]+)>', out):
             b = bytes.fromhex(hexs)
-            mhz = [struct.unpack_from("<I", b, i)[0] / 1000 for i in range(0, len(b), 8)]
-            if mhz and 500 < max(mhz) < 8000 and min(mhz) > 0:      # 单位是 kHz 的才是 CPU 簇的表
-                tables.append(sorted(set(mhz)))
+            vals = [struct.unpack_from("<I", b, i)[0] for i in range(0, len(b), 8)]
+            if vals and min(vals) > 0:
+                # CPU 簇的表：M5 上单位是 kHz，M1 上是 Hz，按数量级认
+                if 500_000 < max(vals) < 8_000_000:
+                    tables.append(sorted(set(v / 1000 for v in vals)))
+                elif 5e8 < max(vals) < 8e9:
+                    tables.append(sorted(set(v / 1e6 for v in vals)))
         tables.sort(key=max)
         res = {"freq_e_mhz": tables[0], "freq_p_mhz": tables[-1]} if len(tables) >= 2 else {}
         # GPU 的表单位是 Hz、第一档是 0（关）。本机是 voltage-states9：0、338 MHz … 1578 MHz，按顺序对应

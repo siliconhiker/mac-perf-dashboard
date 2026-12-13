@@ -1,0 +1,42 @@
+<details class="card arch" id="arch">
+  <summary><span class="sumt">4.1 核的微架构（本机实测）</span><span class="sub">这款芯片没有配置，这里只有能在本机直接测出来的部分</span></summary>
+  <p class="note" style="margin-top:14px">已经适配的芯片在这里有一张系统架构图和逐项标了来源的参数表，那些内容是每款芯片单独整理的，这款芯片还没有。下面两张流水线图和对比表只依赖微基准的结果，哪款芯片都能测：</p>
+  <p class="note"><code>cd bench && python3 gen_uarch.py && clang -O2 -o uarch uarch.c uarch_asm.S && mkdir -p ../run/bench && ./uarch > ../run/bench/uarch.json</code>，约 1 分钟，测完刷新页面。</p>
+  <h3>核内部：一条指令走过的路</h3>
+  <div class="svgwrap" id="coreP"></div>
+  <div class="svgwrap" id="coreE" style="margin-top:14px"></div>
+  <h3>P 核与 E 核对比（本机实测）</h3>
+  <div class="tablewrap"><table class="spec" id="uarchTable"></table></div>
+  <p class="note">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限，它反映的是整条流水线里最窄的那一环。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
+</details>
+
+<details class="card arch" id="mem">
+  <summary><span class="sumt">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
+    <button id="memRun">重新测量</button>
+    <span class="sub" id="memMsg">约 1.5 分钟，期间会占满 CPU 并用掉约 2 GB 内存</span>
+  </div>
+  <h3>延时：一次访存要等多久</h3>
+  <div class="tiles" id="memTiles"></div>
+  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化"></svg></div>
+  <div class="legend" style="margin-top:6px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核，全随机（含 TLB 缺失）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> P 核，页内随机（TLB 命中）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，全随机</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> E 核，页内随机</span>
+  </div>
+  <p class="note">测法是追指针：每个节点占一整条缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失；虚线在一页之内随机跳完再换页，TLB 基本命中。纵轴是对数刻度，每个点取多段里最快的一段。</p>
+  <h3>带宽：每秒能搬多少数据</h3>
+  <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
+  <p class="note" id="bwIdle"></p>
+  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（读不到时不显示）。这款芯片没有配置，条的满格取的是这次测到的最大值，不是内存接口的理论上限。</p>
+  <h3>并发：一个核能同时挂住几个 cache miss</h3>
+  <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
+  <div class="legend" style="margin-top:6px">
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，高频（P 核被占满时挤过来）</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--idle)" stroke-width="2.2"/></svg> E 核，后台 QoS</span>
+    <span>实线全随机，虚线页内随机</span>
+  </div>
+  <p class="note">测法（<code>bench/mlp.c</code>）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。</p>
+</details>

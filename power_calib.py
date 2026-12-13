@@ -2,7 +2,7 @@
 """屏幕功耗标定：python3 power_calib.py [--passes 2] [--hold 10]
 
 把亮度在 0 到 100% 之间来回设 11 档，每档停 10 秒，记下“其他（主轨之外，主要是屏幕）”那一块（整机 − 主电源轨）
-的功率，结果写进 power_calib.json，页面用它把这一块再拆成“亮度为 0 时的底数”和“随亮度变化的部分”。
+的功率，结果写进 run/power_calib.json（记着是哪个机型测的，只对本机有效），页面用它把这一块再拆成“亮度为 0 时的底数”和“随亮度变化的部分”。
 
 约 4 分钟。期间屏幕亮度会变，结束（包括 Ctrl-C）后恢复原来的亮度。要用电池跑：接着电源时整机功率
 的读法不一样，脚本会直接退出。各档的顺序是打乱的，每一遍顺序相反，这样机器慢慢变热、后台负载
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+import chips
 import power
 
 LEVELS = [0.5, 0.0, 1.0, 0.2, 0.8, 0.4, 0.6, 0.1, 0.9, 0.3, 0.7]
@@ -33,6 +34,8 @@ def main():
     args = ap.parse_args()
     power._build()
     original = brightness()
+    # 标定期间不让系统自动调暗或熄屏，否则高亮度那几档的读数会被拉低
+    caf = subprocess.Popen(["caffeinate", "-u", "-d", "-i", "-w", str(os.getpid())])
     proc = subprocess.Popen([power.HELPER, "2"], stdout=subprocess.PIPE, text=True)
     samples = {}                    # 亮度 -> [差值功率, ...]
     try:
@@ -54,9 +57,13 @@ def main():
     finally:
         brightness(original)
         proc.kill()
+        caf.terminate()
     points = [[b, round(sum(v) / len(v), 3), round(max(v) - min(v), 3)] for b, v in sorted(samples.items())]
+    os.makedirs(os.path.dirname(power.CALIB_FILE), exist_ok=True)
     with open(power.CALIB_FILE, "w") as f:
-        json.dump({"ts": time.time(), "passes": args.passes, "hold_s": args.hold,
+        # 记下是哪台机器测的：换了机型这条曲线就不能用
+        json.dump({"ts": time.time(), "platform": chips.PLATFORM, "model": chips.MODEL, "totalKey": power.TOTAL_KEYS[0],
+                   "passes": args.passes, "hold_s": args.hold,
                    "cols": ["brightness", "off_w", "spread_w"], "points": points}, f, indent=1)
     print("写入", os.path.relpath(power.CALIB_FILE))
 

@@ -4,10 +4,10 @@
 
 ## 核的微架构（实测）
 
-`bench/uarch.c` 加上 `gen_uarch.py` 生成的手写汇编，测两种核的流水线宽度、各类执行单元的吞吐和乱序窗口。结果存在 `bench/uarch.json`，页面“性能剖析”里“系统和微架构”的 P 核图、E 核图和对比表都从它读。
+`bench/uarch.c` 加上 `gen_uarch.py` 生成的手写汇编，测两种核的流水线宽度、各类执行单元的吞吐和乱序窗口。本机测的结果放在 `run/bench/uarch.json`（仓库里带的参考结果在 `chips/<芯片>/bench/` 下），页面“性能剖析”里“系统和微架构”的 P 核图、E 核图和对比表都从它读。
 
 ```bash
-cd bench && python3 gen_uarch.py && clang -O2 -o uarch uarch.c uarch_asm.S && ./uarch > uarch.json
+cd bench && python3 gen_uarch.py && clang -O2 -o uarch uarch.c uarch_asm.S && mkdir -p ../run/bench && ./uarch > ../run/bench/uarch.json
 ```
 
 2026-11-30 在本机测到的数，重复三次吞吐部分完全一致：

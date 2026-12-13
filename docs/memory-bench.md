@@ -4,10 +4,10 @@
 
 ## 内存延时与带宽
 
-`bench/membench.c` 测两件事，结果存在 `bench/membench.json`，页面“性能剖析”里的“内存延时与带宽 benchmark”会画出来，里面有“重新测量”按钮（连同 `bench/mlp.c` 一起跑，约 1.5 分钟）。也可以手动跑：
+`bench/membench.c` 测两件事，页面上点“重新测量”的结果存在 `run/bench/membench.json`（仓库里带的参考结果在 `chips/<芯片>/bench/` 下），页面“性能剖析”里的“内存延时与带宽 benchmark”会画出来，里面有“重新测量”按钮（连同 `bench/mlp.c` 一起跑，约 1.5 分钟）。也可以手动跑：
 
 ```bash
-cd bench && clang -O3 -o membench membench.c && ./membench > membench.json
+cd bench && clang -O3 -o membench membench.c -framework CoreFoundation -lIOReport && mkdir -p ../run/bench && ./membench > ../run/bench/membench.json
 ```
 
 2026-11-30 在本机测到的数（P 核很稳定，E 核和单线程带宽每次跑会有两三成的波动）：
@@ -73,7 +73,7 @@ cd bench && clang -O3 -o membench membench.c && ./membench > membench.json
 
 M5 的缓存行是 128 字节。下面的数来自 `bench/mlp.c` 的实测（2026-12-11）。
 
-**实测并发访存的上限（MLP）。** 在 512 MB 的工作集里同时追 K 条互不相干的指针链，K 从 1 加到 64，看每秒完成的访存数在哪里涨不动。每个节点占一整条 128 字节的缓存行。结果在页面的“并发”图里，原始数据在 `bench/mlp.json`：
+**实测并发访存的上限（MLP）。** 在 512 MB 的工作集里同时追 K 条互不相干的指针链，K 从 1 加到 64，看每秒完成的访存数在哪里涨不动。每个节点占一整条 128 字节的缓存行。结果在页面的“并发”图里，原始数据在 `chips/t8142/bench/mlp.json`：
 
 | | 单链延时 | 饱和时每秒访存 | 在第几条链饱和 | 折合在途的 miss（吞吐 × 单链延时） | 实际频率 |
 |---|---|---|---|---|---|
