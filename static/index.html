@@ -192,8 +192,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <h2>内存 · 磁盘 · 网络</h2>
     <div><span class="big num" id="memPress"></span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt title="已用 = App 内存 + 联动内存 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
-      <dt title="App 内存：各进程自己在用、还没被压缩的内存。联动内存（wired）：内核和驱动占着、不能压缩也不能换出的内存。压缩器：压缩后的数据实际占的物理内存">　已用：App / 联动 / 压缩器</dt><dd class="num" id="memUsed">–</dd>
+      <dt title="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
+      <dt title="App 内存：各进程自己在用、还没被压缩的内存。内核锁定（wired，活动监视器里叫“联动内存”）：内核、驱动和显卡占着、不能压缩也不能换出的内存。压缩器：压缩后的数据实际占的物理内存">　已用：App / 内核锁定 / 压缩器</dt><dd class="num" id="memUsed">–</dd>
       <dt title="缓存：文件缓存和可清除内存，别的程序要用时可以直接回收。空闲：完全没被用的内存">　可用：缓存 / 空闲</dt><dd class="num" id="memCap"></dd>
       <dt title="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
       <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
