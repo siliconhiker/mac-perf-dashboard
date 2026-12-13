@@ -3,7 +3,8 @@
 //   clang -O2 -o power_helper power_helper.c -framework CoreFoundation -framework IOKit \
 //         -framework CoreGraphics -F/System/Library/PrivateFrameworks -framework DisplayServices -lIOReport
 //   ./power_helper 5                  # 不需要 root。每 5 秒一行 JSON：SMC 各路功率（周期内每秒读一次取平均）、
-//                                     # CLPC 的能耗模型、屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
+//                                     # CLPC 的能耗模型、PMP / Energy Counters（M1 上免 root 实时更新）、
+//                                     # 屏幕亮度、磁盘和网络的累计字节数。由 power.py 启动并读取
 //   ./power_helper --brightness [v]   # 打印当前亮度（0–1）；带参数时再把亮度设成 v。标定屏幕用
 //   sudo ./power_helper --energy run/energy.json 5
 //                                     # 需要 root。把 IOReport “Energy Model” 组各通道的平均功率写进文件。
@@ -209,6 +210,19 @@ static CFMutableDictionaryRef clpc_channels(void) {
     return want;
 }
 
+// ---- PMP / Energy Counters ----------------------------------------------------
+// M1（T8103）上不需要 root 就能实时更新片上各域的能耗模型（SOC_REST、DISP、GPU SRAM、媒体引擎等），
+// 用于对照拆解“主轨其余”。如果当前机型没有该组或返回空字典，则跳过。
+static CFMutableDictionaryRef pmp_channels(void) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("Energy Counters"), 0, 0, 0);
+    if (!ch) return NULL;
+    CFArrayRef arr = CFDictionaryGetValue(ch, CFSTR("IOReportChannels"));
+    if (!arr || CFArrayGetCount(arr) == 0) { CFRelease(ch); return NULL; }
+    CFMutableDictionaryRef want = CFDictionaryCreateMutableCopy(NULL, 0, ch);
+    CFRelease(ch);
+    return want;
+}
+
 static double now(void) {
     struct timeval tv;
     gettimeofday(&tv, NULL);
@@ -278,11 +292,14 @@ int main(int argc, char **argv) {
     if (interval < 1) interval = 1;
     smc_init();
     setvbuf(stdout, NULL, _IOLBF, 0);
-    IOReportSubscriptionRef sub = NULL;
-    CFMutableDictionaryRef subbed = NULL;
+    IOReportSubscriptionRef sub = NULL, pmp_sub = NULL;
+    CFMutableDictionaryRef subbed = NULL, pmp_subbed = NULL;
     CFMutableDictionaryRef want = clpc_channels();
     if (want) sub = IOReportCreateSubscription(NULL, want, &subbed, 0, NULL);
+    CFMutableDictionaryRef pmp_want = pmp_channels();
+    if (pmp_want) pmp_sub = IOReportCreateSubscription(NULL, pmp_want, &pmp_subbed, 0, NULL);
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+    CFDictionaryRef pmp_prev = pmp_sub ? IOReportCreateSamples(pmp_sub, pmp_subbed, NULL) : NULL;
     double t_prev = now();
     for (;;) {
         // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均
@@ -317,6 +334,30 @@ int main(int argc, char **argv) {
         }
         if (prev) CFRelease(prev);
         prev = cur;
+        CFDictionaryRef pmp_cur = pmp_sub ? IOReportCreateSamples(pmp_sub, pmp_subbed, NULL) : NULL;
+        if (pmp_prev && pmp_cur) {
+            CFDictionaryRef delta = IOReportCreateSamplesDelta(pmp_prev, pmp_cur, NULL);
+            CFArrayRef arr = delta ? CFDictionaryGetValue(delta, CFSTR("IOReportChannels")) : NULL;
+            printf(",\"pmp\":{");
+            int first = 1;
+            for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+                CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+                char name[64], unit[16];
+                cstr(IOReportChannelGetChannelName(it), name, sizeof name);
+                cstr(IOReportChannelGetUnitLabel(it), unit, sizeof unit);
+                if (!name[0] || !strncmp(name, "ECORE", 5) || !strncmp(name, "PCORE", 5)) continue;
+                double scale = unit[0] == 'm' ? 1e-3 : unit[0] == 'u' ? 1e-6 : unit[0] == 'n' ? 1e-9 : 0;
+                if (!scale) continue;
+                double w = IOReportSimpleGetIntegerValue(it, 0) * scale / dt;
+                if (!(w >= 0 && w < 500)) w = 0;
+                printf("%s\"%s\":%.4f", first ? "" : ",", name, w);
+                first = 0;
+            }
+            printf("}");
+            if (delta) CFRelease(delta);
+        }
+        if (pmp_prev) CFRelease(pmp_prev);
+        pmp_prev = pmp_cur;
         float br = -1;
         if (DisplayServicesGetBrightness(CGMainDisplayID(), &br) == 0) printf(",\"bright\":%.4f", br);
         else printf(",\"bright\":null");

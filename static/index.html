@@ -9,12 +9,12 @@
 :root{
   --bg:#f6f5f1;--panel:#fff;--line:#e3e1da;--text:#1d1c19;--muted:#77746b;
   --p:#c2571a;--e:#2f7f86;--idle:#a9a69c;--cpu:#2e7d4f;--stall:#b3261e;
-  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;
+  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;--ssd:#9c5a7a;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#161614;--panel:#1f1f1c;--line:#33322d;--text:#eceae3;--muted:#99968c;
   --p:#f08a4b;--e:#5fb8bf;--idle:#6f6c64;--cpu:#62c088;--stall:#f2766d;
-  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;
+  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;--ssd:#d48fb0;
 }}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"PingFang SC",sans-serif;padding:20px 16px 40px}
@@ -148,7 +148,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .pwmeta .pill b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
 .pwmeta .hint{margin-left:auto;font-size:12px;color:var(--muted)}
 .pwnote{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.65;color:var(--muted)}
-.pwnote .row{display:grid;grid-template-columns:86px 1fr;gap:2px 10px;padding:2px 0}
+.pwnote .row{display:grid;grid-template-columns:108px 1fr;gap:2px 10px;padding:2px 0}
 .pwnote .row+.row{border-top:1px dashed var(--line);margin-top:4px;padding-top:5px}
 .pwnote .k{color:var(--text);font-weight:600;white-space:nowrap}
 .pwnote b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
@@ -1059,7 +1059,7 @@ async function thTick(){
 (async function thLoop(){ await thTick(); setTimeout(thLoop, TH.interval * 1000); })();
 
 // ---- 整机功耗分解 ------------------------------------------------------------
-const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null, chip: ''};
+const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, pmp: null, error: null, view: null, chip: ''};
 // 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
 const PWL = [
   {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
@@ -1067,8 +1067,9 @@ const PWL = [
   {k: 'sram', name: 'CPU 缓存', col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
   {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
+  {k: 'ssd', name: 'SSD (NAND)', short: 'SSD', col: '--ssd', tag: 'i'},
   {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
-  {k: 'rest', name: '主轨其余（SSD、无线、转换损耗）', short: '主轨其余', col: '--idle', tag: 'd'},
+  {k: 'rest', name: '主轨其余（SoC 辅域、转换损耗、SSD 控制器）', short: '主轨其余', col: '--idle', tag: 'd'},
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '其他（主轨之外，主要是屏幕）', short: '其他', col: '--cpu', tag: 'd'},
 ];
@@ -1140,8 +1141,10 @@ function pwSummary(){
   const last = PW.rows[PW.rows.length - 1], recent = PW.rows.filter(r => last && r[0] > last[0] - 30 && r[c.total] != null);
   if (!recent.length){ $('pwTree').style.height = 'auto'; $('pwTree').innerHTML = `<div class="tiles">${tile('不可用', esc(PW.error || '还没有读数'))}</div>`; return; }
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
+  const vp = k => { const i = c[k]; if (i == null) return null; const rs = recent.filter(r => r[i] != null); return rs.length ? rs.reduce((s, r) => s + r[i], 0) / rs.length : null; };
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
-  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('rails_other');
+  const rk = PW.railKeys || {};
+  const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('ssd') + v('rails_other');
   const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), off = v('off');
   const io = v('disk_r') + v('disk_w');
   // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致
@@ -1155,9 +1158,10 @@ function pwSummary(){
         node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', [leaf('cpu_p'), leaf('cpu_e'), leaf('sram', '缓存')]),
         leaf('gpu'),
         leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
+        rk.ssd && v('ssd') > 0.01 && leaf('ssd', 'SSD (NAND)', {sub: rk.ssd}),
         leaf('rails_other', '其他部件'),
       ], {sub: 'CPU、GPU、内存……'}),
-      leaf('rest', '主轨其余', {sub: isM1 ? 'SSD、转换损耗' : 'SSD、无线、转换损耗'}),
+      leaf('rest', '主轨其余', {sub: isM1 ? 'SoC 辅域、转换损耗、SSD 控制器' : 'SSD、无线、转换损耗'}),
     ], {sub: isM1 ? 'SoC、内存、SSD' : 'SoC、内存、SSD、无线'}),
     v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
     // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
@@ -1201,21 +1205,36 @@ function pwSummary(){
         `<div class="row"><span class="k">熄屏残余</span><div>熄屏对照剩余 <b>${OFF_DARK_W.toFixed(2)} W</b>（可能为不走主轨的部件，或 <code>PPBR</code> 相对另两个整机读数偏高）；键盘背光最亮约多 <b>0.5–0.6 W</b>。</div></div>`;
     }
   }
+  if (isM1) {
+    const pSoc = vp('pmp_soc'), pDisp = vp('pmp_disp'), pGsram = vp('pmp_gsram'), pMedia = vp('pmp_media');
+    const pUnmeas = pSoc != null ? pSoc + pDisp + pGsram + pMedia : null;
+    const vrmLo = soc * 0.25, vrmHi = soc * 0.40;
+    const pmpItem = pUnmeas != null
+      ? `<li><b>片上未单列模块</b>（<code>PMP</code> 免 root 实时模型，当前合计 <b>${pUnmeas.toFixed(2)} W</b>）：片上互连 <code>SOC_REST</code> <b>${pSoc.toFixed(2)} W</b> · SoC 显示引擎 <code>DISP</code> <b>${pDisp.toFixed(2)} W</b> · GPU 缓存 <b>${pGsram.toFixed(2)} W</b> · 媒体引擎 <b>${pMedia.toFixed(2)} W</b>（亮屏常驻，连降压损耗约 0.5–0.7 W）。</li>`
+      : `<li><b>片上未单列模块</b>：亮屏常驻约 <b>0.45–0.55 W</b>（含片上互连 <code>SOC_REST</code>、SoC 显示引擎 <code>DISP</code>、GPU 缓存与媒体引擎，连降压损耗约 0.5–0.7 W）。</li>`;
+    noteRows +=
+      `<div class="row"><span class="k">「主轨其余」构成</span><ul class="parts">` +
+        `<li><b>主板/PMIC 底座</b>：约 <b>0.35–0.45 W</b>（真正熄屏时主轨 <code>PMVC</code> 降至 0.3–0.5 W，含 PMIC 静态电流、SSD 待机与内存自刷新）。</li>` +
+        pmpItem +
+        `<li><b>VRM 降压损耗与未传感域</b>：<code>PMVC</code>（3.8 V）降压到 CPU/GPU（0.4–1.0 V）的转换损耗，随已测各路（<b>${soc.toFixed(2)} W</b>）增长，单路阶跃约 <b>25%</b>、混合负载约 <b>25–40%</b>（当前估算约 <b>${vrmLo.toFixed(2)}–${vrmHi.toFixed(2)} W</b>）。</li>` +
+        `<li><b>SSD 未单列部分</b>：<code>${rk.ssd || 'PR6b'}</code>（2.59 V，当前 <b>${v('ssd').toFixed(2)} W</b>）已单列为 <code>SSD (NAND)</code> 闪存轨；持续满速读写（~2.6–3.0 GB/s）时 SSD 控制器与转换损耗还会在此多出约 <b>1.8 W</b>（空闲 ≈ 0 W）。</li>` +
+      `</ul></div>`;
+  }
   const acNote = ac ? `<div class="ac">当前接电源：整机读 <code>PSTR</code>（适配器输入侧），“其他”中额外包含输入端转换损耗（整机 6 W 时可忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）；电池充电状态未验证。</div>` : '';
   $('pwCtx').className = '';
   $('pwCtx').style.margin = '0';
   $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
 
-  const rk = PW.railKeys;
   const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
   const how = isM1 ? {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W）。M1 实测 1 个 / 4 个 P 核纯计算跑满时 3.1 / 6.2 W（0.94–0.95 V）；只跑 E 核或 GPU 时不动`,
     cpu_e: `<code>${rk.cpu_e}</code>。M1 实测 4 个后台 QoS 线程（低频）0.38 W（0.67 V），8 线程跑满（4 个落在高频 E 核）时 0.91 W（0.86 V）；只跑 P 核或 GPU 时几乎不动`,
     sram: `<code>${rk.sram}</code>。电压最低停在 0.84 V 附近，P 核满载时升到 1.08 V，符合缓存 SRAM 的单独供电特征。M1 空闲时 0 W，4 个 P 核纯计算 0.50 W，流式访存时 0.94–1.92 W`,
     gpu: `<code>${rk.gpu}</code>。M1 上 Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.9–1.0 W（0.45–0.51 V）` + (v('gpu_model') ? `。CLPC 模型现在给 GPU ${v('gpu_model').toFixed(2)} W（跑满时 8.8 W，高于实测轨），堆叠图用实测的轨` : ''),
+    ssd: `<code>${rk.ssd}</code>（2.59 V，NAND 闪存颗粒供电 VCC）。M1 实测空闲恒为 0.00 W，CPU/GPU 满载时不动；持续直写 2.63 GB/s 时 1.12 W，直读 2.97 GB/s 时 1.02 W（SSD 控制器与转换损耗另约 1.8 W，留在「主轨其余」里）`,
     rails_other: `其余 ${rails.length} 路电源轨的和，逐个读数见下，平时合计约 0.2 W。CLPC 模型现在给 Neural Engine ${v('m_ane').toFixed(2)} W`,
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。M1 实测 4 线程流式拷贝（98 GB/s）对比 4 线程纯计算（两者 CLPC CPU 均为 8.8 W），只有这三路明显上涨：<code>PR4b</code> +1.50 W（1.05–1.06 V，几乎恒压，对应 LPDDR4X 颗粒供电 VDD2，与 CLPC DRAM 增量 +1.43 W 吻合），<code>PP2b</code> +0.35 W（0.87 V），<code>PP9b</code> +0.22 W（0.77 V）。CLPC 模型（DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
-    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲约 1–1.5 W，满载约 4–5 W），主要包含降压转换损耗与 SSD 等没有单独传感器的部件（M1 实测 Wi-Fi/蓝牙不走主轨）',
+    rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有已测电源轨。实测拆解由四部分组成：① 主板/PMIC 静态底座约 0.35–0.45 W（熄屏实测）；② 亮屏常驻的片上未传感 SoC 模块（<code>PMP / Energy Counters</code> 实时显示 <code>SOC_REST</code>、<code>DISP</code>、<code>GPU SRAM</code> 与媒体引擎，合计约 0.5 W）；③ VRM 降压转换损耗与未传感辅域（随已测各路增长，CPU/GPU 单路阶跃斜率 25.9% / 24.6%，混合负载约 25–40%）；④ SSD 持续满速读写时除 <code>PR6b</code> 外另约 1.8 W 的控制器与转换损耗（M1 实测 Wi-Fi/蓝牙不走主轨）',
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
     off: '整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度只是关背光、TCON/驱动 IC 仍在 60 Hz 工作（熄屏对照实测 <code>PPBR − PMVC</code> 差 1.01 W，真正熄屏后驱动一并断电、整机仅 0.83 W、主轨之外 0.33 W 为 Wi-Fi 省电待机）；接电源时还含适配器输入端的转换损耗',
   } : {
@@ -1231,7 +1250,7 @@ function pwSummary(){
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
     `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} ${isM1 ? '<code>PSTR</code>（M1 上电池下与电量计 V×I、SystemLoad 吻合，接电源与 <code>PDTR</code> 吻合；M1 的 <code>PPBR</code>/<code>Pb0f</code> 存在约 1.5–2.5 W 零点偏置，不采用）' : (ac ? '<code>PSTR</code>（接电源，与适配器输入 <code>PDTR</code> 吻合）' : '<code>PPBR</code>，电池放电功率') + '。另外两个整机读数和它差 0.3–0.5 W（电量计的电压 × 电流 <code>Pb0f</code>、<code>PSTR</code>），没有外部功率计可以判断哪个更准'}</td></tr>` +
-    PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
+    PWL.filter(l => l.k !== 'ssd' || rk.ssd).map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
     const p = PW.calib.points, mx = Math.max(...p.map(q => q[1])), X = b => 30 + b * 250, Y = w => 96 - w / mx * 84;
@@ -1246,8 +1265,12 @@ function pwSummary(){
 
   $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
-  const e = PW.energy;
-  $('pwEnergy').innerHTML = !e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在本机读不到：不带 root、带 root（2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。内存改用实测的三路电源轨；CLPC 那一组隐藏通道只作对照，里面也没有显示引擎。'
+  const e = PW.energy, pmp = PW.pmp;
+  const pmpLine = pmp ? 'IOReport <code>PMP / Energy Counters</code>（M1 免 root 实时更新，片上能耗模型，仅作对照不参与实测轨拆分）：' +
+    Object.entries(pmp).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `<code>${esc(k)}</code> <span class="num">${w.toFixed(2)} W</span>`).join(' · ') : '';
+  $('pwEnergy').innerHTML = pmpLine
+    ? pmpLine + '。另外 <code>Energy Model</code> 组在 macOS 27 上需私有 entitlement，本机冻结。'
+    : !e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在本机读不到：不带 root、带 root（2026-12-11 试过）计数器都是冻结的，macOS 27 上需要私有 entitlement。内存改用实测的三路电源轨；CLPC 那一组隐藏通道只作对照，里面也没有显示引擎。'
     : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
     : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ');
 }
@@ -1264,8 +1287,8 @@ function pwHover(ev){
   const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
   tip.className = '';
   tip.innerHTML = `<h4>${hm(b.ts, true)}　整机 ${b.total.toFixed(1)} W</h4><dl>` +
-    // 按占整机的比例从大到小排；没接设备时 USB-C 那一项是 0，不列
-    PWL.filter(l => l.k !== 'usb' || (b.usb || 0) > 0.05).slice().sort((x, y) => (b[y.k] || 0) - (b[x.k] || 0)).map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`,
+    // 按占整机的比例从大到小排；没接设备时 USB-C / 闲置 SSD 不列
+    PWL.filter(l => (l.k !== 'usb' || (b.usb || 0) > 0.05) && (l.k !== 'ssd' || (PW.railKeys.ssd && (b.ssd || 0) >= 0.005))).slice().sort((x, y) => (b[y.k] || 0) - (b[x.k] || 0)).map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`,
       `${(b[l.k] || 0).toFixed(2)} W <span class="dim">${b.total > 0 ? (100 * (b[l.k] || 0) / b.total).toFixed(0) : 0}%</span>`)).join('') +
     row('亮度', Math.round(b.bright * 100) + '%') + row('磁盘 读 / 写', `${b.disk_r.toFixed(1)} / ${b.disk_w.toFixed(1)} MB/s`) + row('网络', b.net.toFixed(2) + ' MB/s') + '</dl>';
   tip.style.display = 'block';
@@ -1289,7 +1312,7 @@ async function pwTick(){
     const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/power?since=' + since)).json();
     p.cols.forEach((k, i) => PW.cols[k] = i);
-    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, error: p.error, chip: p.chip || ''});
+    Object.assign(PW, {interval: p.interval || 5, rails: p.rails, railKeys: p.rail_keys, memKeys: p.mem_keys, calib: p.calib, energy: p.energy, pmp: p.pmp || null, error: p.error, chip: p.chip || ''});
     PW.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();

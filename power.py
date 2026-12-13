@@ -5,8 +5,9 @@
     整机（实测）                    PPBR，电池放电功率
     ├─ 主电源轨（实测）              PMVC，约 3.8 V 的那一路，SoC、SSD、无线都从它取电
     │   ├─ 各路已测的电源轨（实测）   PP?b / PP?l / PR?? 一共 29 个；哪一路供哪个模块是按负载对出来的（推断）
-    │   │   └─ 其中内存               PP4b + PP2b + PP9b，拷内存对纯计算时只有这三路跟着涨
-    │   └─ 主轨其余（差值）          PMVC − 各路之和：SSD、无线、转换损耗，没有单独的传感器
+    │   │   ├─ 其中内存               M1: PR4b + PP2b + PP9b；M5: PP4b + PP2b + PP9b
+    │   │   └─ 其中 SSD (NAND)       M1: PR6b（2.59 V，持续读写 1.0–1.1 W，空闲恒 0 W）
+    │   └─ 主轨其余（差值）          PMVC − 各路之和：主板/PMIC 底座、片上未单列模块（M1 可由免 root 的 PMP / Energy Counters 实时对照）、VRM 降压损耗与 SSD 控制器等
     ├─ USB-C 向外供电（实测）         电池管理芯片报的各口输出功率，从主轨之外取电
     └─ 其他（主轨之外，主要是屏幕；M1 上实测无线 BCM4378 也走这里）（差值）  整机 − PMVC − USB-C
        M1（2026-12-13 实测，2×2 对照）：双开无线空闲约 0.60 W，仅开 Wi-Fi 约 0.56 W，仅开蓝牙约 0.27 W，
@@ -38,6 +39,10 @@ RAILS = {
     "sram": "PP7b",     # CPU 缓存 SRAM：M1 上空闲 0 W（0.84–1.01 V），4 核纯计算 0.50 W，流式访存 0.94–1.92 W
     "gpu": "PP1b",      # GPU：M1 上 Metal 跑满 6.06 W（0.91 V），其余负载停在 0.9–1.0 W（0.45–0.51 V）
 }
+if "M1" in CHIP:
+    # M1（MacBookAir10,1，2026-12-13 实测）：PR6b 电压 2.59 V（NAND VCC），空闲恒 0.000 W，
+    # 持续直写 2.63 GB/s 时 1.12 W，直读 2.97 GB/s 时 1.02 W；CPU/GPU 满载时恒 0 W
+    RAILS["ssd"] = "PR6b"
 # 内存的电源轨：
 # - M1（MacBookAir10,1，2026-12-12 实测）：4 线程流式拷贝（98 GB/s）对 4 线程纯计算（CLPC CPU 功率相同，均 8.8 W），
 #   M1 上没有 PP4b，LPDDR4X VDD2 对应 PR4b（1.05–1.06 V，0.03 → 1.53 W，+1.50 W，与 CLPC DRAM 增量 +1.43 W 吻合），
@@ -51,10 +56,12 @@ COLS = ["ts", "total", "main", "off",
         "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
         "m_dram", "m_cpu", "m_ane", "m_pkg",        # m_dram = 模型的 DRAM + DCS，只用来对照
         "usb",                                      # USB-C 口向外供电
-        "dram"]                                     # 内存，实测的三路电源轨之和
+        "dram",                                     # 内存，实测的三路电源轨之和
+        "ssd",                                      # M1: PR6b（NAND 闪存 VCC，2.59 V）；其他机型 0
+        "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media"]  # M1 PMP / Energy Counters 实时模型（只作对照）
 
 history = collections.deque()
-state = {"error": None, "interval": None, "rails": None}
+state = {"error": None, "interval": None, "rails": None, "pmp": None}
 lock = threading.Lock()
 
 
@@ -70,8 +77,8 @@ def is_rail(key):
     return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
 
 
-def split(smc, clpc=None, usb=0.0):
-    """一组 SMC 读数（加上 CLPC 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
+def split(smc, clpc=None, usb=0.0, pmp=None):
+    """一组 SMC 读数（加上 CLPC/PMP 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get("PMVC")
     # 接电源判断：适配器输入 PDTR > 0.5 W（或非 M1 上 PPBR < 0.5 W）。
     # M1（MacBookAir10,1，2026-12-12 实测）上 PPBR 与 Pb0f 存在约 1.5–2.5 W 零点偏置（接电源且电池电流 0 mA 时
@@ -85,7 +92,7 @@ def split(smc, clpc=None, usb=0.0):
     # 外设从主轨之外取电（实测：口上输出 6.1 W 时整机 − 主轨多出 6.6 W），不扣掉就会算进屏幕那一块。
     # 升压的损耗（约 0.5 W）没有读数，还留在屏幕那一块里
     usb = min(usb or 0.0, max(0.0, total - main))
-    out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac)}
+    out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac), "ssd": 0.0}
     for name, key in RAILS.items():
         out[name] = rails.get(key, 0.0)
     out["dram"] = sum(rails.get(k, 0.0) for k in MEM_RAILS)
@@ -97,6 +104,14 @@ def split(smc, clpc=None, usb=0.0):
         # 而它实际走的三路轨已经算在各路之和里，等于算了两遍
         out.update(gpu_model=clpc.get("gpu"), m_cpu=clpc.get("cpu"), m_ane=clpc.get("ane"), m_pkg=clpc.get("pkg"),
                    m_dram=clpc.get("dram", 0.0) + clpc.get("dcs", 0.0))
+    if pmp and any(v > 0 for v in pmp.values()):
+        # PMP / Energy Counters（M1 上免 root 实时更新，片上模型值，只用来对照解释主轨其余）
+        out.update(
+            pmp_soc=pmp.get("SOC_REST", 0.0) + pmp.get("SOC_AON", 0.0),
+            pmp_disp=pmp.get("DISP", 0.0) + pmp.get("DISPX", 0.0),
+            pmp_gsram=pmp.get("GPU SRAM", 0.0),
+            pmp_media=pmp.get("AVE", 0.0) + pmp.get("VDEC", 0.0) + pmp.get("ISP", 0.0) + pmp.get("MSR", 0.0),
+        )
     return out
 
 
@@ -108,7 +123,8 @@ def _run(interval):
         d = json.loads(line)
         row = dict.fromkeys(COLS)
         row["ts"] = d["ts"]
-        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"))
+        pmp = d.get("pmp")
+        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"), pmp)
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
@@ -125,6 +141,7 @@ def _run(interval):
                 history.popleft()
             # 每一路轨的当前读数原样带给页面，“其他已测电源轨”展开后按键名列出来
             state["rails"] = {k: round(v, 3) for k, v in d["smc"].items()}
+            state["pmp"] = {k: round(v, 4) for k, v in pmp.items()} if pmp and any(v > 0 for v in pmp.values()) else None
             state["error"] = None
     raise RuntimeError(f"power_helper 退出了（返回码 {proc.wait()}）")
 
@@ -177,5 +194,5 @@ def payload(since=0.0):
             "cols": COLS, "rows": [r for r in history if r[0] > since],
             "interval": state["interval"], "error": state["error"], "rails": state["rails"],
             "rail_keys": RAILS, "mem_keys": MEM_RAILS, "calib": _calib(), "energy": _energy(),
-            "chip": CHIP,
+            "pmp": state["pmp"], "chip": CHIP,
         }
