@@ -223,7 +223,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
       <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
-      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率和系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
+      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
     </dl>
@@ -885,6 +885,8 @@ function thBattery(c, last){
   const rs = TH.rows.filter(r => r[0] > last[0] - 900 && r[c.w_sys] > 0), w = pwRecent(900) ?? rs.reduce((a, r) => a + r[c.w_sys], 0) / (rs.length || 1);
   const hm2 = m => m >= 60 ? `${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分` : `${Math.round(m)} 分`;
   if (b.wh && w > 0.5) s += `，照最近 15 分钟的 ${w.toFixed(1)} W 还能用约 ${hm2(60 * b.wh / w)}`;
+  const w1 = pwRecent(60);
+  if (b.wh && w1 > 0.5) s += `；照最近 1 分钟的 ${w1.toFixed(1)} W 约 ${hm2(60 * b.wh / w1)}`;
   if (b.os_minutes) s += `（系统估计 ${hm2(b.os_minutes)}）`;
   return s;
 }
@@ -908,7 +910,7 @@ function thSummary(){
   $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
   // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
   const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
-  const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，]+)/), bAc = bFull.match(/正在充电|接着电源/);
+  const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，；]+)/), bAc = bFull.match(/正在充电|接着电源/);
   bEl.textContent = !bm ? '–' : bm[1] + (bAc ? ' · ' + bAc[0] : bLeft ? ' · 约 ' + bLeft[1] : '');
   bEl.title = bFull;
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
