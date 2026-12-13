@@ -169,10 +169,26 @@ def rusage(pid):
     return ru if _proc.proc_pid_rusage(pid, 6, ctypes.byref(ru)) == 0 else None
 
 
+def _exec_path_from_args(pid):
+    """sysctl KERN_PROCARGS2 里记着进程启动时的可执行路径（ps 用的也是它）。读不到返回空串。"""
+    mib = (ctypes.c_int * 3)(1, 49, pid)        # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t(0)
+    if _libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value <= 4:
+        return ""
+    buf = ctypes.create_string_buffer(size.value)
+    if _libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
+        return ""
+    return buf.raw[4:size.value].split(b"\0", 1)[0].decode("utf-8", "replace")     # 前 4 字节是 argc
+
+
 def pid_path(pid):
     buf = ctypes.create_string_buffer(4096)
     n = _proc.proc_pidpath(pid, buf, 4096)
-    return buf.value.decode("utf-8", "replace") if n > 0 else ""
+    if n > 0:
+        return buf.value.decode("utf-8", "replace")
+    # proc_pidpath 按磁盘上的文件反查路径：App 运行期间被自动更新（原文件被换掉）后就查不到了，
+    # 这时退回到进程启动时记下的路径。僵尸进程两边都读不到
+    return _exec_path_from_args(pid)
 
 
 def pid_ppid(pid):
@@ -321,7 +337,8 @@ class Sampler:
             k = by_pid.get(ppid) if ppid > 1 else None
             seen += 1
         path = self.meta[key][0]
-        name = "· " + (os.path.basename(path) if path else "?")
+        # 路径读不到、父进程号也是 0 的，是已经退出但父进程还没回收的僵尸进程，不占 CPU 和内存
+        name = "· " + (os.path.basename(path) if path else "僵尸进程（已退出未回收）" if self.meta[key][1] == 0 else "?")
         self.group_path.setdefault(name, path)
         return name
 
