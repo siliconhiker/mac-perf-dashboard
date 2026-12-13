@@ -1191,7 +1191,7 @@ function pwSummary(){
     (base == null || exp == null ? '' : (() => {
       const gap = off - exp;
       return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定，当前亮度下屏幕约 ${exp.toFixed(2)} W，` +
-        `其中亮度调到最暗也要 ${base.toFixed(2)} W（熄屏对照测得 ${SCREEN_MIN_W.toFixed(2)} W）。实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
+        `其中亮度调到最暗也要 ${base.toFixed(2)} W（熄屏对照测得）。实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
         `键盘背光、扬声器这类不走主轨的负载和标定后的漂移都在这里面；键盘背光调到最亮时多 0.5–0.6 W（2026-12-11 实测）。`;
     })());
 
