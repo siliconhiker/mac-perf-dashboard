@@ -1207,7 +1207,7 @@ function pwSummary(){
     off: '整机减去主电源轨，再减去 USB-C 向外供电。图上不再往下拆，按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PSTR</code>，系统总功率。用电池时拿电量计的库仑计（剩余容量的下降 × 电压）对过一次：电池实际放出 6.79 W 时，<code>PSTR</code> 读 7.10 W（高 4.6%），电量计的电压 × 电流 <code>Pb0f</code> 7.23 W，电池放电功率 <code>PPBR</code> 7.54 W（高 11%，以前用的是它）。所以整机这一格可能仍偏高约 5%，其余各块是各路电源轨自己的读数，不受影响</td></tr>` +
+    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PSTR</code>，系统总功率。用电池时拿电量计的库仑计（剩余容量的下降 × 电压）对过两次：电池实际放出 6.79 W 时 <code>PSTR</code> 高 0.31 W，14.9 W 时低 0.31 W；以前用的电池放电功率 <code>PPBR</code> 分别是高 0.75 W 和低 0.27 W。所以整机这一格的不确定度约 ±0.3 W，其余各块是各路电源轨自己的读数，不受影响</td></tr>` +
     PWL.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(l.tag)} ${how[l.k]}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
