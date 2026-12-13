@@ -219,7 +219,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
-  <p class="note">主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  <p class="note">上面几张卡片和下面的功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值；整机功率直接用功耗分解那份每秒读一次的数据，两处是同一个数。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
   </details>
 </section>
 
@@ -971,12 +971,19 @@ function thDraw(){
 
 // 电量和续航：剩余能量（电池管理芯片报的 mAh × 电压）除以最近 1 分钟的平均整机功率。
 // 整机功率用 PSTR，和功耗分解同一个数
+// 整机功率卡片和电量估算直接用功耗分解那份数据：它每秒读一次 PSTR、5 秒一平均；
+// 散热这边每 5 秒只读一个瞬时值，负载一阵一阵时两边会差好几瓦
+function pwRecent(sec){
+  try { if (!PW.rows.length || PW.cols.total == null) return null; } catch (e) { return null; }   // PW 在后面才声明
+  const c = PW.cols, last = PW.rows[PW.rows.length - 1], rs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] != null);
+  return rs.length ? rs.reduce((a, r) => a + r[c.total], 0) / rs.length : null;
+}
 function thBattery(c, last){
   const b = TH.battery;
   if (!b || b.percent == null) return '';
   let s = `<br>电量 ${b.percent}%`;
   if (b.external) return s + (b.charging ? '，正在充电' : '，接着电源');
-  const rs = TH.rows.filter(r => r[0] > last[0] - 60 && r[c.w_sys] > 0), w = rs.reduce((a, r) => a + r[c.w_sys], 0) / (rs.length || 1);
+  const rs = TH.rows.filter(r => r[0] > last[0] - 60 && r[c.w_sys] > 0), w = pwRecent(60) ?? rs.reduce((a, r) => a + r[c.w_sys], 0) / (rs.length || 1);
   const hm2 = m => m >= 60 ? `${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分` : `${Math.round(m)} 分`;
   if (b.wh && w > 0.5) s += `，照最近 1 分钟的 ${w.toFixed(1)} W 还能用约 ${hm2(60 * b.wh / w)}`;
   if (b.os_minutes) s += `（系统估计 ${hm2(b.os_minutes)}）`;
@@ -987,13 +994,17 @@ function thSummary(){
   const c = TH.cols, last = TH.rows[TH.rows.length - 1];
   if (TH.error && !last){ $('thTiles').innerHTML = `<div class="tile"><b>不可用</b><span>${esc(TH.error)}</span></div>`; return; }
   if (!last) return;
-  const v = k => last[c[k]], tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
+  // 和功耗分解一样取最近 30 秒：数值取平均，“用到的最高档”取最大，热压力等级取当前
+  const recent = TH.rows.filter(r => r[0] > last[0] - 30);
+  const avg = k => { const xs = recent.map(r => r[c[k]]).filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+  const mx = k => { const xs = recent.map(r => r[c[k]]).filter(x => x != null); return xs.length ? Math.max(...xs) : null; };
+  const v = k => k === 'level' ? last[c[k]] : (k === 'p_cap' || k === 'e_cap') ? mx(k) : avg(k), tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
   const since = TH.events.length ? TH.events[TH.events.length - 1].ts : null;
   $('thTiles').innerHTML =
     tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
     tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
-    tile(f(v('w_sys'), 1) + ' W', '整机功率（最近一次 5 秒采样）' + thBattery(c, last)) +
+    tile(f(pwRecent(30) ?? v('w_sys'), 1) + ' W', '整机功率' + thBattery(c, last)) +
     tile(f(v('t_p'), 0) + ' ℃', 'P 核最高温度') +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
 
