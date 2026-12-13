@@ -21,7 +21,8 @@ UTF-8、逗号分隔、首行是列名、每秒一行。读不到或这次没记
 | 列 | 单位 | 含义 |
 |---|---|---|
 | `ts` | 秒 | Unix 时间戳 |
-| `phase` | – | 阶段名，各文件的 `.md` 里有说明 |
+| `rep` | – | 第几遍（同一个模式默认跑两遍） |
+| `phase` | – | 阶段名，各文件的 `.md` 里有说明；`cool` 是开始前的冷却，`gap` 是两段之间的空闲 |
 | `ac` | – | 1 = 接着电源，0 = 用电池 |
 | `bright` | 0–1 | 屏幕亮度滑块 |
 | `PSTR` | W | 整机功率（看板用它当整机） |
@@ -35,15 +36,17 @@ UTF-8、逗号分隔、首行是列名、每秒一行。读不到或这次没记
 | `VP0b`、`VPbb`、`VP1b` | V | P 核、E 核、GPU 电源轨的电压 |
 | `usb_out` | W | USB-C 口向外供电 |
 | `m_cpu`、`m_gpu`、`m_ane`、`m_dram`、`m_dcs`、`m_pkg` | W | 芯片自报的 CLPC 能耗模型 |
-| `pmp_*` | W | IOReport `PMP / Energy Counters` 的各域模型（M1 才有） |
+| `pmp_*` | W | IOReport `PMP / Energy Counters` 的各域模型（M1 才有），列名是通道名转小写、非字母数字换成 `_` |
 | `p_freq`、`e_freq`、`gpu_freq` | GHz | P 簇、E 簇、GPU 在跑的时候的平均频率 |
 | `p_busy`、`e_busy`、`gpu_busy` | 0–1 | 这一秒里有核在跑的时间比例 |
 | `thermal` | – | 热压力等级：0 Nominal，1 Moderate，2 Heavy，3 Trapping，4 Sleeping |
 | `t_pcore`、`t_skin` | ℃ | P 核附近传感器的最高温度、表面温度 |
 | `raw_mah`、`batt_v` | mAh、V | 电量计的原始剩余容量、电池电压（约每 5 秒更新一次） |
 | `mem_rd`、`mem_wr` | GB/s | 内存控制器统计的读、写带宽 |
-| `work_cpu`、`work_gpu` | 次/秒 | 负载程序自己报的工作量：CPU 每秒完成多少块（1 块 = 100 万次循环，所有线程合计），GPU 每秒完成多少次推理 |
+| `work_cpu` | 块/秒 | CPU 负载每秒完成多少块（1 块 = 100 万次循环，所有线程合计） |
+| `work_mem` | MB/s | 内存负载每秒拷贝多少 MB |
+| `work_ml` | 次/秒 | Core ML 负载每秒推理多少次（GPU 还是 Neural Engine 看阶段名） |
 
-功率和电压都来自 SMC 传感器，每秒读一次。各路电源轨对应哪个部件，是用阶跃负载对出来的，依据见 [docs/power.md](../docs/power.md)。
+这些列由 [tools/powerbench](../docs/powerbench.md) 生成。功率和电压都来自 SMC 传感器，每秒读一次。各路电源轨对应哪个部件，是用阶跃负载对出来的，依据见 [docs/power.md](../docs/power.md)。
 
 **`m_*` 和 `pmp_*` 是芯片按模型算出来的，不是实测，只作对照。** M5 上高负载时，它们比电源轨实测高两到三成多，见 docs/power.md 的“CLPC 隐藏能耗通道”一节。

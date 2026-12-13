@@ -4,6 +4,27 @@
 
 ![看板截图](docs/screenshot.png)
 
+## M1 与 M5 实测对比
+
+两台都是 MacBook Air，读的都是 SMC 的功率传感器（不是芯片自报的模型值），不需要 root。
+
+| 项目 | M1（MacBook Air 2020） | M5（MacBook Air 13） |
+|---|---|---|
+| 整机：空闲 / CPU 全核跑满 / GPU 跑满（W） | 没测 | 5.2 / 22.7 / 17.2（用电池、冷机；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） |
+| 整机：CPU+GPU 同时跑满 | 没测 | 峰值约 34 W（持续 2–3 秒），前 90 秒 24–26 W，3 分钟时降到 16 W（还在降） |
+| 1 个 / 4 个 P 核跑满（P 核电源轨） | 3.1 / 6.2 W | 3.8 / 9.8 W |
+| GPU 跑满（GPU 电源轨） | 6.06 W（Metal 计算） | Core ML：刚开始约 14 W，一分钟内降到约 9.5 W（热压力仍是 Nominal），90 秒平均 10.0 W；两台负载不同，不能直接比 |
+| 屏幕（主轨之外），亮度 0% / 100% | 1.62 / 4.43 W（含无线约 0.6 W；两遍标定相差 3.2 / 2.7 W，只当量级看） | 0.88 / 4.74 W |
+| Wi-Fi + 蓝牙空闲 | 约 0.60 W，不走主轨（Broadcom BCM4378） | 各不超过约 0.2 W，在主轨上（苹果 N1） |
+| 内存 | 98 GB/s 拷贝比纯计算多 2.07 W | 约 0.2 W + 每 GB/s 44 mW |
+| SSD 持续读写 | 闪存轨 1.0–1.1 W，控制器等另约 1.8 W | 没有 SSD 的电流传感器；直读、直写时“主轨其余”多 3.2–3.9 W（含内存和转换损耗） |
+| 满载降频 | 没测 | CPU 单独满载约 4 分钟后 P 簇降到约四成；CPU+GPU 同时满载时，头一分半 GPU 被压得多，95 秒进入 Heavy 后改为主要压 CPU |
+| 合盖睡眠 | 没测 | 约 0.13–0.17 W |
+| 最可信的整机读数 | `PSTR`（和电量计相差 0.07 W 以内）；`PPBR` 有 1.5–2.5 W 的零点偏置 | `PSTR`（和电量计相差 ±0.31 W 以内） |
+
+- 每瓦性能两台还没有用同一个负载比过；“没测”的项和统一负载的做法见 [docs/todo.md](docs/todo.md) 和 [docs/powerbench.md](docs/powerbench.md)。
+- 出处：M5 见 [docs/power.md](docs/power.md)、[docs/thermal.md](docs/thermal.md) 和 [data/m5](data/m5/20261213_cpu-gpu-fullload.md)；M1 见 [chips/m1/profile.json](chips/m1/profile.json) 和 `MacBookM1` 分支（屏幕标定在那里的 `power_calib.json`）。逐秒原始数据在 [data/](data/README.md)。
+
 ## 页面分哪几块
 
 页面从上到下是四个模块，每个都可以点标题整体折叠，折叠状态会记住。
@@ -99,3 +120,4 @@ python3 server.py
 - [核的微架构与对照实验](docs/microarch.md)：指令吞吐、乱序窗口、CPU / GPU / Neural Engine 对比。
 - [待办实验](docs/todo.md)：还没做的实验，比如芯片能耗模型为什么比实测偏高。
 - [实测数据](data/README.md)：逐秒原始数据的目录约定和 CSV 列的含义。
+- [整机功耗实验脚本](docs/powerbench.md)：M1、M5 用同一套负载和条件做功耗实验（满载、模型对照、冷热机、内存带宽、每焦耳工作量）。
