@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import appinfo
 import attrib
+import dailylog
 import chips
 import persist
 import collector
@@ -333,6 +334,7 @@ if __name__ == "__main__":
     thermal.start(args.thermal_interval)
     power.start(args.thermal_interval)
     attrib.start(args.thermal_interval)         # 逐进程的 GPU 时间，和功耗用同一个间隔      # 和散热面板用同一个间隔，两张图的时间轴对得上
+    dailylog.start()                            # 每分钟一行的日常用电日志，写到 run/daily/，保留 30 天
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
