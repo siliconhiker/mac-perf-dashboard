@@ -1180,7 +1180,6 @@ function pwSummary(){
   const pills = [
     `<span class="pill">磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b></span>`,
     `<span class="pill">网络 <b>${v('net').toFixed(1)} MB/s</b></span>`,
-    v('m_dram') ? `<span class="pill">内存模型对照 <b>${v('m_dram').toFixed(2)} W</b></span>` : '',
     `<span class="hint">鼠标停在格子上看完整数值</span>`,
   ].filter(Boolean).join('');
   let noteRows = '';
