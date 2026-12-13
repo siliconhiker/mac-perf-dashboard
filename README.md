@@ -41,6 +41,8 @@ python3 server.py
 | `--interval` | 30 | App 表的采样间隔（秒），调小看得更细，开销也更大 |
 | `--thermal-interval` | 5 | 散热和功耗的采样间隔（秒） |
 
+默认参数下，后端加两个采集程序合计约占 1% 个核（2026-12-13 在本机量了 120 秒，页面开着），内存约 50 MB。
+
 两件可选的事：
 
 - **Top-Down 分析需要 root。** 另开一个终端编译并运行 PMU 采集器，页面里 4.3 会自动从提示变成图表：
@@ -50,7 +52,7 @@ python3 server.py
   sudo ./pmu_helper run/pmu.json 2
   ```
 
-  它运行期间和 Instruments 的 CPU Counters 互斥，Ctrl-C 退出后恢复。
+  它运行期间会占用系统留给电源管理的几个计数器，和 Instruments 的 CPU Counters 互斥，Ctrl-C 退出后恢复。`./pmu_helper --check` 不需要 root，可以先检查本机的事件名能否解析。
 
 - **屏幕功耗标定。** 想把“其他”那一格和屏幕亮度对上，用电池、拔掉外设时跑一次（约 4 分钟，期间会自动调亮度）：
 

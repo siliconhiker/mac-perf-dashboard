@@ -36,7 +36,7 @@ COLS = ["ts", "level",
 TEMPS = {
     "t_p": lambda k: k.startswith("Tp"),                    # P 核附近的管芯传感器，负载一上来几秒内就跟着变
     "t_e": lambda k: k.startswith("Te"),
-    "t_skin": lambda k: k in ("TVS0", "TVS1"),              # 见 README：变化慢，离开 Nominal 时在 42–45 ℃
+    "t_skin": lambda k: k in ("TVS0", "TVS1"),              # 见 docs/thermal.md：变化慢，离开 Nominal 时在 42–45 ℃
     "t_palm": lambda k: k in ("Ts0P", "Ts1P"),
     "t_batt": lambda k: len(k) == 4 and k.startswith("TB") and k.endswith("T"),
 }
