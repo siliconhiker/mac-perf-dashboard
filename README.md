@@ -98,3 +98,4 @@ python3 server.py
 - [给一款新芯片写配置](docs/porting.md)：适配步骤、配置文件的字段、探测脚本。
 - [核的微架构与对照实验](docs/microarch.md)：指令吞吐、乱序窗口、CPU / GPU / Neural Engine 对比。
 - [待办实验](docs/todo.md)：还没做的实验，比如芯片能耗模型为什么比实测偏高。
+- [实测数据](data/README.md)：逐秒原始数据的目录约定和 CSV 列的含义。
