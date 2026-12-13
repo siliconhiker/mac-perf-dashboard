@@ -143,6 +143,17 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid currentColor;margin-left:6px;vertical-align:1px;white-space:nowrap}
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.pwmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 8px}
+.pwmeta .pill{display:inline-flex;align-items:baseline;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--muted)}
+.pwmeta .pill b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.pwmeta .hint{margin-left:auto;font-size:12px;color:var(--muted)}
+.pwnote{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.65;color:var(--muted)}
+.pwnote .row{display:grid;grid-template-columns:86px 1fr;gap:2px 10px;padding:2px 0}
+.pwnote .row+.row{border-top:1px dashed var(--line);margin-top:4px;padding-top:5px}
+.pwnote .k{color:var(--text);font-weight:600;white-space:nowrap}
+.pwnote b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.pwnote .ac{border-left:3px solid var(--sched);padding-left:8px;margin-top:6px;color:var(--text)}
+.pwnote .gap-hi{color:var(--p)}.pwnote .gap-lo{color:var(--cpu)}
 </style>
 </head>
 <body>
@@ -1164,20 +1175,33 @@ function pwSummary(){
   })(tree, 0, 0);
   $('pwTree').style.height = D * RH + 'px';
   $('pwTree').innerHTML = cells;
-  $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上“其他”这一格应为 ${exp.toFixed(1)} W）`) +
-    ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
-    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标停在格子上看完整数值' +
-    (ac ? '<br>现在接着电源：整机读的是 <code>PSTR</code>，在适配器输入一侧量的，所以“其他”里多了一份输入端的转换损耗，负载越大越多（实测整机 6 W 时可以忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）。正在给电池充电时这棵树没有验证过。' : '') +
-    (base == null || exp == null ? '' : (() => {
-      if (isM1) {
-        const gap = off - exp;
-        return `<br>注：“其他”是整机（<code>PSTR</code>）减去主电源轨（和 USB-C 向外供电）的实测差值，包含屏幕和无线模块（M1 实测 <code>BCM4378</code> Wi-Fi+蓝牙走主轨之外：双开空闲约 0.60 W，仅开蓝牙约 0.27 W，双关可完全省掉）。按本机亮度标定（双开无线下测得），当前亮度下预期约 ${exp.toFixed(2)} W（其中亮度 0% 时底数 ${base.toFixed(2)} W，含约 0.60 W 无线待机、约 1.0 W 面板电子；随亮度增加约 ${(exp - base).toFixed(2)} W），当前实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W（无线收发、关无线、键盘背光或读数波动会体现在这个差里）。`;
-      }
-      const scr = exp - OFF_DARK_W, gap = off - scr;
-      return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定估算，当前亮度下屏幕约 ${scr.toFixed(2)} W，` +
-        `其中亮度调到最暗也要 ${(base - OFF_DARK_W).toFixed(2)} W（熄屏对照测得）。实测比这个估算${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
-        `熄屏时这一截是 ${OFF_DARK_W.toFixed(2)} W。它可能是不走主轨的部件在耗电，也可能只是整机读数偏高：三个整机读数里电池放电功率最高，用另两个算，熄屏后剩下的分别是约 0.15 W 和约 0 W。没有外部功率计分不开，标定后的漂移也混在里面。键盘背光也算在这一格：调到最亮时多 0.5–0.6 W（2026-12-11 实测），开着它时这个差会相应变大。`;
-    })());
+  const pills = [
+    `<span class="pill">亮度 <b>${bright == null ? '–' : Math.round(bright * 100) + '%'}</b>${exp == null ? '' : `<span>标定预期 ${exp.toFixed(1)} W</span>`}</span>`,
+    `<span class="pill">磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b></span>`,
+    `<span class="pill">网络 <b>${v('net').toFixed(1)} MB/s</b></span>`,
+    v('m_dram') ? `<span class="pill">内存模型对照 <b>${v('m_dram').toFixed(2)} W</b></span>` : '',
+    `<span class="hint">鼠标停在格子上看完整数值</span>`,
+  ].filter(Boolean).join('');
+  let noteRows = '';
+  if (base != null && exp != null) {
+    if (isM1) {
+      const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
+      const gtxt = `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W`;
+      noteRows =
+        `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gtxt}</b>（0% 底数 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。</div></div>` +
+        `<div class="row"><span class="k">底数构成</span><div>M1 实测无线芯片 <code>BCM4378</code> 走主轨之外：Wi-Fi+蓝牙双开空闲约 <b>0.60 W</b>（仅蓝牙 <b>0.27 W</b>，双关可归零）；0% 亮度标定底数 <b>${base.toFixed(2)} W</b> 含无线待机约 <b>0.60 W</b> 与面板驱动约 <b>1.0 W</b>。</div></div>` +
+        `<div class="row"><span class="k">偏差来源</span><div>无线收发、关闭无线、键盘背光或短时读数波动，都会直接体现在实测与标定的差值中。</div></div>`;
+    } else {
+      const scr = exp - OFF_DARK_W, gap = off - scr, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
+      noteRows =
+        `<div class="row"><span class="k">「其他」口径</span><div>整机减去主电源轨与 USB-C 向外供电，主要为屏幕。按亮度标定估算当前屏幕约 <b>${scr.toFixed(2)} W</b>（最暗仍需 <b>${(base - OFF_DARK_W).toFixed(2)} W</b>），实测较估算 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>。</div></div>` +
+        `<div class="row"><span class="k">熄屏残余</span><div>熄屏对照剩余 <b>${OFF_DARK_W.toFixed(2)} W</b>（可能为不走主轨的部件，或 <code>PPBR</code> 相对另两个整机读数偏高）；键盘背光最亮约多 <b>0.5–0.6 W</b>。</div></div>`;
+    }
+  }
+  const acNote = ac ? `<div class="ac">当前接电源：整机读 <code>PSTR</code>（适配器输入侧），“其他”中额外包含输入端转换损耗（整机 6 W 时可忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）；电池充电状态未验证。</div>` : '';
+  $('pwCtx').className = '';
+  $('pwCtx').style.margin = '0';
+  $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
 
   const rk = PW.railKeys;
   const named = new Set([...Object.values(rk), ...(PW.memKeys || [])]), rails = Object.entries(PW.rails || {}).filter(([k]) => /^P[PR].[bl]$/.test(k) && k !== 'PPBR' && !named.has(k)).sort((a, b) => b[1] - a[1]);
