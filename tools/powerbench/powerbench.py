@@ -166,8 +166,10 @@ class Sampler:
             m = re.search(r'"AppleRawCurrentCapacity"=(\d+)', o)
             v = re.search(r'^\s*\|\s*"Voltage" = (\d+)', o, re.M)
             a = re.search(r'^\s*\|\s*"ExternalConnected" = (\w+)', o, re.M)
+            pct = re.search(r'^\s*\|\s*"CurrentCapacity" = (\d+)', o, re.M)
             self.B = dict(raw_mah=int(m.group(1)) if m else None, batt_v=int(v.group(1)) / 1000 if v else None,
-                          ac=(1 if a.group(1) == "Yes" else 0) if a else None)
+                          ac=(1 if a.group(1) == "Yes" else 0) if a else None,
+                          pct=int(pct.group(1)) if pct else None)
             time.sleep(5)
 
     def _power(self):
@@ -235,6 +237,10 @@ def _readint(path):
 
 
 # ---- 负载和阶段 --------------------------------------------------------------
+class LowBattery(Exception):
+    pass
+
+
 class Runner:
     def __init__(self, sampler, model, args):
         self.s, self.model, self.args = sampler, model, args
@@ -252,6 +258,9 @@ class Runner:
         raise ValueError(kind)
 
     def stage(self, rep, name, secs, loads=()):
+        pct = self.s.B.get("pct")
+        if loads and self.args.min_battery and pct is not None and self.s.B.get("ac") == 0 and pct < self.args.min_battery:
+            raise LowBattery(f"电量 {pct}%，低于 {self.args.min_battery}%，停在第 {rep} 遍 {name} 之前")
         self.s.set_phase(name, rep)
         print(time.strftime("%X"), f"第 {rep} 遍", name, f"{secs:.0f} 秒", flush=True)
         ps = [subprocess.Popen(self.cmd(kind, secs, **kw), stdout=subprocess.PIPE, text=True, start_new_session=True)
@@ -364,18 +373,29 @@ def plan_perfw(r, rep):
         r.stage(rep, name, 600, loads)
     r.stage(rep, "recover", 30)
 
+def plan_gpushare(r, rep):
+    """CPU+GPU 同时满载时 GPU 功率低，是限功率、芯片温度，还是 Core ML 提交命令的线程抢不到核（GPU 饿着）。"""
+    temp = r.args.gap_temp
+    for name, loads in (("gpu", [ML("gpu")]), (f"fg{N_ALL}_gpu", [CPU(N_ALL), ML("gpu")]),
+                        (f"fg{N_ALL - 2}_gpu", [CPU(N_ALL - 2), ML("gpu")]), (f"bg{N_ALL}_gpu", [CPU(N_ALL, qos="bg"), ML("gpu")])):
+        r.gap(rep, 40, temp)
+        r.stage(rep, name, 60, loads)
+    r.stage(rep, "recover", 30)
+
 MODES = {
     "fullload": (plan_fullload, "空闲 30 → 全核 CPU 90 → 空闲 30 → GPU 90 → 空闲 30 → CPU+GPU 180 → 恢复 60 秒", True),
     "model":    (plan_model, "测量 A：空闲、1 核、全部 P 核、全部核、4 线程拷内存、GPU、ANE、CPU+GPU，各 60 秒，比模型值和实测", True),
     "pcores":   (plan_pcores, "测量 B：1…N 个 P 核线程、1…N 个后台 QoS 线程（E 核），各 60 秒，看比值随电流、电压的变化", True),
     "coldhot":  (plan_coldhot, "测量 C：冷机 P 核满载 60 秒 → CPU+GPU 加热 300 秒 → 热机同样负载 60 秒", True),
     "membw":    (plan_membw, "内存带宽阶梯：1 线程、4 线程，拷贝占空比 0/25/50/75/100%，各 20 秒", False),
+    "gpushare": (plan_gpushare, "GPU 是否被 CPU 挤得饿着：GPU 单独、全部核+GPU、留 2 个核+GPU、全部核后台 QoS+GPU，各 60 秒", True),
     "perfw":    (plan_perfw, "固定工作量：1 核、全部核、GPU、ANE 各做完同样多的活，比时间和焦耳", True),
 }
 CHECKS = {"cpu": CHECK_ALL, "p1": CHECK_P, f"p{N_P}": CHECK_P, "all": CHECK_ALL, "gpu": CHECK_GPU, "ane": CHECK_ANE,
           "cpu_gpu": {**CHECK_ALL, **CHECK_GPU}, "cold": CHECK_P, "hot": CHECK_P, "heat": {**CHECK_ALL, **CHECK_GPU},
           "w_cpu1": CHECK_P, f"w_cpu{N_ALL}": CHECK_ALL, "w_gpu": CHECK_GPU, "w_ane": CHECK_ANE,
-          **{f"p{n}": CHECK_P for n in range(1, N_P + 1)}, **{f"bg{n}": CHECK_BG for n in range(1, N_E + 1)}}
+          **{f"p{n}": CHECK_P for n in range(1, N_P + 1)}, **{f"bg{n}": CHECK_BG for n in range(1, N_E + 1)},
+          f"fg{N_ALL}_gpu": {**CHECK_ALL}, f"fg{N_ALL - 2}_gpu": {}, f"bg{N_ALL}_gpu": {}}
 
 
 # ---- 汇总 ------------------------------------------------------------------
@@ -469,6 +489,16 @@ def summarize(mode, rows, meta, log, path_md):
         for name, d in stats.items():
             for rep, s in d.items():
                 L.append(f"| {rep} | {name} | {fmt(s['work_mem'], 0)} | {fmt(s['bw'], 1)} | {fmt(s['mem'])} | {fmt(s['m_mem'])} |")
+    if mode == "gpushare":
+        L += ["", "## GPU 是否被 CPU 挤得饿着", "",
+              "怎么读：留 2 个核（fg…）或把计算线程设成后台 QoS（bg…）之后，GPU 的功率和每秒推理次数如果回到接近单独跑（gpu）的水平，说明全部核满载时 GPU 是被挤得饿着；如果仍然低，说明是被限了功率或温度。",
+              "", "| 遍 | 组 | GPU 忙碌 | GPU 轨 W | GPU GHz | 每秒推理 | P 核 W | P 簇 GHz | P 簇忙 | E 簇忙 | P 核 ℃ |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for (rep, name), rs in segs:
+            if name == "recover":
+                continue
+            b = rs[DROP:] if len(rs) > DROP + 3 else rs
+            L.append(f"| {rep} | {name} | {fmt(mean(b, 'gpu_busy'))} | {fmt(mean(b, K_GPU))} | {fmt(mean(b, 'gpu_freq'), 3)} | {fmt(mean(b, 'work_ml'), 1)} | "
+                     f"{fmt(mean(b, K_P))} | {fmt(mean(b, 'p_freq'))} | {fmt(mean(b, 'p_busy'))} | {fmt(mean(b, 'e_busy'))} | {fmt(mean(b, 't_pcore'), 0)} |")
     if mode == "perfw":
         L += ["", "## 固定工作量（焦耳 = 整段平均整机功率 × 负载程序量的用时）", "", "| 遍 | 阶段 | 用时 s | 整机焦耳 J | 平均 W |", "|---|---|---|---|---|"]
         took = {}
@@ -545,6 +575,7 @@ def main():
     ap.add_argument("--gap-temp", type=float, default=60, help="两段之间等 P 核降到这个温度以下，℃（默认 60）")
     ap.add_argument("--brightness", type=float, help="把屏幕亮度固定成这个值（0–1），结束后恢复")
     ap.add_argument("--allow-ac", action="store_true", help="接着电源也照跑（默认只警告）")
+    ap.add_argument("--min-battery", type=int, default=30, help="用电池时电量低于这个百分比就停（默认 30，0 = 不管）")
     ap.add_argument("--quick", action="store_true", help="试跑：不冷却，每段缩短到 4 秒，只跑 1 遍")
     a = ap.parse_args()
     if a.list or not a.mode:
@@ -612,14 +643,23 @@ def main():
             plan(r, rep)
         s.set_phase("done", 0)
         time.sleep(1.5)
+    except LowBattery as e:
+        stopped = str(e)
+        print(stopped, flush=True)
+        cond["中途停止"] = stopped
     finally:
         r.kill_all()
         s.stop()
         if old_bright is not None and old_bright == old_bright:
             subprocess.run([power.HELPER, "--brightness", str(old_bright)], capture_output=True)
     cond["结束时电量"] = f"{s.B.get('raw_mah')} mAh"
+    if "中途停止" in cond:
+        summarize(a.mode, s.rows, {"chip": f"{HW.get('chip')}", "chip_dir": chip, "cond": cond}, r.log, base + ".md")
+        left = leftovers()
+        print("遗留进程：" + (str(left) if left else "没有"))
+        sys.exit(3)
     cond["机器摆放、室温、后台负载"] = "（跑的人手动补上）"
-    meta = {"chip": f"{HW.get('chip')}", "chip_dir": {"t8142": "m5", "t8103": "m1"}.get(chip, chip), "cond": cond}
+    meta = {"chip": f"{HW.get('chip')}", "chip_dir": chip, "cond": cond}
     summarize(a.mode, s.rows, meta, r.log, base + ".md")
     left = leftovers()
     print("完成。", base + ".csv", base + ".md", sep="\n  ")
