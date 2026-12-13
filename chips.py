@@ -11,7 +11,10 @@ verifiedModels：机型不在里面时照样用这份配置，但页面上会提
     unverified   有这款 SoC 的配置，但不是在这个机型上对出来的
     unsupported  没有配置：只显示不依赖芯片的部分，功耗不拆到部件
 
+目录名用芯片名（m1、m5；以后的 M1 Pro、M5 Pro 这类不同芯片用 m1-pro、m5-pro），平台名只写在配置的 platforms 里。
+
 调试用：环境变量 DASH_PLATFORM / DASH_MODEL 可以冒充别的芯片和机型（只影响选哪份配置，传感器读的还是本机的）。
+DASH_PLATFORM 写平台名（t8103）或目录名（m1）都行。
 """
 import ctypes
 import json
@@ -65,7 +68,9 @@ def _load():
                 p = json.load(f)
         except (OSError, ValueError):
             continue
-        if PLATFORM and PLATFORM in [x.lower() for x in p.get("platforms", [])]:
+        # 平台名（系统报的 t8103 这类编号）匹配 platforms；冒充时也可以直接写目录名或 id（m1、m5）
+        if PLATFORM and (PLATFORM in [x.lower() for x in p.get("platforms", [])]
+                         or (FAKED and PLATFORM in (name.lower(), str(p.get("id", "")).lower()))):
             return p, os.path.join(CHIPS_DIR, name)
     return None, None
 

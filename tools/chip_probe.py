@@ -209,7 +209,9 @@ def main():
     if not chips.PLATFORM:
         print("读不到平台名，没有写配置草稿。")
         return
-    out = os.path.join(chips.CHIPS_DIR, chips.PLATFORM, "profile.json")
+    # 目录名和 id 用芯片名：“Apple M5 Pro” -> m5-pro；品牌名读不到时退回平台名
+    slug = re.sub(r"[^0-9a-z]+", "-", chips.BRAND.lower().replace("apple", "")).strip("-") or chips.PLATFORM
+    out = os.path.join(chips.CHIPS_DIR, slug, "profile.json")
     if os.path.exists(out):
         print(f"{os.path.relpath(out, ROOT)} 已经有了，没有覆盖。对照上面的表核对它即可。")
         return
@@ -220,7 +222,7 @@ def main():
                "note": "{{keys:" + b + "}}。" + f"chip_probe 草稿（{today}）：" + next((n for n in notes if n.startswith(names[b].split(' ')[0])), "")}
               for b, ks in guess.items()]
     draft = {
-        "schema": 1, "id": chips.PLATFORM, "name": chips.BRAND, "platforms": [chips.PLATFORM],
+        "schema": 1, "id": slug, "name": chips.BRAND, "platforms": [chips.PLATFORM],
         "verifiedModels": [], "draftFor": chips.MODEL,
         "verifiedOn": f"还没有核对。chip_probe 在 {chips.MODEL} 上生成的草稿，{today}",
         "keys": {"total": ["PSTR", "PPBR"] if have_total else ["PPBR"], "main": "PMVC", "acInput": "PDTR", "battery": "PPBR"},

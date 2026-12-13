@@ -1,6 +1,6 @@
 # 整机功耗分解
 
-本文说明功耗分解里每一块是怎么来的、做过哪些实验。实验都是在 M5 的 MacBook Air 上做的，结论记在 [`chips/t8142/profile.json`](../chips/t8142/profile.json) 里；M1 的对应关系和依据在 [`chips/t8103/profile.json`](../chips/t8103/profile.json)，别的芯片怎么适配见 [porting.md](porting.md)。按页面现在的做法写，被后来的实验推翻的说法已经删掉。回到 [README](../README.md)。
+本文说明功耗分解里每一块是怎么来的、做过哪些实验。实验都是在 M5 的 MacBook Air 上做的，结论记在 [`chips/m5/profile.json`](../chips/m5/profile.json) 里；M1 的对应关系和依据在 [`chips/m1/profile.json`](../chips/m1/profile.json)，别的芯片怎么适配见 [porting.md](porting.md)。按页面现在的做法写，被后来的实验推翻的说法已经删掉。回到 [README](../README.md)。
 
 ## 整机功耗分解
 

@@ -1098,7 +1098,7 @@ function pwApplyProfile(){
       `功耗只能给到整机、主电源轨和各路电源轨的原始读数，不能拆到 P 核、GPU、内存这些部件：电源轨和部件的对应关系苹果没有公开，每款芯片都要实测一遍。` +
       `Overview、各 App、热压力等级和频率用的是通用接口，照常显示。现有配置：${(chip.known || []).map(k => `<code>${esc(k)}</code>`).join('、') || '无'}。` +
       `<ol><li>在项目目录运行 <code>python3 tools/chip_probe.py</code>（约 3 分钟，会依次跑满 P 核、E 核、内存、磁盘，记录每一路电源轨的变化）。</li>` +
-      `<li>它会打印哪一路跟着哪种负载动，并在 <code>chips/${esc(chip.platform || 'tXXXX')}/profile.json</code> 写一份草稿。</li>` +
+      `<li>它会打印哪一路跟着哪种负载动，并在 <code>chips/&lt;芯片名&gt;/profile.json</code>（比如 <code>chips/m5-pro/</code>）写一份草稿。</li>` +
       `<li>对照 <code>docs/porting.md</code> 核对草稿，重启服务。屏幕部分再跑一次 <code>python3 power_calib.py</code>。</li></ol>`;
   } else if (chip.support === 'unverified' && !(chip.verified_models || []).length){
     el.hidden = false;

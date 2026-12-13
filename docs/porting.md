@@ -2,7 +2,7 @@
 
 回到 [README](../README.md)。
 
-看板启动时读本机 SoC 的平台名（M5 是 `t8142`，M1 是 `t8103`），在 `chips/` 下找 `platforms` 里有这个名字的配置。找到了就按配置把功耗拆到部件；找不到就只显示不依赖芯片的部分。代码里没有按芯片名字写的分支，适配一款新芯片只需要加一个目录，不用改代码。
+看板启动时读本机 SoC 的平台名（M5 是 `t8142`，M1 是 `t8103`），在 `chips/` 下找 `platforms` 里有这个名字的配置。目录名用芯片名（`chips/m1`、`chips/m5`；以后 M1 Pro、M5 Pro 这类不同的芯片用 `m1-pro`、`m5-pro`），平台名只写在配置的 `platforms` 里，目录名不参与匹配。找到了就按配置把功耗拆到部件；找不到就只显示不依赖芯片的部分。代码里没有按芯片名字写的分支，适配一款新芯片只需要加一个目录，不用改代码。
 
 ## 三种状态
 
@@ -30,7 +30,7 @@
    python3 tools/chip_probe.py --gpu-cmd "你的命令"
    ```
 
-3. **核对草稿。** 脚本在 `chips/<平台名>/profile.json` 写了一份草稿（已经有配置时不覆盖），原始数据在 `run/chip_probe.json`。对照打印出来的表逐项看：
+3. **核对草稿。** 脚本在 `chips/<芯片名>/profile.json`（比如 `chips/m5-pro/`）写了一份草稿（已经有配置时不覆盖），原始数据在 `run/chip_probe.json`。对照打印出来的表逐项看：
    - P 核那一路应该只在 P 核有活时涨，跑 E 核时不动；E 核反过来。
    - 内存那几路应该在拷内存时涨、纯计算时不动。脚本用“拷内存比 1 个 P 核空转多出来的部分”来找，最好再用更大的内存负载复核一遍。
    - 缓存那一路是猜的，证据最弱，拿不准就从 `blocks` 里删掉，它会留在“其他部件”里。
@@ -48,14 +48,14 @@
 
 6. **把机型加进 `verifiedModels`，重启服务。** 机型名是 `sysctl -n hw.model` 的输出。
 
-不想在真机上反复重启时，可以用环境变量冒充别的芯片来看页面，比如 `DASH_PLATFORM=t8103 DASH_MODEL=MacBookAir10,1 python3 server.py --port 8766`。这只影响选哪份配置，传感器读的还是本机的。
+不想在真机上反复重启时，可以用环境变量冒充别的芯片来看页面，比如 `DASH_PLATFORM=m1 DASH_MODEL=MacBookAir10,1 python3 server.py --port 8766`。`DASH_PLATFORM` 写平台名（`t8103`）或目录名（`m1`）都行。这只影响选哪份配置，传感器读的还是本机的。
 
 ## 配置里有什么
 
 一个目录一款芯片：
 
 ```
-chips/t8142/
+chips/m5/
   profile.json     配置本身
   perf.html        “性能剖析”里系统架构、内存基准两节的图文（可选，没有就用通用的那份）
   bench/*.json     在验证过的那台机器上测的基准结果（可选；本机点“重新测量”的结果在 run/bench/，优先用）
@@ -89,7 +89,7 @@ chips/t8142/
 - `{{keys:dram}}`：这一块对应的 SMC 键。
 - `[[A||B]]`：A 里的占位符都有值时用 A，否则用 B，B 可以省略。
 
-现成的两份配置（[`chips/t8142/profile.json`](../chips/t8142/profile.json)、[`chips/t8103/profile.json`](../chips/t8103/profile.json)）可以当例子。
+现成的两份配置（[`chips/m5/profile.json`](../chips/m5/profile.json)、[`chips/m1/profile.json`](../chips/m1/profile.json)）可以当例子。
 
 ## 只有部分芯片有的数据
 
