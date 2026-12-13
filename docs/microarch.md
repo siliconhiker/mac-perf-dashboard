@@ -1,10 +1,10 @@
 # 核的微架构与对照实验
 
-本文是从 README 拆出来的详细说明，实验记录保持原样。回到 [README](../README.md)。
+本文是核的微架构实测和几组对照实验的记录。回到 [README](../README.md)。
 
 ## 核的微架构（实测）
 
-`bench/uarch.c` 加上 `gen_uarch.py` 生成的手写汇编，测两种核的流水线宽度、各类执行单元的吞吐和乱序窗口。结果存在 `bench/uarch.json`，架构卡片里的 P 核图、E 核图和对比表都从它读。
+`bench/uarch.c` 加上 `gen_uarch.py` 生成的手写汇编，测两种核的流水线宽度、各类执行单元的吞吐和乱序窗口。结果存在 `bench/uarch.json`，页面“性能剖析”里“系统和微架构”的 P 核图、E 核图和对比表都从它读。
 
 ```bash
 cd bench && python3 gen_uarch.py && clang -O2 -o uarch uarch.c uarch_asm.S && ./uarch > uarch.json

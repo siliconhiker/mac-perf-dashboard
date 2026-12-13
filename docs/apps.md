@@ -1,6 +1,6 @@
 # App 表格：数据来源、判定规则和已验证的事实
 
-本文是从 README 拆出来的详细说明，实验记录保持原样。回到 [README](../README.md)。
+本文说明 App 表格各列的数据来源、瓶颈判定规则，以及在本机验证过的事实。回到 [README](../README.md)。
 
 ## 每一行是什么
 
@@ -38,7 +38,7 @@
 - `pmu_helper` 的 root 路径已由用户 sudo 运行通过（2026-11-30）：10 个事件在 10 个核上都有读数。P 簇 IPC 约 2.0、E 簇约 1.1，和逻辑核 6–9 是 P 核的判断一致。
 - `PL2_CACHE_MISS_LD` 在 E 核上恒为 0，在 P 核上正常，说明这个事件 E 核没有实现；页面上 E 簇的 L2 一栏显示为缺失。
 
-- 分支误预测代价：P 核约 18 周期，E 核约 14 周期。`bench/bench.c` 里同一段循环，分支方向固定时 P 核 4.0 周期/次、E 核 6.1；方向随机（50% 误预测）时 P 核 12.9、E 核 13.1。差值除以误预测次数就是代价，top-down 面板按这两个数折算“误预测”份额。
+- 分支误预测代价：P 核约 18 周期，E 核约 14 周期。`bench/bench.c` 里同一段循环，分支方向固定时 P 核 4.0 周期/次、E 核 6.1；方向随机（50% 误预测）时 P 核 12.9、E 核 13.1。差值除以误预测次数就是代价，Top-Down 分析按这两个数折算“误预测”份额。
 - 访存停顿的代价按周期算，P 核和 E 核差不多：在 512 MB 的随机环上追指针，P 核 388 周期/次（4.4 GHz，约 87 ns），E 核 340 周期/次（1.6 GHz，约 210 ns）。E 核是在后台 QoS 下测的，没法在默认 QoS 下把进程固定到 E 核。
 - `xctrace list templates` 里有 CPU Counters、Processor Trace、System Trace、Time Profiler 等模板；`powermetrics` 不带 sudo 会直接报 “must be invoked as the superuser”。
 
