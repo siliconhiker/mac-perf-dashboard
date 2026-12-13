@@ -1197,11 +1197,15 @@ function pwSummary(){
       ], {sub: 'CPU、GPU、内存……'}),
       leaf('rest', '主轨其余', {sub: 'SSD、无线、转换损耗'}),
     ], {sub: 'SoC、内存、SSD、无线'}),
-    v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
-    // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-    usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
-    acLoss > 0.01 && node('电源输入损耗', acLoss, 'g', null, {col: col('off'), sub: '接电源时输入端的转换损耗，按整机功率估算'}),
-    node('其他', off, 'd', null, {col: col('off'), sub: '不走主电源轨的部分，主要是屏幕'}),
+    // 主轨之外的几块收在一个父格里：整机 − 主轨是实测的差值，下面再分 USB-C 供电（实测）、两份估算的损耗和剩下的“其他”。
+    // 只有“其他”一块时（用电池、没接设备）不套这一层
+    (outside => outside.length > 1 ? node('主轨之外', v('usb') + usbLoss + acLoss + off, 'd', outside, {sub: '整机减去主电源轨'}) : outside[0])([
+      v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
+      usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
+      acLoss > 0.01 && node('电源输入损耗', acLoss, 'g', null, {col: col('off'), sub: '接电源时输入端的转换损耗，按整机功率估算'}),
+      // 屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
+      node('其他', off, 'd', null, {col: col('off'), sub: '不走主电源轨的部分，主要是屏幕'}),
+    ].filter(Boolean)),
   ], {sub: `PSTR，最近 30 秒平均${ac ? '，接着电源' : ''}`});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
@@ -1306,7 +1310,7 @@ function pwTreeHover(ev){
     row('占整机', `${(100 * n.w / PW.total).toFixed(1)}%`) +
     (n.parent && n.parent.path && n.parent.path.includes('›') ? row(`占“${esc(n.parent.name)}”`, `${(100 * n.w / Math.max(1e-9, n.parent.w)).toFixed(1)}%`) : '') +
     (n.sub ? row('包括', esc(n.sub)) : '') +
-    (n.tag ? row('来源', {m: '传感器实测', d: '两个实测量相减', i: '功率实测，这一路给谁供电是按负载推断的', x: '亮度标定', e: '芯片自报的模型值'}[n.tag] || '') : '') +
+    (n.tag ? row('来源', {m: '传感器实测', d: '两个实测量相减', i: '功率实测，这一路给谁供电是按负载推断的', x: '亮度标定', e: '芯片自报的模型值', g: '没有传感器，按实测过的规律估算'}[n.tag] || '') : '') +
     '</dl><div class="tp" style="margin:6px 0 0">最近 30 秒的平均，每 5 秒更新</div>';
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
