@@ -1156,6 +1156,9 @@ function pwDraw(){
 // 亮度调到最暗、屏幕还亮着时屏幕本身的功率，2026-12-11 熄屏对照测得（标定曲线亮度 0 那一点减去熄屏时的读数）。
 // 整机改用 PSTR 之后，熄屏时“其他”约为 0，标定曲线亮度 0 那一点就是这个数
 const SCREEN_MIN_W = 0.88;
+// “主轨其余”里不随 SoC 负载变的基础开销。2026-12-13 用 6 小时历史里磁盘安静的点拟合：主轨其余 ≈ 1.1 + 0.39 ×（有读数各路之和），
+// R² 0.70，散布约 ±0.5 W；截距是外推值，只当量级看
+const REST_BASE_W = 1.1;
 
 function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
@@ -1215,6 +1218,7 @@ function pwSummary(){
     // M5：“其他”基本只有屏幕（熄屏≈0）；无线芯片 N1 在主轨上，写进“主轨其余”的构成
     const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
     const span = PW.calib.points[PW.calib.points.length - 1][1] - base;
+    const rest = v('rest');
     noteRows =
       `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。整机读数本身有约 ±0.3 W 的不确定度（库仑计对照）。</div></div>` +
       `<div class="row"><span class="k">「其他」构成</span><ul class="parts">` +
@@ -1222,11 +1226,14 @@ function pwSummary(){
         `<li><b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较最暗增加约 <b>${(exp - base).toFixed(2)} W</b>（最暗 → 100% 增幅约 <b>${span.toFixed(1)} W</b>，40%–50% 之间有一个台阶）。</li>` +
         `<li><b>键盘背光等小部件</b>：不走主轨的负载落在此处，键盘背光调到最亮约多 <b>0.5–0.6 W</b>。无线芯片不在这里，见下一行。</li>` +
       `</ul></div>` +
-      `<div class="row"><span class="k">「主轨其余」构成</span><div>主电源轨减去各路有读数的部件，当前 <b>${v('rest').toFixed(2)} W</b>。下面是推断，没有单独的传感器，各项分不开：<ul class="parts">` +
-        `<li><b>降压转换损耗</b>：主轨 3.8 V 降到各路核心电压的损耗，SoC 哪块功耗涨它也跟着涨，负载高时是大头。</li>` +
-        `<li><b>无线芯片</b>（苹果 N1，驱动 <code>AppleCentauriAlpha/Beta</code>，在主轨上）：空闲时 Wi-Fi、蓝牙各不超过约 <b>0.2 W</b>，两个都关最多省 <b>0.1–0.3 W</b>，本方法精度约 ±0.1 W，分辨不出确切值。</li>` +
-        `<li><b>SSD</b>：随磁盘读写变化，当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>。</li>` +
-        `<li><b>显示链路与其他外设</b>（推断）：显示输出接口、USB-C/雷电控制器、电源管理芯片等常驻小功耗。</li>` +
+      `<div class="row"><span class="k">「主轨其余」构成</span><div>主电源轨减去各路有读数的部件，当前 <b>${rest.toFixed(2)} W</b> = 基础开销约 <b>${REST_BASE_W.toFixed(1)} W</b> + 随负载部分约 <b>${Math.max(0, rest - REST_BASE_W).toFixed(2)} W</b>。里面的东西没有单独的传感器，下面各项是推断，分不开：<ul class="parts">` +
+        `<li><b>基础开销</b>（约 <b>${REST_BASE_W.toFixed(1)} W</b>，机器醒着就有，不随 CPU、GPU、内存负载变；由历史数据拟合外推，散布约 ±0.5 W）主要是：` +
+          `SoC 里没有单独读数的模块（显示引擎、常开区、片上互连，芯片自报约 <b>0.2–0.3 W</b>）；` +
+          `无线芯片（苹果 N1，驱动 <code>AppleCentauriAlpha/Beta</code>，在主轨上，空闲时 Wi-Fi、蓝牙各不超过约 <b>0.2 W</b>，两个都关最多省 <b>0.1–0.3 W</b>）；` +
+          `SSD 待机（这台 Air 没装这一路的电流检测，读不出来）；` +
+          `主板常驻小部件（电源管理芯片静态电流、USB-C/雷电控制器）；降压转换的固定损耗。</li>` +
+        `<li><b>随负载部分</b>：主要是降压转换损耗，主轨 3.8 V 降到各路核心电压时损失的那一截，SoC 哪块功耗涨它也跟着涨（每多 1 W 约多 <b>0.4 W</b>，负载高了变平）。</li>` +
+        `<li><b>SSD 读写、无线传数据</b>：活跃时自己也会涨，同样算在随负载部分里。当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>，网络 <b>${v('net').toFixed(1)} MB/s</b>。</li>` +
       `</ul></div></div>`;
   }
   const acNote = !ac ? '' : TH.battery && TH.battery.charging
