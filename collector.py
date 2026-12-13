@@ -220,6 +220,10 @@ def memory():
     return {
         "pressure_level": _sysctl_int("kern.memorystatus_vm_pressure_level") & 0xFFFFFFFF,
         "free_gb": (out.get("Pages free", 0) + out.get("Pages speculative", 0)) * PAGE / 2**30,
+        # 可用 = 空闲 + 随时能回收的缓存（文件缓存和可清除内存），和活动监视器“已缓存文件”同一个口径；
+        # File-backed pages 里已经含推测性读入的页，所以这里用不含它的 Pages free
+        "cached_gb": (out.get("File-backed pages", 0) + out.get("Pages purgeable", 0)) * PAGE / 2**30,
+        "available_gb": (out.get("Pages free", 0) + out.get("File-backed pages", 0) + out.get("Pages purgeable", 0)) * PAGE / 2**30,
         "wired_gb": out.get("Pages wired down", 0) * PAGE / 2**30,
         "compressed_gb": out.get("Pages occupied by compressor", 0) * PAGE / 2**30,
         "_pageins": out.get("Pageins", 0), "_pageouts": out.get("Pageouts", 0),
