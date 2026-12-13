@@ -189,15 +189,24 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     </dl>
   </section>
   <section class="card">
-    <h2>内存 · 磁盘 · 网络</h2>
+    <h2>内存</h2>
     <div><span class="big num" id="memPress"></span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt title="空闲内存、压缩器占用、联动内存（wired）">内存 空闲 / 压缩器 / 联动</dt><dd class="num" id="memCap"></dd>
-      <dt title="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
-      <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
+      <dt>空闲</dt><dd class="num" id="memFree"></dd>
+      <dt>压缩器占用</dt><dd class="num" id="memComp"></dd>
+      <dt>联动内存（wired）</dt><dd class="num" id="memWired"></dd>
+      <dt title="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
+      <dt>压缩 / 解压</dt><dd class="num" id="memCd"></dd>
       <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
-      <dt title="系统累计读写字节数求差，最近 30 秒平均">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
-      <dt title="网卡累计收发字节数求差，最近 30 秒平均">网络 IO 下行 / 上行</dt><dd class="num" id="ioNet">–</dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>磁盘 · 网络 IO</h2>
+    <dl class="kv">
+      <dt title="系统累计读字节数求差，最近 30 秒平均">磁盘 读</dt><dd class="num" id="ioDiskR">–</dd>
+      <dt title="系统累计写字节数求差，最近 30 秒平均">磁盘 写</dt><dd class="num" id="ioDiskW">–</dd>
+      <dt title="网卡累计接收字节数求差，最近 30 秒平均">网络 下行</dt><dd class="num" id="ioNetIn">–</dd>
+      <dt title="网卡累计发送字节数求差，最近 30 秒平均">网络 上行</dt><dd class="num" id="ioNetOut">–</dd>
     </dl>
   </section>
   <section class="card">
@@ -524,8 +533,10 @@ function render(s){
   $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
 
   const pr = PRESS[m.pressure_level] || ['未知','--idle'];
-  $('memPress').innerHTML = `<span style="color:var(${pr[1]})">内存压力${pr[0]}</span>`;
-  $('memCap').textContent = `${m.free_gb.toFixed(1)} / ${m.compressed_gb.toFixed(1)} / ${m.wired_gb.toFixed(1)} GB`;
+  $('memPress').innerHTML = `<span style="color:var(${pr[1]})">压力${pr[0]}</span>`;
+  $('memFree').textContent = m.free_gb.toFixed(1) + ' GB';
+  $('memComp').textContent = m.compressed_gb.toFixed(1) + ' GB';
+  $('memWired').textContent = m.wired_gb.toFixed(1) + ' GB';
   $('memCd').textContent = `${(m.compressions_s||0).toFixed(1)} / ${(m.decompressions_s||0).toFixed(1)} MB/s`;
   $('memSwap').textContent = `${(m.swapins_s||0).toFixed(1)} / ${(m.swapouts_s||0).toFixed(1)} MB/s`;
   renderPmu(s.pmu, hw);
@@ -1227,10 +1238,12 @@ function pwSummary(){
   // 树每 5 秒整个重画一次，鼠标停着不动时浮窗也要跟着换成新读数
   if (PW.treeMouse) pwTreeHover(PW.treeMouse);
   const rate = x => x < 10 ? x.toFixed(1) : x.toFixed(0);
-  // 内存带宽和磁盘、网络的分方向速率显示在页面上方“内存 · 磁盘 · 网络”卡片里
+  // 内存带宽和磁盘、网络的分方向速率显示在页面上方的“内存”和“磁盘 · 网络 IO”两张卡片里
   $('ioMem').textContent = v('mem_rd') || v('mem_wr') ? `${rate(v('mem_rd'))} / ${rate(v('mem_wr'))} GB/s` : '–';
-  $('ioDisk').textContent = `${rate(v('disk_r'))} / ${rate(v('disk_w'))} MB/s`;
-  $('ioNet').textContent = `${rate(v('net_in'))} / ${rate(v('net_out'))} MB/s`;
+  $('ioDiskR').textContent = rate(v('disk_r')) + ' MB/s';
+  $('ioDiskW').textContent = rate(v('disk_w')) + ' MB/s';
+  $('ioNetIn').textContent = rate(v('net_in')) + ' MB/s';
+  $('ioNetOut').textContent = rate(v('net_out')) + ' MB/s';
   const pills = [
     `<span class="hint">鼠标停在格子上看完整数值</span>`,
   ].filter(Boolean).join('');
