@@ -72,10 +72,20 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 .clamp{border-left:3px solid var(--sched);padding:6px 10px;margin:0 0 10px;font-size:13px;line-height:1.6}
 code{font:12px ui-monospace,Menlo,monospace;background:var(--track);padding:1px 5px;border-radius:4px}
 details.arch{margin-top:12px}
-details.arch summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px}
-details.arch summary::-webkit-details-marker{display:none}
-details.arch summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
-details.arch[open] summary::before{transform:rotate(90deg)}
+details.arch>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:12px}
+details.arch>summary::-webkit-details-marker{display:none}
+details.arch>summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
+details.arch[open]>summary::before{transform:rotate(90deg)}
+/* 五个大模块：每个可以整体折叠，折叠状态记在 localStorage */
+details.mod{margin-bottom:14px}
+details.mod>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:4px 2px 8px;user-select:none}
+details.mod>summary::-webkit-details-marker{display:none}
+details.mod>summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block}
+details.mod[open]>summary::before{transform:rotate(90deg)}
+details.mod>summary .modt{font-weight:650;font-size:16px}
+details.mod>summary .seg{margin-left:auto}
+details.mod>.grid{margin-bottom:0}details.mod>section.card{margin:0}
+details.mod>details.arch:first-of-type{margin-top:0}
 .sumt{font-weight:650;font-size:15px}
 .arch h3{font-size:14px;margin:22px 0 8px}
 .srcs{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--muted);margin-top:14px}
@@ -178,6 +188,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <span class="sub" id="status">等待第一份采样…</span>
 </header>
 
+<details class="mod" id="mod-overview" open>
+  <summary><span class="modt">1 · Overview</span><span class="sub">计算核心占用，内存、磁盘、网络，功耗、温度与续航</span></summary>
 <div class="grid">
   <section class="card">
     <h2>每核占用 · GPU</h2>
@@ -204,32 +216,22 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     </dl>
   </section>
   <section class="card">
-    <h2>全系统 TOP-DOWN（硬件 PMU）</h2>
-    <div id="pmu"></div>
+    <h2>功耗 · 温度 · 续航</h2>
+    <div><span class="big num" id="ovPower">–</span></div>
+    <dl class="kv" style="margin-top:8px">
+      <dt data-tip="下面“整机功耗与分解”右上角选的时间窗里的平均整机功率。睡眠期间没有采样，只算醒着的时间">平均功率（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovAvg">–</dd>
+      <dt data-tip="同一个时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量</dt><dd class="num" id="ovEnergy">–</dd>
+      <dt data-tip="电量和续航：剩余能量除以最近 1 分钟的平均整机功率；括号里是系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
+      <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
+      <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
+    </dl>
   </section>
 </div>
+</details>
 
-<section class="card" id="thermal">
-  <h2><span>散热与降频</span>
-    <span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
-  <div class="tiles" id="thTiles"></div>
-  <details id="thCurves">
-    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
-    <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
-  </details>
-  <details id="thMore">
-    <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
-  <div class="thcols">
-    <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
-    <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
-  </div>
-  <p class="note">上面几张卡片和下面的功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值；整机功率直接用功耗分解那份每秒读一次的数据，两处是同一个数。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
-  </details>
-</section>
-
+<details class="mod" id="mod-power" open>
+  <summary><span class="modt">2 · 整机功耗与分解</span><span class="sub">整机功率拆到各部件，按时间的变化和跳变归因</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
 <section class="card" id="power">
-  <h2><span>整机功耗分解</span>
-    <span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></h2>
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
   <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" style="cursor:crosshair"></svg>
@@ -246,10 +248,30 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描；<span class="tag g">估算</span>没有传感器，是按实测过的规律算出来的（接电源时的输入损耗、USB-C 升压损耗）。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源、电池不充不放时多出的输入端损耗按估算单独列一格；电池正在充电的情况没有实测过，那时整机和“其他”不可信。</p>
   </details>
 </section>
+</details>
 
+<details class="mod" id="mod-thermal" open>
+  <summary><span class="modt">3 · 散热与降频</span><span class="sub">热压力等级、各簇频率和温度</span><span class="seg" id="thWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
+<section class="card" id="thermal">
+  <div class="tiles" id="thTiles"></div>
+  <details id="thCurves">
+    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
+    <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
+  </details>
+  <details id="thMore">
+    <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
+  <div class="thcols">
+    <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
+    <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
+  </div>
+  <p class="note">上面几张卡片和功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值。整机功率、平均功率和续航在最上面 Overview 的“功耗 · 温度 · 续航”卡片里。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  </details>
+</section>
+</details>
 
-<section class="card">
-  <h2>各 App</h2>
+<details class="mod" id="mod-apps" open>
+  <summary><span class="modt">4 · 各 App 使用情况</span><span class="sub">CPU、内存、唤醒和判定</span></summary>
+<section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
   <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
   <div class="tablewrap">
@@ -264,9 +286,12 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </div>
   <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
 </section>
+</details>
 
+<details class="mod" id="mod-perf">
+  <summary><span class="modt">5 · 性能剖析</span><span class="sub">系统和微架构、内存 benchmark、Top-Down</span></summary>
 <details class="card arch" id="arch">
-  <summary><span class="sumt">M5 的系统架构与核的微架构</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
+  <summary><span class="sumt">5.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
 
   <div class="srcs">
     <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、PMU 事件库、实测）</span>
@@ -403,7 +428,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="card arch" id="mem">
-  <summary><span class="sumt">内存延时与带宽（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <summary><span class="sumt">5.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
   <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
     <button id="memRun">重新测量</button>
     <span class="sub" id="memMsg">约 20 秒，期间会占满 CPU 并用掉约 2 GB 内存</span>
@@ -446,6 +471,12 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <p class="note">测法（<code>bench/mlp.c</code>，手动运行）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。三种情况都在 K = 24 左右饱和。P 核和高频下的 E 核几乎重合：全随机时单链都是约 90 ns，饱和后都是每秒约 2 亿次访存，按 Little 定律（吞吐 × 单链延时）折合约 18 个 miss 同时在途。后台 QoS 下的 E 核慢 3 倍，是因为 E 簇停在低频，在途的个数并没有少。用 2、3、4 个 P 核同时跑，总吞吐是 3.7、5.1、6.0 亿次，所以单核的 2 亿次是核自己的上限，不是内存那一侧的。把鼠标移到图上看每一点的读数。</p>
 
 </details>
+<details class="card arch" id="topdown">
+  <summary><span class="sumt">5.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub">点开展开</span></summary>
+  <div id="pmu" style="margin-top:14px"></div>
+</details>
+</details>
+
 </main>
 
 <script>
@@ -996,6 +1027,19 @@ function pwRecent(sec){
   const c = PW.cols, last = PW.rows[PW.rows.length - 1], rs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] != null);
   return rs.length ? rs.reduce((a, r) => a + r[c.total], 0) / rs.length : null;
 }
+// Overview 里的平均功率：功耗模块右上角选的时间窗（PW.win）里的平均整机功率，用功耗分解那份每秒读一次的数据。
+// 睡眠期间没有采样，所以只算醒着的时间；用电量 = 平均功率 × 醒着的时长
+function pwOverview(){
+  let rs;
+  try { if (!PW.rows.length || PW.cols.total == null) return; } catch (e) { return; }     // PW 在后面才声明
+  const c = PW.cols, last = PW.rows[PW.rows.length - 1];
+  rs = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0);
+  if (!rs.length) return;
+  const avgW = rs.reduce((a, r) => a + r[c.total], 0) / rs.length, awake = rs.length * (PW.interval || 5);
+  $('ovWinLab').textContent = '最近 ' + span(PW.win);
+  $('ovAvg').textContent = avgW.toFixed(1) + ' W';
+  $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
+}
 function thBattery(c, last){
   const b = TH.battery;
   if (!b || b.percent == null) return '';
@@ -1018,16 +1062,17 @@ function thSummary(){
   const mx = k => { const xs = recent.map(r => r[c[k]]).filter(x => x != null); return xs.length ? Math.max(...xs) : null; };
   const v = k => k === 'level' ? last[c[k]] : (k === 'p_cap' || k === 'e_cap') ? mx(k) : avg(k), tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
   const since = TH.events.length ? TH.events[TH.events.length - 1].ts : null;
-  // 右上角选的时间窗里的平均整机功率。睡眠期间没有采样，所以只算醒着的时间；用电量 = 平均功率 × 醒着的时长
-  const wRows = TH.rows.filter(r => r[0] > last[0] - TH.win && r[c.w_sys] > 0);
-  const avgW = wRows.length ? wRows.reduce((a, r) => a + r[c.w_sys], 0) / wRows.length : null, awake = wRows.length * (TH.interval || 5);
   $('thTiles').innerHTML =
     tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
     tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
-    tile(f(pwRecent(30) ?? v('w_sys'), 1) + ' W', '整机功率' + thBattery(c, last)) +
-    tile(f(avgW, 1) + ' W', `平均功率（最近 ${span(TH.win)}）<br>其中醒着 ${span(awake)}，共用电 ${(avgW * awake / 3600).toFixed(1)} Wh`) +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
+  // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按功耗模块的时间窗算
+  $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
+  $('ovBatt').textContent = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, '') || '–';
+  $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
+  $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
+  pwOverview();
 
   // 每个等级：占了多少时间，以及 P 簇基本占满（平均至少四分之三的核在跑）时的频率。等级升高后这一栏变小，就是被限频的直接证据。
   // 只看“有核在跑”不够：后台任务或者合盖前后只有一个核低频慢跑，那是调度的选择，不是被限
@@ -1077,6 +1122,7 @@ $('thCurves').addEventListener('toggle', () => { if ($('thCurves').open) thDraw(
 $('thChart').addEventListener('mousemove', thHover);
 $('thChart').addEventListener('mouseleave', thLeave);
 $('thWin').addEventListener('click', e => {
+  e.preventDefault();       // 选择器在模块标题栏（summary）里，不拦住的话点一下会把模块折叠
   if (!e.target.dataset.s) return;
   TH.win = +e.target.dataset.s;
   $('thWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
@@ -1468,10 +1514,22 @@ function pwLeave(){ $('tip').style.display = 'none'; const cur = document.getEle
 $('pwChart').addEventListener('mousemove', pwHover);
 $('pwChart').addEventListener('mouseleave', pwLeave);
 $('pwWin').addEventListener('click', e => {
+  e.preventDefault();
   if (!e.target.dataset.s) return;
   PW.win = +e.target.dataset.s;
   $('pwWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
-  pwDraw();
+  pwDraw(); pwOverview();
+});
+// 五个大模块的折叠状态记在 localStorage；展开时把按宽度画的两张曲线重画一遍（折叠着的时候宽度是 0）
+document.querySelectorAll('details.mod').forEach(d => {
+  const saved = localStorage.getItem('fold:' + d.id);
+  if (saved != null) d.open = saved === '1';
+  d.addEventListener('toggle', () => {
+    localStorage.setItem('fold:' + d.id, d.open ? '1' : '0');
+    if (!d.open) return;
+    if (d.id === 'mod-power') pwDraw();
+    if (d.id === 'mod-thermal' && $('thCurves').open) thDraw();
+  });
 });
 window.addEventListener('resize', pwDraw);
 
@@ -1484,7 +1542,7 @@ async function pwTick(){
     PW.rows.push(...p.rows);
     const cut = Date.now() / 1000 - 6 * 3600 - 60;
     while (PW.rows.length && PW.rows[0][0] < cut) PW.rows.shift();
-    pwDraw(); pwSummary();
+    pwDraw(); pwSummary(); pwOverview();
   } catch (e) { console.error(e); }
 }
 (async function pwLoop(){ await pwTick(); setTimeout(pwLoop, PW.interval * 1000); })();
