@@ -144,6 +144,19 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 
+.pwmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 8px}
+.pwmeta .pill{display:inline-flex;align-items:baseline;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--muted)}
+.pwmeta .pill b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.pwmeta .hint{margin-left:auto;font-size:12px;color:var(--muted)}
+.pwnote{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.65;color:var(--muted)}
+.pwnote .row{display:grid;grid-template-columns:96px 1fr;gap:2px 10px;padding:2px 0}
+.pwnote .row+.row{border-top:1px dashed var(--line);margin-top:4px;padding-top:5px}
+.pwnote .k{color:var(--text);font-weight:600;white-space:nowrap}
+.pwnote b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.pwnote .ac{border-left:3px solid var(--sched);padding-left:8px;margin-top:6px;color:var(--text)}
+.pwnote .gap-hi{color:var(--p)}.pwnote .gap-lo{color:var(--cpu)}
+.pwnote .parts{margin:0;padding:0;list-style:none}
+.pwnote .parts li{margin:2px 0}.pwnote .parts li::before{content:"· ";color:var(--muted);font-weight:700}
 .pwjumps{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:6px 0 2px}
 .pwjumps button{font:inherit;font-size:12px;padding:1px 9px;border-radius:9px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer}
 .pwjumps button.on{background:var(--track);font-weight:600}
@@ -1181,19 +1194,39 @@ function pwSummary(){
   $('pwTree').innerHTML = cells;
   // 树每 5 秒整个重画一次，鼠标停着不动时浮窗也要跟着换成新读数
   if (PW.treeMouse) pwTreeHover(PW.treeMouse);
-  $('pwCtx').innerHTML = `亮度 ${bright == null ? '–' : Math.round(bright * 100) + '%'}` + (exp == null ? '' : `（标定曲线上“其他”这一格应为 ${exp.toFixed(1)} W）`) +
-    ` · 磁盘 ${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s · 网络 ${v('net').toFixed(1)} MB/s` +
-    (v('m_dram') ? ` · 芯片自报的内存模型值 ${v('m_dram').toFixed(2)} W（只作对照）` : '') + ' · 鼠标移到格子上看完整数值' +
-    (ac ? (TH.battery && TH.battery.charging
-      // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
-      ? '<br>现在接着电源，而且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，这棵树的整机和“其他”这两格可能偏大。'
-      : '<br>现在接着电源、电池不充不放（适配器只给整机供电，这种情况实测过）：整机读的是 <code>PSTR</code>，在适配器输入一侧量的，所以“其他”里多了一份输入端的转换损耗，负载越大越多（实测整机 6 W 时可以忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）。') : '') +
-    (base == null || exp == null ? '' : (() => {
-      const gap = off - exp;
-      return `<br>注：“其他”是整机减去主电源轨（和 USB-C 向外供电）的实测差值，没有再拆，里面主要是屏幕。按亮度标定，当前亮度下屏幕约 ${exp.toFixed(2)} W，` +
-        `其中亮度调到最暗也要 ${base.toFixed(2)} W（熄屏对照测得）。实测比标定${gap >= 0 ? '多' : '少'} ${Math.abs(gap).toFixed(2)} W，` +
-        `键盘背光、扬声器这类不走主轨的负载和标定后的漂移都在这里面；键盘背光调到最亮时多 0.5–0.6 W（2026-12-11 实测）。`;
-    })());
+  const pills = [
+    `<span class="pill">亮度 <b>${bright == null ? '–' : Math.round(bright * 100) + '%'}</b>${exp == null ? '' : `<span>标定预期 ${exp.toFixed(1)} W</span>`}</span>`,
+    `<span class="pill">磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b></span>`,
+    `<span class="pill">网络 <b>${v('net').toFixed(1)} MB/s</b></span>`,
+    v('m_dram') ? `<span class="pill">内存模型对照 <b>${v('m_dram').toFixed(2)} W</b></span>` : '',
+    `<span class="hint">鼠标停在格子上看完整数值</span>`,
+  ].filter(Boolean).join('');
+  let noteRows = '';
+  if (base != null && exp != null) {
+    // M5：“其他”基本只有屏幕（熄屏≈0）；无线芯片 N1 在主轨上，写进“主轨其余”的构成
+    const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
+    const span = PW.calib.points[PW.calib.points.length - 1][1] - base;
+    noteRows =
+      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。整机读数本身有约 ±0.3 W 的不确定度（库仑计对照）。</div></div>` +
+      `<div class="row"><span class="k">「其他」构成</span><ul class="parts">` +
+        `<li><b>面板驱动 + 最低档背光</b>（TCON、行列驱动 IC）：亮度调到最暗、屏幕还亮着时约 <b>${base.toFixed(2)} W</b>，两者分不开；熄屏后一并断电，“其他”约为 <b>0</b>（熄屏对照实测）。</li>` +
+        `<li><b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较最暗增加约 <b>${(exp - base).toFixed(2)} W</b>（最暗 → 100% 增幅约 <b>${span.toFixed(1)} W</b>，40%–50% 之间有一个台阶）。</li>` +
+        `<li><b>键盘背光等小部件</b>：不走主轨的负载落在此处，键盘背光调到最亮约多 <b>0.5–0.6 W</b>。无线芯片不在这里，见下一行。</li>` +
+      `</ul></div>` +
+      `<div class="row"><span class="k">「主轨其余」构成</span><div>主电源轨减去各路有读数的部件，当前 <b>${v('rest').toFixed(2)} W</b>。下面是推断，没有单独的传感器，各项分不开：<ul class="parts">` +
+        `<li><b>降压转换损耗</b>：主轨 3.8 V 降到各路核心电压的损耗，SoC 哪块功耗涨它也跟着涨，负载高时是大头。</li>` +
+        `<li><b>无线芯片</b>（苹果 N1，驱动 <code>AppleCentauriAlpha/Beta</code>，在主轨上）：空闲时 Wi-Fi、蓝牙各不超过约 <b>0.2 W</b>，两个都关最多省 <b>0.1–0.3 W</b>，本方法精度约 ±0.1 W，分辨不出确切值。</li>` +
+        `<li><b>SSD</b>：随磁盘读写变化，当前磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b>。</li>` +
+        `<li><b>显示链路与其他外设</b>（推断）：显示输出接口、USB-C/雷电控制器、电源管理芯片等常驻小功耗。</li>` +
+      `</ul></div></div>`;
+  }
+  const acNote = !ac ? '' : TH.battery && TH.battery.charging
+    // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
+    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，整机和“其他”这两格可能偏大。</div>`
+    : `<div class="ac">当前接电源、电池不充不放：整机读 <code>PSTR</code>（适配器输入侧），“其他”中额外包含输入端转换损耗（整机 6 W 时可忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）。</div>`;
+  $('pwCtx').className = '';
+  $('pwCtx').style.margin = '0';
+  $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
 
   const rk = PW.railKeys, how = {
     cpu_p: `<code>${rk.cpu_p}</code>。CLPC 模型给整个 CPU ${v('m_cpu').toFixed(2)} W（P 核、E 核、缓存三路实测合计 ${(v('cpu_p') + v('cpu_e') + v('sram')).toFixed(2)} W；跑满时模型比实测高约两成）。1 个 / 4 个 P 核跑满时 3.8 / 9.8 W，电压从 0.62 升到 1.01 V；只跑 E 核、只跑 GPU 时不动`,
