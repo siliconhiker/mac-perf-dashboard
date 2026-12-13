@@ -1,0 +1,64 @@
+# App 表格：数据来源、判定规则和已验证的事实
+
+本文是从 README 拆出来的详细说明，实验记录保持原样。回到 [README](../README.md)。
+
+## 每一行是什么
+
+把鼠标停在 App 名称上会弹出说明。信息由 `appinfo.py` 提供，按下面的顺序找，都不靠猜：
+
+1. 有 `.app` 包的，从包自己的信息里读本地化名称、类别、版权方和包标识（`mdls`）。比如 `QQLive` 显示为“腾讯视频”，`VideoFusion-macOS` 显示为“剪映专业版”。
+2. 没有包的系统进程，先查 `appinfo.py` 里内置的中文说明表（`cfprefsd`、`mdworker_shared`、`WindowServer` 等约 70 个）。
+3. 查不到的，取 man 手册 NAME 一行的英文原文。
+4. 再不行，按可执行文件所在的目录说明它属于哪一类。
+
+弹窗里的“说明来源”一栏标明了用的是哪一种。想给某个进程补说明，往 `SYSTEM` 字典里加一行即可。
+
+## 数据从哪来
+
+| 指标 | 来源 | 权限 |
+| --- | --- | --- |
+| 每进程周期数、指令数、P 核上的周期/指令、能耗、可运行时间、缺页等待 | `proc_pid_rusage(RUSAGE_INFO_V6)` | 自己的进程无需 sudo |
+| 每进程唤醒次数（表里的“P 核唤醒/秒”和小字的总数） | 同上的 `interrupt_wkups`，是所有核上的唤醒总数；内核不按核的类型分开记。“P 核唤醒”是估算：逐进程用 唤醒总数 × P 核时间占比，再按 App 相加，没有 root 没法和调度事件对比。另一个字段 `pkg_idle_wkups` 是 `interrupt_wkups` 的子集，实测累计值和 `top -stats idlew` 逐进程完全相等 | 自己的进程无需 sudo |
+| 每核占用 | Mach `host_processor_info` | 无需 sudo |
+| 内存压力、压缩器、换页 | `vm_stat`、`kern.memorystatus_vm_pressure_level` | 无需 sudo |
+| 每核 PMU 事件（前后端停顿、L1D/L2/TLB miss、误预测） | 私有框架 kperf + kperfdata | root |
+
+内核本来就在给每个任务记固定计数器（周期、指令），`rusage` 只是把账本读出来，所以每 App 的 IPC 不需要特权。可配置计数器要改 PMU 寄存器，只有 root 能做，而且读回来的是“每个核”的数，归不到进程；Instruments 是靠 kperf 采样加线程切换事件才做到按线程归因的。
+
+## 已在本机验证的事实（M5，macOS 27.2.1，SIP 开启）
+
+- `rusage` 的时间字段单位是 mach tick（×125/3 纳秒），不是纳秒。
+- `ri_runnable_time` 包含在核上运行的时间：30 个空转进程抢 10 个核时，CPU 时间 17 s，可运行时间 60 s。两者之差就是排队时间。
+- `ri_pcycles / ri_cycles` 能区分 P/E 核：默认 QoS 的空转循环 P 核占比 1.00、4.35 GHz；`taskpolicy -b` 后占比 0.00、1.66 GHz。
+- 本机的事件库是 `/usr/share/kpep/cpu_100000c_2_1d5a87e8.plist`，共 136 个事件，包含 `ARM_STALL_FRONTEND/BACKEND`、`L1D_CACHE_MISS_LD`、`PL2_CACHE_MISS_LD`、`L1D_TLB_MISS`、`BRANCH_MISPRED_NONSPEC`，10 个事件能同时放进计数器（`--check` 通过）。
+- 逻辑核 0–5 是 E 核，6–9 是 P 核：`taskpolicy -b` 的空转循环点亮 0–5，默认 QoS 点亮 6–9。
+- 约 30% 的进程 `rusage` 读不到，全部属于其他用户（root 211 个，其余是 `_windowserver` 这类系统账号）；自己名下的 846 个全部可读。它们的 CPU 连同内核、活不过一个采样窗口的进程，一起显示为“未归到 App”。
+- 上次采样之后才启动的进程，累计值整份计入本窗口，所以 git、rg 这类短命子进程会算到父 App 头上；在两次采样之间启动又退出的进程仍然看不到。
+
+- `pmu_helper` 的 root 路径已由用户 sudo 运行通过（2026-11-30）：10 个事件在 10 个核上都有读数。P 簇 IPC 约 2.0、E 簇约 1.1，和逻辑核 6–9 是 P 核的判断一致。
+- `PL2_CACHE_MISS_LD` 在 E 核上恒为 0，在 P 核上正常，说明这个事件 E 核没有实现；页面上 E 簇的 L2 一栏显示为缺失。
+
+- 分支误预测代价：P 核约 18 周期，E 核约 14 周期。`bench/bench.c` 里同一段循环，分支方向固定时 P 核 4.0 周期/次、E 核 6.1；方向随机（50% 误预测）时 P 核 12.9、E 核 13.1。差值除以误预测次数就是代价，top-down 面板按这两个数折算“误预测”份额。
+- 访存停顿的代价按周期算，P 核和 E 核差不多：在 512 MB 的随机环上追指针，P 核 388 周期/次（4.4 GHz，约 87 ns），E 核 340 周期/次（1.6 GHz，约 210 ns）。E 核是在后台 QoS 下测的，没法在默认 QoS 下把进程固定到 E 核。
+- `xctrace list templates` 里有 CPU Counters、Processor Trace、System Trace、Time Profiler 等模板；`powermetrics` 不带 sudo 会直接报 “must be invoked as the superuser”。
+
+- 以 root 身份能读到所有进程：用户 sudo 运行 `collector` 的可读数是 1214 / 1214，普通身份约 870 / 1214。所以 `sudo python3 server.py` 可以把 WindowServer、kernel_task 这些也归到表里。但这样是以 root 跑一个 Web 服务，而且“重新测量”按钮会编译并执行 `bench/` 下的程序，那个目录普通用户可写，日常不建议这么用。
+
+## 瓶颈判定
+
+规则在 `classify.py`，按顺序判：空闲 → 换页等待 → 排队等核 → 轻载（没有进程占到一个核的 40%）→ 按所在簇的 IPC 分成计算密集 / 混合 / 低 IPC。
+
+IPC 不能跨簇直接比较，但原因和频率关系不大：实测一次访存停顿在两种核上都是 340–390 周期。差别主要来自宽度，吃宽度的代码 P 核 IPC 是 E 核的 3.4 倍，被串行依赖链卡住的代码只有 1.5 倍，访存受限的代码约 0.9 倍。阈值因此按簇分开设。阈值按本机量级设定（P 核高 3.0、低 1.3；E 核高 1.8、低 0.9），可以直接改。`user_rules()` 先于默认规则执行，目前有两条：“压在 E 核”（有进程想跑满却几乎全在 E 核）和“疑似访存受限”（P 核 IPC 不到 E 核的 1.2 倍且低于 1.0）。
+
+没有做内存带宽：Apple Silicon 没有公开的带宽计数器，页面上不伪造这个数。
+
+## 其他工具
+
+本机只装了 `powermetrics` 和 `xctrace`，其余几项没有安装，说法来自各项目自己的说明。
+
+- `powermetrics`（系统自带，必须 sudo，已在本机确认）：每簇频率、驻留、功耗，每进程能耗。
+- `xctrace` / Instruments（已在本机确认有 CPU Counters 模板）：能按线程采 PMU 事件，适合对单个 App 深挖。
+- [`macmon`](https://github.com/vladkens/macmon)：不需要 sudo，通过 IOReport 读 CPU、GPU、ANE 的功耗和温度。它的 README 提到新系统上 IOReport 的能耗计数器可能停止更新，需要走另一条未公开的路径。
+- [`asitop`](https://tlkh.github.io/asitop/)：包装 `powermetrics`，因此需要 sudo。
+- [`Stats`](https://github.com/exelban/stats)、[`btop`](https://github.com/aristocratos/btop)：菜单栏和终端的通用监控，没有 PMU。
+- ibireme 的 `kpc_demo`：kperf/kperfdata 用法的参考实现，`pmu_helper.c` 的调用顺序参照它。
