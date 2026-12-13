@@ -30,9 +30,12 @@ extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uin
 extern IOReportSubscriptionRef IOReportCreateSubscription(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
 extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef, CFMutableDictionaryRef, CFTypeRef);
 extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
-extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
 extern CFStringRef IOReportChannelGetUnitLabel(CFDictionaryRef);
 extern int64_t IOReportSimpleGetIntegerValue(CFDictionaryRef, int32_t);
+extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
+extern int32_t IOReportStateGetCount(CFDictionaryRef);
+extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
+extern int64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
 
 // ---- SMC（结构和 thermal_helper.c 相同）---------------------------------------
 typedef struct { char major, minor, build, reserved[1]; uint16_t release; } smc_vers_t;
@@ -201,6 +204,60 @@ static CFMutableDictionaryRef clpc_channels(void) {
     return want;
 }
 
+// ---- 内存控制器统计的读、写带宽 -------------------------------------------------
+// IOReport 的 PMP 组 “DCS BW”（不需要 root）：每个通道是一张直方图，一个采样按当时的带宽落进某一档。
+// “AMCC RD / WR” 是总量，但每档 4 GB/s，日常使用时几乎全落在最低一档，按中点算会一直显示 2 GB/s 左右。
+// 所以轻载时改用各个访问方（PACC0、EACC0、AGX、DISP、ANS……，每档 1 GB/s）分别求平均再相加，最低一档按 0 算
+// （空闲的访问方确实接近 0，会略偏小）；总量直方图的平均超过 8 GB/s 时用总量（那时各档中点的误差已经不大）。
+static IOReportSubscriptionRef bw_sub;
+static CFMutableDictionaryRef bw_subbed;
+static CFDictionaryRef bw_prev;
+
+static void bw_init(void) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("DCS BW"), 0, 0, 0);
+    if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+    if (bw_sub) bw_prev = IOReportCreateSamples(bw_sub, bw_subbed, NULL);
+}
+
+// 上次调用以来的平均读、写带宽（GB/s）；读不到返回 0
+static int bw_rate(double *rd, double *wr) {
+    if (!bw_sub) return 0;
+    CFDictionaryRef cur = IOReportCreateSamples(bw_sub, bw_subbed, NULL);
+    CFDictionaryRef d = bw_prev && cur ? IOReportCreateSamplesDelta(bw_prev, cur, NULL) : NULL;
+    CFArrayRef arr = d ? CFDictionaryGetValue(d, CFSTR("IOReportChannels")) : NULL;
+    double tot[2] = {-1, -1}, agents[2] = {0, 0};
+    for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+        CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+        char name[64] = "", st[64];
+        CFStringRef n = IOReportChannelGetChannelName(it);
+        if (n) CFStringGetCString(n, name, sizeof name, kCFStringEncodingUTF8);
+        size_t len = strlen(name);
+        if (len < 4 || strstr(name, "RD+") || strstr(name, " RT ")) continue;      // 读写合计、实时子类都是重复计数
+        int dir = !strcmp(name + len - 3, " RD") ? 0 : !strcmp(name + len - 3, " WR") ? 1 : -1;
+        if (dir < 0) continue;
+        int amcc = !strncmp(name, "AMCC ", 5);
+        double hits = 0, sum = 0, width = 0;
+        for (int32_t k = 0; k < IOReportStateGetCount(it); k++) {
+            CFStringRef sn = IOReportStateGetNameForIndex(it, k);
+            if (!sn || !CFStringGetCString(sn, st, sizeof st, kCFStringEncodingUTF8)) continue;
+            double top = atof(st);                      // 档名形如 "  4GB/s"，是这一档的上沿
+            if (k == 0) width = top;
+            double c = (double)IOReportStateGetResidency(it, k);
+            hits += c;
+            sum += c * (k == 0 && !amcc ? 0 : top - width / 2);
+        }
+        if (hits <= 0) continue;
+        if (amcc) tot[dir] = sum / hits; else agents[dir] += sum / hits;
+    }
+    if (d) CFRelease(d);
+    if (bw_prev) CFRelease(bw_prev);
+    bw_prev = cur;
+    if (!arr) return 0;
+    *rd = tot[0] > 8 ? tot[0] : agents[0];
+    *wr = tot[1] > 8 ? tot[1] : agents[1];
+    return 1;
+}
+
 static double now(void) {
     struct timeval tv;
     gettimeofday(&tv, NULL);
@@ -275,6 +332,7 @@ int main(int argc, char **argv) {
     CFMutableDictionaryRef want = clpc_channels();
     if (want) sub = IOReportCreateSubscription(NULL, want, &subbed, 0, NULL);
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
+    bw_init();
     double t_prev = now();
     for (;;) {
         // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均
@@ -317,6 +375,8 @@ int main(int argc, char **argv) {
         disk_bytes(&rd, &wr);
         net_bytes(&ni, &no);
         printf(",\"usb_out_w\":%.3f", usb_n ? usb_sum / usb_n : 0.0);
+        double mem_rd, mem_wr;
+        if (bw_rate(&mem_rd, &mem_wr)) printf(",\"mem_rd\":%.3f,\"mem_wr\":%.3f", mem_rd, mem_wr);
         printf(",\"disk_r\":%lld,\"disk_w\":%lld,\"net_in\":%u,\"net_out\":%u,\"smc\":{", rd, wr, ni, no);
         int first = 1;
         for (int i = 0; i < n_keys; i++) {

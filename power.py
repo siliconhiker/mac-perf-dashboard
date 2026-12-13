@@ -44,7 +44,9 @@ COLS = ["ts", "total", "main", "off",
         "ac", "gpu_model",                          # 是否接着电源；以下是 CLPC 能耗模型（芯片自报）给的功率
         "m_dram", "m_cpu", "m_ane", "m_pkg",        # m_dram = 模型的 DRAM + DCS，只用来对照
         "usb",                                      # USB-C 口向外供电
-        "dram"]                                     # 内存，实测的三路电源轨之和
+        "dram",                                     # 内存，实测的三路电源轨之和
+        "mem_rd", "mem_wr",                         # 内存控制器统计的读、写带宽，GB/s（IOReport 的 DCS BW）
+        "net_in", "net_out"]                        # 网络下行、上行，MB/s；net 是两者之和
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None}
@@ -110,7 +112,10 @@ def _run(interval):
             row["disk_r"] = max(0, d["disk_r"] - prev["disk_r"]) / mb
             row["disk_w"] = max(0, d["disk_w"] - prev["disk_w"]) / mb
             # 网卡的计数器是 32 位的，按模 2^32 求差
-            row["net"] = (((d["net_in"] - prev["net_in"]) % 2**32) + ((d["net_out"] - prev["net_out"]) % 2**32)) / mb
+            row["net_in"] = ((d["net_in"] - prev["net_in"]) % 2**32) / mb
+            row["net_out"] = ((d["net_out"] - prev["net_out"]) % 2**32) / mb
+            row["net"] = row["net_in"] + row["net_out"]
+        row["mem_rd"], row["mem_wr"] = d.get("mem_rd"), d.get("mem_wr")
         prev = d
         with lock:
             history.append([round(row[c], 3) if isinstance(row[c], float) else row[c] for c in COLS])

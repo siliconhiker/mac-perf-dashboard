@@ -1227,9 +1227,12 @@ function pwSummary(){
   $('pwTree').innerHTML = cells;
   // 树每 5 秒整个重画一次，鼠标停着不动时浮窗也要跟着换成新读数
   if (PW.treeMouse) pwTreeHover(PW.treeMouse);
+  const rate = x => x < 10 ? x.toFixed(1) : x.toFixed(0);
   const pills = [
-    `<span class="pill">磁盘 <b>${io < 10 ? io.toFixed(1) : io.toFixed(0)} MB/s</b></span>`,
-    `<span class="pill">网络 <b>${v('net').toFixed(1)} MB/s</b></span>`,
+    // 内存带宽来自内存控制器自己的统计，磁盘和网络是系统的累计字节数求差；都是最近 30 秒的平均
+    v('mem_rd') || v('mem_wr') ? `<span class="pill">内存 读 <b>${rate(v('mem_rd'))}</b> 写 <b>${rate(v('mem_wr'))} GB/s</b></span>` : '',
+    `<span class="pill">磁盘 读 <b>${rate(v('disk_r'))}</b> 写 <b>${rate(v('disk_w'))} MB/s</b></span>`,
+    `<span class="pill">网络 下行 <b>${rate(v('net_in'))}</b> 上行 <b>${rate(v('net_out'))} MB/s</b></span>`,
     `<span class="hint">鼠标停在格子上看完整数值</span>`,
   ].filter(Boolean).join('');
   let noteRows = '';
