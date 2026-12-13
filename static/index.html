@@ -1189,8 +1189,7 @@ function pwSummary(){
       const gtxt = `${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W`;
       noteRows =
         `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gtxt}</b>（0% 底数 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。</div></div>` +
-        `<div class="row"><span class="k">底数构成</span><div>M1 实测无线芯片 <code>BCM4378</code> 走主轨之外：Wi-Fi+蓝牙双开空闲约 <b>0.60 W</b>（仅蓝牙 <b>0.27 W</b>，双关可归零）；0% 亮度底数 <b>${base.toFixed(2)} W</b> 含无线待机约 <b>0.60 W</b> 与面板驱动约 <b>0.8–1.0 W</b>（TCON 与行列驱动 IC 以 60 Hz 刷像素，与背光 LED 独立）。</div></div>` +
-        `<div class="row"><span class="k">熄屏对照</span><div>亮度 0% 只是关掉背光、面板驱动仍在工作；<code>pmset displaysleepnow</code> 真正熄屏时背光与驱动电路一并断电（≈ <b>0 W</b>），实测主轨之外降至 <b>0.33 W</b>（Wi-Fi 省电待机）、整机仅 <b>0.83 W</b>（无滞后 <code>PPBR − PMVC</code> 差值 <b>1.01 W</b>）。</div></div>` +
+        `<div class="row"><span class="k">底数构成</span><div>M1 实测无线芯片 <code>BCM4378</code> 走主轨之外：Wi-Fi+蓝牙双开空闲约 <b>0.60 W</b>（仅蓝牙 <b>0.27 W</b>，双关可归零）；0% 亮度底数 <b>${base.toFixed(2)} W</b> 含无线待机约 <b>0.60 W</b> 与面板驱动约 <b>0.8–1.0 W</b>（TCON 与行列驱动 IC 以 60 Hz 刷像素，与背光 LED 独立，仅真正熄屏才断电）。</div></div>` +
         `<div class="row"><span class="k">偏差来源</span><div>无线收发、关闭无线、键盘背光或短时读数波动，都会直接体现在实测与标定的差值中。</div></div>`;
     } else {
       const scr = exp - OFF_DARK_W, gap = off - scr, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo');
