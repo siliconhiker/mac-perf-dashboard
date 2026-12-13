@@ -141,7 +141,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .pwtree .n .sub{color:var(--muted)}
 .pwtree .n .tag{margin-left:4px;font-size:10px;padding:0 4px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid currentColor;margin-left:6px;vertical-align:1px;white-space:nowrap}
-.tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}
+.tag.e{color:var(--stall)}.tag.m{color:var(--cpu)}.tag.d{color:var(--sched)}.tag.i{color:var(--mixed)}.tag.x{color:var(--muted)}.tag.g{color:var(--muted)}
 #pwTable td.l{white-space:normal}#pwTable td:first-child b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
 
 .pwmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0 8px}
@@ -239,7 +239,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源时整机功率改用 <code>PSTR</code>，那条路径还没有实测过，届时“其他”不可信。</p>
+    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描；<span class="tag g">估算</span>没有传感器，是按实测过的规律算出来的（接电源时的输入损耗、USB-C 升压损耗）。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源、电池不充不放时多出的输入端损耗按估算单独列一格；电池正在充电的情况没有实测过，那时整机和“其他”不可信。</p>
   </details>
 </section>
 
@@ -1091,7 +1091,7 @@ const PWL = [
   {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
   {k: 'off', name: '其他（主轨之外，主要是屏幕）', short: '其他', col: '--cpu', tag: 'd'},
 ];
-const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算'};
+const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算', g: '估算'};
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
 
 function pwBuckets(){
@@ -1159,6 +1159,13 @@ const SCREEN_MIN_W = 0.88;
 // “主轨其余”里不随 SoC 负载变的基础开销。2026-12-13 用 6 小时历史里磁盘安静的点拟合：主轨其余 ≈ 1.1 + 0.39 ×（有读数各路之和），
 // R² 0.70，散布约 ±0.5 W；截距是外推值，只当量级看
 const REST_BASE_W = 1.1;
+// 接电源、USB-C 口上接着设备时，“整机 − 主轨”里多出来的两份损耗，都没有传感器，只能估算（2026-12-13）：
+// - 电源输入损耗：接电源时 PSTR 是在适配器输入一侧量的，多了一级输入端转换。电池不充不放时实测整机 6 W 可忽略，
+//   之后大约每多 1 W 整机多 0.07 W（20 W 约 1.0 W，23 W 约 1.2 W）；6 小时历史里“其他 − 亮度标定”的残差也是这个量级。正在充电时没测过
+// - USB-C 升压损耗：口上有设备取电（0.5–1.5 W）时，用电池的“其他”比不接设备时高约 0.55–0.65 W，和输出多少关系不大；
+//   早先一个口输出 6.1 W 时多出 0.5 W，所以按固定 0.55 W 算
+const acLossW = total => Math.max(0, 0.07 * (total - 6));
+const USB_BOOST_LOSS_W = 0.55;
 
 function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
@@ -1168,7 +1175,13 @@ function pwSummary(){
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
   const soc = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('dram') + v('rails_other');
-  const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), off = v('off');
+  const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), offRaw = v('off');
+  // 两份估算的损耗逐点算了再平均（刚插拔电源的 30 秒里两种状态混在一起），合计不超过“整机 − 主轨”本身
+  const mean = f => recent.reduce((s, r) => s + f(r), 0) / recent.length;
+  let acLoss = mean(r => r[c.ac] ? acLossW(r[c.total]) : 0), usbLoss = mean(r => (r[c.usb] || 0) > 0.05 ? USB_BOOST_LOSS_W : 0);
+  const lossScale = Math.min(1, Math.max(0, offRaw) / ((acLoss + usbLoss) || 1));
+  acLoss *= lossScale; usbLoss *= lossScale;
+  const off = offRaw - acLoss - usbLoss;
   const io = v('disk_r') + v('disk_w');
   // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致
   const col = k => (PWL.find(l => l.k === k) || {}).col;
@@ -1186,7 +1199,9 @@ function pwSummary(){
     ], {sub: 'SoC、内存、SSD、无线'}),
     v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
     // 树里只放当前时刻的实测和差值。屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-    leaf('off', '其他', {sub: '不走主电源轨的部分，主要是屏幕'}),
+    usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
+    acLoss > 0.01 && node('电源输入损耗', acLoss, 'g', null, {col: col('off'), sub: '接电源时输入端的转换损耗，按整机功率估算'}),
+    node('其他', off, 'd', null, {col: col('off'), sub: '不走主电源轨的部分，主要是屏幕'}),
   ], {sub: `PSTR，最近 30 秒平均${ac ? '，接着电源' : ''}`});
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
@@ -1220,7 +1235,7 @@ function pwSummary(){
     const span = PW.calib.points[PW.calib.points.length - 1][1] - base;
     const rest = v('rest');
     noteRows =
-      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电，当前实测 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。整机读数本身有约 ±0.3 W 的不确定度（库仑计对照）。</div></div>` +
+      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>PSTR</code> 减去主电源轨与 USB-C 向外供电${acLoss + usbLoss > 0.01 ? `，再扣掉估算的${[acLoss > 0.01 ? `电源输入损耗 <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C 升压损耗 <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' 和 ')}` : ''}，当前 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。整机读数本身有约 ±0.3 W 的不确定度（库仑计对照）。</div></div>` +
       `<div class="row"><span class="k">「其他」构成</span><ul class="parts">` +
         `<li><b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较最暗增加约 <b>${(exp - base).toFixed(2)} W</b>（最暗 → 100% 增幅约 <b>${span.toFixed(1)} W</b>，40%–50% 之间有一个台阶）。</li>` +
         `<li><b>① 亮度调到最暗</b>（屏幕还亮着，系统醒着）：背光在最低档，面板驱动（TCON、行列驱动 IC）仍在 60 Hz 工作，两者分不开，“其他”约 <b>${base.toFixed(2)} W</b>。</li>` +
@@ -1239,8 +1254,8 @@ function pwSummary(){
   }
   const acNote = !ac ? '' : TH.battery && TH.battery.charging
     // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
-    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，整机和“其他”这两格可能偏大。</div>`
-    : `<div class="ac">当前接电源、电池不充不放：整机读 <code>PSTR</code>（适配器输入侧），“其他”中额外包含输入端转换损耗（整机 6 W 时可忽略，20 W 时约 0.6 W，23 W 时约 1.2 W）。</div>`;
+    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有实测过，整机读数 <code>PSTR</code> 里包不包含给电池充电的功率不清楚，整机可能偏大，“电源输入损耗”这一格的估算也不适用，“其他”和亮度标定的偏差不可信。</div>`
+    : `<div class="ac">当前接电源、电池不充不放：整机读 <code>PSTR</code>（适配器输入侧），多出的输入端转换损耗单独放在“电源输入损耗”一格，按整机功率估算（6 W 以下忽略，之后每多 1 W 约多 0.07 W），已经从“其他”里扣掉。</div>`;
   $('pwCtx').className = '';
   $('pwCtx').style.margin = '0';
   $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
@@ -1253,8 +1268,8 @@ function pwSummary(){
     rails_other: '其余 22 路电源轨的和，逐个读数见下，平时合计只有零点几瓦。CLPC 模型现在给 Neural Engine ' + v('m_ane').toFixed(2) + ' W（跑满时 2.9 W）',
     dram: `${(PW.memKeys || []).map(k => `<code>${k}</code>`).join(' + ')}，三路都是 SMC 的功率传感器。按内存控制器实测的带宽做过受控阶梯（2026-12-12）：三路之和约等于 0.2 W 加上每 GB/s 44 mW，跑满时约 5 W，4 个核空转不碰内存时只有 0.35 W。4 线程拷内存（80–104 GB/s）和 4 线程纯计算交替三轮，只有这三路跟着涨：<code>PP4b</code> +1.8–2.2 W（电压 1.03–1.05 V，几乎不随负载变，对得上 LPDDR5X 颗粒的 VDD2H），<code>PP2b</code> +0.8 W，<code>PP9b</code> +0.5–0.7 W（都在 0.85–0.9 V）。后两路分不清是内存颗粒还是 SoC 里的内存控制器、物理层，都算在内存里。跑 Neural Engine、写 SSD 时它们也会升，因为这些负载都大量走内存。CLPC 模型（芯片自报的 DRAM + DCS）现在给 ${v('m_dram').toFixed(2)} W，只作对照`,
     rest: '主电源轨 <code>PMVC</code>（3.8 V）减去上面所有电源轨。它随 SoC 负载变大（空闲 1.8 W，4 个 P 核跑满 4.3 W），多出来的应当主要是降压转换的损耗；SSD 持续读写时再多出 3 W 左右（只测过一次，较粗）',
-    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数，留在下面那一块里',
-    off: '整机减去主电源轨，再减去 USB-C 向外供电。图上不再往下拆，按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
+    usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0。它不走主电源轨：一个口输出 6.1 W 时，整机减主轨多出了 6.6 W，差的 0.5 W 应当是升压损耗，没有读数。分层图里口上有设备取电时按固定 0.55 W 估算，单独画成“USB-C 升压损耗”一格；这张表和下面的曲线没有拆，仍在下面那一块里',
+    off: '整机减去主电源轨，再减去 USB-C 向外供电。接电源时多出的输入端转换损耗、USB-C 升压损耗在分层图里按估算各拆成一格并从“其他”里扣掉，这张表和下面的曲线没有拆；按亮度标定对屏幕的估算写在分层图下方的脚注里。跑满 CPU、GPU、SSD 时它都停在同一个数，只随亮度变（0% 时 1.3 W，100% 时 5.2 W），所以主要是背光和面板驱动。绝对值带着整机读数的 0.3–0.5 W 不确定；键盘灯、扬声器如果不走主轨也会算进来',
   };
   $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
     `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} <code>PSTR</code>，系统总功率。用电池时拿电量计的库仑计（剩余容量的下降 × 电压）对过两次：电池实际放出 6.79 W 时 <code>PSTR</code> 高 0.31 W，14.9 W 时低 0.31 W；以前用的电池放电功率 <code>PPBR</code> 分别是高 0.75 W 和低 0.27 W。所以整机这一格的不确定度约 ±0.3 W，其余各块是各路电源轨自己的读数，不受影响</td></tr>` +
