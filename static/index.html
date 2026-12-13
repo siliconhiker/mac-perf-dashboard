@@ -34,7 +34,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .corelab span{flex:1}
 .core.gpu,.corelab .gpu{margin-left:10px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
-.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;white-space:nowrap}
+.kv dt{color:var(--muted);min-width:5em}.kv dd{margin:0;text-align:right;white-space:nowrap}
 .stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
 .stack i{display:block;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
@@ -871,7 +871,7 @@ function pwOverview(){
   rs = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0);
   if (!rs.length) return;
   const avgW = rs.reduce((a, r) => a + r[c.total], 0) / rs.length, awake = rs.length * (PW.interval || 5);
-  $('ovWinLab').textContent = '最近 ' + span(PW.win);
+  $('ovWinLab').textContent = '最近 ' + ({900: '15 分钟', 3600: '1 小时', 21600: '6 小时'}[PW.win] || span(PW.win));
   $('ovAvg').textContent = avgW.toFixed(1) + ' W';
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
@@ -904,7 +904,11 @@ function thSummary(){
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
   // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按功耗模块的时间窗算
   $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
-  $('ovBatt').textContent = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, '') || '–';
+  // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
+  const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
+  const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，]+)/), bAc = bFull.match(/正在充电|接着电源/);
+  bEl.textContent = !bm ? '–' : bm[1] + (bAc ? ' · ' + bAc[0] : bLeft ? ' · 约 ' + bLeft[1] : '');
+  bEl.title = bFull;
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
   pwOverview();
