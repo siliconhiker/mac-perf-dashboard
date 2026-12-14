@@ -31,7 +31,8 @@ import dailylog
 import power
 
 WINDOW = 1800
-FLOOR_DEFAULT = {"cpu_p": 0.03, "cpu_e": 0.03, "sram": 0.015, "gpu": 0.0}  # 什么历史都没有时用（M5 空闲的量级）
+FLOOR_DEFAULT = {"cpu_p": 0.03, "cpu_e": 0.03, "sram": 0.015, "gpu": 0.0,
+                 "rest": 1.34, "dram": 0.07}   # 后两项只给概览卡片的“功率拆解”用，不参与 App 分摊  # 什么历史都没有时用（M5 空闲的量级）
 RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
 # 日志里判断“这一簇闲”用的量：平均同时有几个核在跑；缓存跟着两个簇一起走；GPU 用忙碌比例
 BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",)}
@@ -63,6 +64,17 @@ def _floors_from_log():
         pts.sort()
         quiet = sorted(v for _, v in pts[: len(pts) // 10])
         out[rail] = quiet[len(quiet) // 2]
+    # 概览卡片用的“主轨其余”（SSD、无线、转换）和内存的底数：只看屏幕亮着的分钟（屏幕那一块 > 1.5 W），
+    # 按 CPU、GPU 的忙碌程度挑最闲的 10%。屏幕关着时整机进入低功耗状态，这两项会低很多，不能拿来当亮屏时的底数
+    on = [r for r in rows if (r["power"].get("off") or 0) > 1.5 and r["power"].get("rest") is not None]
+    if len(on) >= 60:
+        load = lambda r: sum(r["thermal"].get(x) or 0 for x in ("p_cores", "e_cores")) + 4 * (r["thermal"].get("gpu_busy") or 0)
+        on.sort(key=load)
+        q = on[: len(on) // 10]
+        for k in ("rest", "dram"):
+            vs = sorted(r["power"][k] for r in q if r["power"].get(k) is not None)
+            if vs:
+                out[k] = vs[len(vs) // 2]
     return out
 
 

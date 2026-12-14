@@ -35,7 +35,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .core.gpu,.corelab .gpu{margin-left:10px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
 .kv dt{color:var(--muted);min-width:5em}
-.ovbase-h{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:600}.kv dd{margin:0;text-align:right;white-space:nowrap}
+.kv dt.kv-sec{grid-column:1/-1;margin-top:6px;font-size:11px;color:var(--muted);font-weight:600}.kv dt.kv-sec+dd{display:none}.ovbase-h{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:600}.kv dd{margin:0;text-align:right;white-space:nowrap}
 .stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
 .stack i{display:block;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
@@ -228,7 +228,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
     </dl>
-    <div class="ovbase-h" data-tip="不随 App 干活多少变化、关掉 App 也省不下来的那部分，和下面“整机功耗、散热与降频”的分解是同一组数（最近 30 秒平均）。屏幕一格是整机减去主电源轨和 USB-C 后剩下的，主要是屏幕，也含键盘背光；主轨其余里有 SSD、无线芯片、主板上其他芯片和降压转换损耗，没有单独的传感器，分不开。">底座拆解</div>
+    <div class="ovbase-h" data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。">功率拆解：底数 / 随负载 / 外部</div>
     <dl class="kv" id="ovBase"><dt>–</dt><dd></dd></dl>
   </section>
 </div>
@@ -1194,16 +1194,33 @@ function pwSummary(){
       node('其他', off, 'd', null, {col: col('off'), sub: T.offSub || '整机减去主电源轨和 USB-C 向外供电'}),
     ].filter(Boolean)),
   ], {sub: `${totalKey}，最近 30 秒平均${ac ? '，接着电源' : ''}`});
-  // Overview 卡片里的“底座拆解”：同一组数，只列不随 App 干活变化的几块
+  // Overview 卡片里的“功率拆解”：同一组数，分成三段，加起来等于整机。
+  // 底数：这个亮度下什么都不干也要的电；随负载：超过底数的部分，关掉 App 能省的就在这里；外部：给外设供电和电源输入损耗。
+  // 各项的底数来自看板的每分钟日志（apppower.py：最近 7 天里最闲 10% 分钟的中位数；内存和主轨其余只看亮屏的分钟）
+  const FL = Object.assign({cpu_p: 0.03, cpu_e: 0.03, sram: 0.015, gpu: 0, rest: 1.34, dram: 0.07},
+                           (lastSnap && lastSnap.power_split && lastSnap.power_split.floors) || {});
+  const flPart = k => Math.min(FL[k] || 0, Math.max(0, v(k)));
+  const cpuFloor = ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((t, k) => t + flPart(k), 0);
+  const restFloor = flPart('rest'), dramFloor = profHas('dram') ? flPart('dram') : 0;
+  const compute = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('ssd') + v('rails_other');
+  const sec = t => [t];
   const baseRows = [
-    ['屏幕等', off, '整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光'],
-    ['SSD、无线、转换', v('rest'), '主轨其余：SSD、无线芯片、主板其他芯片、降压转换损耗，没有单独传感器'],
-    profHas('dram') && ['内存', v('dram'), '三路内存电源轨实测'],
+    sec('底数（这个亮度下不干活也要的电）'),
+    ['屏幕等', off, '整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光。只随亮度变，不随负载变，这里给当前值'],
+    ['SSD、无线、转换', restFloor, '主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数，来自日志'],
+    profHas('dram') && ['内存', dramFloor, '三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新），来自日志'],
+    ['CPU、GPU', cpuFloor, 'P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。M5 空闲的簇基本断电，所以很小'],
+    sec('随负载（关掉 App 能省的在这里）'),
+    ['计算（CPU、GPU、ANE 等）', compute - cpuFloor, '各路芯片电源轨超过底数的部分。App 干活时主要涨这一块；下面 App 表的“功耗”就是把它分给各个 App'],
+    ['SSD、无线、转换', v('rest') - restFloor, '主轨其余超过底数的部分：读写 SSD、联网，以及负载大时降压转换的损耗也跟着变大'],
+    profHas('dram') && ['内存', v('dram') - dramFloor, '内存电源轨超过底数的部分，跟着内存读写带宽走'],
+    (v('usb') > 0.05 || acLoss > 0.01) && sec('外部'),
     v('usb') > 0.05 && ['USB-C 对外供电', v('usb') + usbLoss, '给插着的设备供电（含升压损耗估算）'],
     acLoss > 0.01 && ['电源输入损耗', acLoss, '接着电源时输入端的转换损耗，按整机功率估算'],
-    ['对照：计算部分', v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('rails_other'), 'CPU、GPU 和其他有读数的芯片部件；App 干活时主要涨这一块'],
   ].filter(Boolean);
-  $('ovBase').innerHTML = baseRows.map(([n, w, tip]) => `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${w.toFixed(2)} W <small class="dim">${(100 * w / total).toFixed(0)}%</small></dd>`).join('');
+  $('ovBase').innerHTML = baseRows.map(([n, w, tip]) => w == null
+    ? `<dt class="kv-sec">${n}</dt><dd></dd>`
+    : `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${Math.max(0, w).toFixed(2)} W <small class="dim">${(100 * Math.max(0, w) / total).toFixed(0)}%</small></dd>`).join('');
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
   const nodes = [];      // 悬停浮窗用：每个格子的完整信息，按格子上的 data-i 取
