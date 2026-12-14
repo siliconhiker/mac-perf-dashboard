@@ -256,7 +256,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
     <div class="battlab"><span id="battPct">–</span><span id="battLeft"></span></div>
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
-      <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
+      <dt data-tip="页面顶部“时间窗”选的时间段里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab" class="winlab">近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
       <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
@@ -276,6 +276,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <div id="chipNote" hidden></div>
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
+  <div class="note charthd">整机功率随时间（<span class="winlab">近 1 小时</span>），按部件堆叠</div>
   <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" style="cursor:crosshair"></svg>
   <div class="pwjumps" id="pwJumps"></div>
   <div class="pwattrib" id="pwAttrib" hidden></div>
@@ -294,13 +295,13 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <h2>散热与降频</h2>
   <div class="tiles" id="thTiles"></div>
   <details id="thCurves">
-    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
+    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线（<span class="winlab">近 1 小时</span>）</summary>
     <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
   </details>
   <details id="thMore">
     <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
   <div class="thcols">
-    <div><h3>各热压力等级下的表现（所选时间段）</h3><div id="thLevels"></div></div>
+    <div><h3>各热压力等级下的表现（<span class="winlab">近 1 小时</span>）</h3><div id="thLevels"></div></div>
     <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
   <p class="note">上面几张卡片和功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值。整机功率、平均功率和续航在最上面 Overview 的“功耗 · 温度 · 续航”卡片里。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
@@ -857,7 +858,7 @@ document.querySelectorAll('#appTable th[data-help]').forEach(th => {
 const TH = {rows: [], cols: {}, levels: [], events: [], win: 3600, interval: 5, hw: {}, detail: null, error: null, view: null};
 const LVC = ['--cpu', '--sched', '--stall', '--mem', '--mem'];     // 各等级的颜色：Nominal、Moderate、Heavy、Trapping、Sleeping
 // 时间窗超过 6 小时（24 小时、7 天）时前面带上日期
-const hm = (ts, sec) => (typeof PW !== 'undefined' && PW.win > 21600 ? new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ' : '') +
+const hm = (ts, sec, noDate) => (!noDate && typeof PW !== 'undefined' && PW.win > 21600 ? new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ' : '') +
   new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
 const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || '未知'}</span>`;
 const span = s => s < 90 ? Math.round(s) + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时';
@@ -943,6 +944,9 @@ function thDraw(){
 // 整机功率卡片和电量估算直接用功耗分解那份数据：它每秒读一次 PSTR、5 秒一平均；
 // 散热这边每 5 秒只读一个瞬时值，负载一阵一阵时两边会差好几瓦
 const WINLAB = {900: '15 分钟', 3600: '1 小时', 21600: '6 小时', 86400: '24 小时', 604800: '7 天'};
+// 受顶部“时间窗”影响的数字旁边都标“近 x”：页面上 class="winlab" 的地方统一改
+const winTxt = () => { let w = 3600; try { w = PW.win; } catch (e) {} return '近 ' + (WINLAB[w] || span(w)); };
+function setWinLabs(){ const t = winTxt(); document.querySelectorAll('.winlab').forEach(el => { el.textContent = t; }); }
 // ---- 每分钟日志（最近 7 天）和内存里的 5 秒点合成一份数据 ----
 // 5 秒点只在内存里（看板这次启动以来、最多 6 小时）；更早的、以及 24 小时 / 7 天，都用每分钟日志（/api/minutes）。
 // 两份是同一个数的不同精度：日志的每一行就是那一分钟里 5 秒点的平均，末尾一列是这一分钟醒着的秒数（权重）
@@ -1012,7 +1016,7 @@ function pwOverview(){
   // 平均功率固定给 15 / 30 / 60 分钟三个窗，和右上角选的时间窗无关
   const avgOf = sec => { const x = pwWinStat(sec); return x ? x.avg.toFixed(1) : '–'; };
   $('ovAvg').textContent = [900, 1800, 3600].map(avgOf).join(' / ') + ' W';
-  $('ovWinLab').textContent = '最近 ' + (WINLAB[PW.win] || span(PW.win));
+  setWinLabs();
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
 function thBattery(c, last){
@@ -1085,7 +1089,7 @@ function thSummary(){
   const ev = TH.events.slice(-8).reverse(), day = ts => new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ';
   $('thEvents').innerHTML = ev.length ? ev.map((e, i) => {
     const next = i === 0 ? null : ev[i - 1].ts;      // 这一档持续到下一次变化为止
-    return `<div><span class="dim num">${day(e.ts)}${hm(e.ts, true)}</span>${lvChip(e.from)} → ${lvChip(e.to)}<span class="dim" style="margin-left:8px">${next ? '持续 ' + span(next - e.ts) : '至今'}</span></div>`;
+    return `<div><span class="dim num">${day(e.ts)}${hm(e.ts, true, true)}</span>${lvChip(e.from)} → ${lvChip(e.to)}<span class="dim" style="margin-left:8px">${next ? '持续 ' + span(next - e.ts) : '至今'}</span></div>`;
   }).join('') : '<span class="dim">开始记录以来等级没有变过。</span>';
 }
 
@@ -1538,7 +1542,7 @@ function pwJumps(B){
   }
   const ev = cand.filter(e => !cand.some(o => o !== e && Math.abs(o.t - e.t) <= 300 && Math.abs(o.d) > Math.abs(e.d))).slice(-6);
   PW.jumps = ev;
-  $('pwJumps').innerHTML = (ev.length ? '自动找到的跳变（点一下看是谁）：' + ev.map((e, i) => `<button data-j="${i}" class="${PW.sel && PW.sel.a0 === e.t ? 'on' : ''}">${hm(e.t)} <span class="${e.d > 0 ? 'up' : 'down'}">${e.d > 0 ? '+' : '−'}${Math.abs(e.d).toFixed(1)} W</span></button>`).join('')
+  $('pwJumps').innerHTML = (ev.length ? `${winTxt()}自动找到的跳变（点一下看是谁）：` + ev.map((e, i) => `<button data-j="${i}" class="${PW.sel && PW.sel.a0 === e.t ? 'on' : ''}">${hm(e.t)} <span class="${e.d > 0 ? 'up' : 'down'}">${e.d > 0 ? '+' : '−'}${Math.abs(e.d).toFixed(1)} W</span></button>`).join('')
     : '当前时间窗里没有找到明显的跳变（前后 4 分钟平均相差 0.8 W 以上）。') +
     ' <span>· 也可以在曲线上按住鼠标拖出一段，和它前面同样长的一段比</span>';
 }
@@ -1651,7 +1655,7 @@ $('pwWin').addEventListener('click', e => {
   if (!e.target.dataset.s) return;
   PW.win = TH.win = +e.target.dataset.s;       // 功耗和散热共用这一个时间窗
   $('pwWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
-  pwDraw(); pwSummary(); pwOverview(); thDraw(); thSummary();
+  setWinLabs(); pwDraw(); pwSummary(); pwOverview(); thDraw(); thSummary();
 });
 // 四个大模块的折叠状态记在 localStorage；展开时把按宽度画的两张曲线重画一遍（折叠着的时候宽度是 0）
 document.querySelectorAll('details.mod').forEach(d => {
