@@ -79,9 +79,9 @@ static void smc_init(void) {
         in.data8 = SMC_READ_INDEX;
         in.data32 = i;
         if (smc_call(&in, &out)) continue;
-        // 只留面板用得到的：Tp*/Te* 管芯、TVS* 和 Ts* 机身、TB* 电池，整机功率 PPBR / PSTR 和适配器输入 PDTR（判断用电池还是接电源）。
+        // 只留面板用得到的：Tp*/Te* 管芯、Tg* GPU、Ta* ANE（2026-12-14 用 GPU、ANE 负载对出来的）、TVS* 和 Ts* 机身、TB* 电池，整机功率 PPBR / PSTR 和适配器输入 PDTR（判断用电池还是接电源）。
         // 全部 T*、P* 键有两百多个，每个周期都读一遍没有必要
-        static const char *KEEP[] = {"Tp", "Te", "TVS", "Ts", "TB", "PSTR", "PPBR", "PDTR"};
+        static const char *KEEP[] = {"Tp", "Te", "Tg", "Ta", "TVS", "Ts", "TB", "PSTR", "PPBR", "PDTR"};
         char name[5] = {(char)(out.key >> 24), (char)(out.key >> 16), (char)(out.key >> 8), (char)out.key, 0};
         bool keep = false;
         for (size_t k = 0; k < sizeof(KEEP) / sizeof(KEEP[0]); k++) keep |= strncmp(name, KEEP[k], strlen(KEEP[k])) == 0;

@@ -260,6 +260,9 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
+      <dt data-tip="P 核、E 核附近管芯传感器的最高值（SMC 的 Tp*、Te*），最近 30 秒平均">温度 P 核 / E 核</dt><dd class="num" id="ovTcpu">–</dd>
+      <dt data-tip="GPU、Neural Engine 附近管芯传感器的最高值（SMC 的 Tg*、Ta*，2026-12-14 用 GPU、ANE 负载对出来的：哪组升温最多就是哪块），最近 30 秒平均">温度 GPU / ANE</dt><dd class="num" id="ovTacc">–</dd>
+      <dt data-tip="电池（SMC 的 TB*T）和掌托（Ts0P/Ts1P）的温度，最近 30 秒平均">温度 电池 / 掌托</dt><dd class="num" id="ovTbody">–</dd>
     </dl>
   </section>
 </div>
@@ -889,7 +892,7 @@ function thDraw(){
   const panels = [
     // 功率和“用到的最高档”不画成曲线（太乱），鼠标移上去的浮窗和下面的表里还有
     {title: '频率 GHz', h: 84, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_ghz', '--p', 'P 簇平均'], ['e_ghz', '--e', 'E 簇平均']]},
-    {title: '温度 ℃', h: 84, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
+    {title: '温度 ℃', h: 84, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_gpu', '--mem', 'GPU'], ['t_ane', '--ane', 'ANE'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
   ];
   let y = 16, g = '', bands = '';
   const top = y;
@@ -1058,6 +1061,10 @@ function thSummary(){
   }
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
+  const t2 = (a, b, d) => (v(a) == null ? '–' : f(v(a), d)) + ' / ' + (v(b) == null ? '–' : f(v(b), d)) + ' ℃';
+  $('ovTcpu').textContent = t2('t_p', 't_e', 1);
+  $('ovTacc').textContent = t2('t_gpu', 't_ane', 1);
+  $('ovTbody').textContent = t2('t_batt', 't_palm', 1);
   // GHz 后面的百分比：占这个簇硬件最高频率的比例
   const ghzTxt = (g, mx) => g == null ? '–' : f(g, 2) + ' GHz' + (mx ? ` (${(100 * g / mx).toFixed(0)}%)` : '');
   $('ovPghz').textContent = ghzTxt(v('p_ghz'), TH.hw && TH.hw.p_max_ghz);
@@ -1101,7 +1108,7 @@ function thHover(ev){
     row('P 簇频率', `${f(b.p_ghz, 2)} GHz，最高档 ${f(b.p_cap, 2)}，平均 ${f(b.p_cores, 1)} 个核在跑`) +
     row('E 簇频率', `${f(b.e_ghz, 2)} GHz，最高档 ${f(b.e_cap, 2)}，平均 ${f(b.e_cores, 1)} 个核在跑`) +
     row('功率', `整机 ${f(b.w_sys, 1)} W · P 核 ${f(b.w_p, 1)} · E 核 ${f(b.w_e, 1)}`) +
-    row('温度', `P 核 ${f(b.t_p, 0)} · E 核 ${f(b.t_e, 0)} · TVS ${f(b.t_skin, 1)} · 掌托 ${f(b.t_palm, 1)} · 电池 ${f(b.t_batt, 1)} ℃`) + '</dl>';
+    row('温度', `P 核 ${f(b.t_p, 0)} · E 核 ${f(b.t_e, 0)} · GPU ${f(b.t_gpu, 0)} · ANE ${f(b.t_ane, 0)} · TVS ${f(b.t_skin, 1)} · 掌托 ${f(b.t_palm, 1)} · 电池 ${f(b.t_batt, 1)} ℃`) + '</dl>';
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';

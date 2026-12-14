@@ -31,7 +31,8 @@ COLS = ["ts", "level",
         "p_cores", "e_cores",           # 平均同时有几个核在跑
         "t_p", "t_e", "t_skin", "t_palm", "t_batt",
         "w_sys", "w_p", "w_e",
-        "gpu_busy", "gpu_ghz", "gpu_use"]   # GPU 不在关断档的时间比例、这段时间的平均频率、按最高频率折算的使用率
+        "gpu_busy", "gpu_ghz", "gpu_use",
+        "t_gpu", "t_ane"]                   # GPU、ANE 管芯附近的传感器（每组最大值）   # GPU 不在关断档的时间比例、这段时间的平均频率、按最高频率折算的使用率
 
 # SMC 的温度键没有官方文档。分组只按键名的前缀，每组取最大值；页面上会把键名原样标出来。
 TEMPS = {
@@ -40,6 +41,9 @@ TEMPS = {
     "t_skin": lambda k: k in ("TVS0", "TVS1"),              # 见 docs/thermal.md：变化慢，离开 Nominal 时在 42–45 ℃
     "t_palm": lambda k: k in ("Ts0P", "Ts1P"),
     "t_batt": lambda k: len(k) == 4 and k.startswith("TB") and k.endswith("T"),
+    # 2026-12-14 在 M5 上对出来：Core ML 跑在 GPU 上 40 秒，Tg* 升得最多（+39 ℃）；跑在 ANE 上，Ta* 升得最多（+51 ℃）
+    "t_gpu": lambda k: k.startswith("Tg"),
+    "t_ane": lambda k: k.startswith("Ta"),
 }
 
 history = collections.deque()
