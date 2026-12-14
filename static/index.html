@@ -442,8 +442,9 @@ function render(s){
   const sum = k => s.apps.reduce((x, a) => x + (a[k] || 0), 0), gSum = sum('gpu_pct'), aSum = sum('ane_w');
   const pc = (x, t, min) => t > min ? (100 * (x || 0) / t).toFixed(0) + '%' : '–';
   const topLine = a => !a ? '' : `<span class="nm">${esc(a.name)}</span><span class="num">CPU ${pc(a.cpu_pct, tot, 0)} · GPU ${pc(a.gpu_pct, gSum, 0.5)} · ANE ${pc(a.ane_w, aSum, 0.005)}</span>`;
-  $('cpuVisTop').innerHTML = topLine(tv);
-  $('cpuInvTop').innerHTML = topLine(ti);
+  const topTip = a => !a ? '' : `${a.name}：CPU ${a.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%）· GPU 时间 ${(a.gpu_pct || 0).toFixed(1)}%（所有 App 合计 ${gSum.toFixed(1)}%）· ANE ${(1000 * (a.ane_w || 0)).toFixed(0)} mW（所有 App 合计 ${(1000 * aSum).toFixed(0)} mW）`;
+  $('cpuVisTop').innerHTML = topLine(tv); $('cpuVisTop').title = topTip(tv);
+  $('cpuInvTop').innerHTML = topLine(ti); $('cpuInvTop').title = topTip(ti);
   $('cpuVis').title = `${visPct.toFixed(0)}%（${vis.length} 个 App）` + (tv ? `；最多的是 ${tv.name}，${tv.cpu_pct.toFixed(0)}%` : '');
   $('cpuInv').title = `${invPct.toFixed(0)}%，其中叫不出名字的（其他用户、内核、瞬时进程）${sys.cpu_unattributed_pct.toFixed(0)}%` + (ti ? `；能叫出名字的里最多的是 ${ti.name}，${ti.cpu_pct.toFixed(0)}%` : '');
   const ipc = sys.ipc || {};
