@@ -152,6 +152,10 @@ USB-C 口上的设备从本机取电时，这部分功率不走主电源轨，�
 - 想知道电源轨里某一大块（比如“主轨其余”）可能是谁，拿 PMP 的分域值对照（只有 M1 能读）；
 - 想知道系统“自己以为”花了多少、为什么降频，看 CLPC。
 
+**按应用组的模型能耗（XNU resource coalition）。** 内核给每个“应用组”（一个 App 和它启动的辅助进程算一组）记一份累计资源账（`struct coalition_resource_usage`，`osfmk/mach/coalition.h`）：`energy`（CPU，nJ）、`gpu_energy_nj`（GPU 驱动按模型记进来）、`ane_energy_nj`、`gpu_time` 等。用 `proc_pidinfo(PROC_PIDCOALITIONINFO)` 取进程的组号，再用 `coalition_info_resource_usage()` 读，不需要 root，系统账户的进程（WindowServer 等）也读得到；全部约 600 个组读一遍约 25 ms。看板的 App 表用它定比例：P 核、E 核、缓存、GPU 四路实测减去底数后，按各组的 CPU、GPU 模型能耗比例分（`apppower.py`、`coalition.py`）。
+
+2026-12-14 在 M5、macOS 27 上验证“替别人干活”的账：CPU 的 `energy_billed_to_me` / `_to_others` 有数（XPC 服务替 App 干活时会记回去，所有组加起来两边基本相等）；GPU 的 `gpu_energy_nj_billed_to_me` / `_to_others` 在所有组上都是 0，网页动画跑着时也是。所以 WindowServer 替各 App 合成画面用的 GPU 能耗不会记回 App，只能记在 WindowServer 自己头上。
+
 还有第三套容易混的：IOReport 的 `Energy Model` 组，`powermetrics` 和很多菜单栏工具用的就是它。macOS 27 上它要苹果的私有权限才会刷新，见下一节。
 
 ### 带 root 也读不到 Energy Model
