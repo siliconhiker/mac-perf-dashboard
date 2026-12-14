@@ -13,7 +13,7 @@
 | 热压力等级（Nominal / Moderate / Heavy / Trapping / Sleeping） | notify 键 `com.apple.system.thermalpressurelevel`，按公开资料它就是 `sudo powermetrics -s thermal` 里 Current pressure level 的来源；这里没有 root，没有直接对比过 |
 | P 簇、E 簇的平均频率和用到的最高档 | IOReport 的 `CPU Stats / CPU Complex Performance States`：各簇在每个调频档位上的停留时间，档位对应的频率用 ioreg 里的调频表 |
 | 整机功率（只在曲线的浮窗里，卡片在 Overview） | SMC 键 `PSTR`（系统总功率，和功耗分解同一个数）。用电池时和电量计的库仑计对过，接电源时和适配器输入对过 |
-| P 核、E 核功率 | 所有可读进程的 `ri_penergy_nj`、`ri_energy_nj` 增量之和，只包含当前用户的进程，比实际偏小 |
+| P 核、E 核功率（只在曲线的浮窗里） | 所有可读进程的 `ri_penergy_nj`、`ri_energy_nj` 增量之和，只包含当前用户的进程，比实际偏小。功耗分解用的是 SMC 实测，不用这个 |
 | 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`Tg*`（GPU）、`Ta*`（Neural Engine）、`TVS0/1`、`Ts0P/Ts1P`（掌托）、`TB*T`（电池），每组取最大值。`Tg`、`Ta` 是哪块见文末“GPU、Neural Engine 的温度键” |
 | 电池健康、循环次数 | `ioreg -rn AppleSmartBattery` 的 `MaxCapacity`（和系统设置“电池健康”的最大容量同一个数）、`CycleCount`；悬停另给满充容量 `FullChargeCapacity`、设计容量 `DesignCapacity`、设计循环寿命 `DesignCycleCount9C`。不需要 root，15 秒读一次 |
 
@@ -46,11 +46,11 @@
 
 ### GPU
 
-Overview 里“每核占用 · GPU”卡片最后一根柱子是 GPU 的使用率，按最高频率折算：GPU 不在关断档的时间比例 × 这段时间的平均频率 ÷ 最高频率，也就是“相当于满频跑了多少时间”。数据来自 IOReport “GPU Stats” 组的 `GPUPH`（每个调频档位停留了多久，不需要 root），由散热采样每 5 秒读一次。档位表是 ioreg 里 pmgr 节点的 `voltage-states9`（单位 Hz，第一档 0 是关断，然后 338 MHz 到 1578 MHz 共 12 档），和 `GPUPH` 的 OFF、P1…P12 按顺序对应；满载的 Metal 计算只用到 P12，空闲时停在 P1、P2，和这个对应一致。
+Overview 里“每核占用 · GPU · ANE”卡片倒数第二根柱子是 GPU 的使用率，按最高频率折算：GPU 不在关断档的时间比例 × 这段时间的平均频率 ÷ 最高频率，也就是“相当于满频跑了多少时间”。数据来自 IOReport “GPU Stats” 组的 `GPUPH`（每个调频档位停留了多久，不需要 root），由散热采样每 5 秒读一次。档位表是 ioreg 里 pmgr 节点的 `voltage-states9`（单位 Hz，第一档 0 是关断，然后 338 MHz 到 1578 MHz 共 12 档），和 `GPUPH` 的 OFF、P1…P12 按顺序对应；满载的 Metal 计算只用到 P12，空闲时停在 P1、P2，和这个对应一致。
 
 不按频率折算的“忙碌比例”（GPU 驱动自己报的 `Device Utilization %`，活动监视器用的也是它）在最低档慢慢画桌面时也有七八成，看不出 GPU 还剩多少余量，所以没有用。
 
-神经引擎没有占用率：IOReport 里只有它的中断计数、带宽和降频事件，没有按档位的停留时间，页面上不列。
+神经引擎没有占用率：IOReport 里只有它的中断计数、带宽和降频事件，没有按档位的停留时间。所以卡片最后一根 ANE 柱子和“ANE 功率”一行用的是功率占比：CLPC 模型给 ANE 的功率（最近 30 秒平均）÷ Core ML 跑满 ANE 时的模型功率 6.85 W（见 [power.md](power.md) 的“每核卡片的百分比”），不是占用率。
 
 ## 核降频时，缓存和内存跟不跟着降
 

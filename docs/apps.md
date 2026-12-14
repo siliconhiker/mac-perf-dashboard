@@ -18,11 +18,14 @@
 | 指标 | 来源 | 权限 |
 | --- | --- | --- |
 | 每进程周期数、指令数、P 核上的周期/指令、能耗、可运行时间、缺页等待 | `proc_pid_rusage(RUSAGE_INFO_V6)` | 自己的进程无需 sudo |
-| 每进程唤醒次数（表里的“P 核唤醒/秒”和小字的总数） | 同上的 `interrupt_wkups`，是所有核上的唤醒总数；内核不按核的类型分开记。“P 核唤醒”是估算：逐进程用 唤醒总数 × P 核时间占比，再按 App 相加，没有 root 没法和调度事件对比。另一个字段 `pkg_idle_wkups` 是 `interrupt_wkups` 的子集，实测累计值和 `top -stats idlew` 逐进程完全相等 | 自己的进程无需 sudo |
+| 每进程唤醒次数 | 同上的 `interrupt_wkups`（所有核上的唤醒总数）和它的子集 `pkg_idle_wkups`（空闲唤醒，实测累计值和 `top -stats idlew` 逐进程完全相等）。表里“空闲唤醒/秒”一列有应用组数据时用应用组的；悬停里的“估算落在 P 核上的唤醒”是逐进程的 唤醒总数 × P 核时间占比，再按 App 相加，内核不按核的类型记唤醒 | 自己的进程无需 sudo |
 | 每个应用组的空闲唤醒、全部唤醒、指令数和周期数（P 核单独一份）、磁盘读写字节 | `coalition_info_resource_usage`：`platform_idle_wakeups`、`interrupt_wakeups`、`cpu_instructions` / `cpu_cycles` / `cpu_pinstructions` / `cpu_pcycles`、`bytesread` / `byteswritten`。组里已经退出的进程也算在账上 | 无需 sudo，系统账户的进程也读得到 |
 | 每核占用 | Mach `host_processor_info` | 无需 sudo |
 | 内存压力、压缩器、换页 | `vm_stat`、`kern.memorystatus_vm_pressure_level` | 无需 sudo |
+| 前台 App（判断“用户可见”） | `lsappinfo list` 里 type 是 `Foreground` 的进程 | 无需 sudo |
 | 每核 PMU 事件（前后端停顿、L1D/L2/TLB miss、误预测） | 私有框架 kperf + kperfdata | root |
+
+除 PMU 外，上面这些都在每个 App 采样周期读一次（`--interval`，默认 30 秒，页面上“App 采样每 N 秒”可改），表里的数是这一个周期的平均。
 
 ## 功耗、ANE、IPC、磁盘、空闲唤醒几列
 
@@ -37,7 +40,7 @@
 几点说明：
 
 - **按应用组算，不按进程。** 一个 App 和它的辅助进程是一组。终端里起的命令（比如 `python3`）不是自己一组，能耗记在启动它的那个 App 头上，所以表里这种行的功耗显示“并入上级”，不重复分。
-- **系统进程也有行。** 最费电的几个系统进程（如 `WindowServer`）单独成行，标“系统进程”。
+- **系统进程也有行。** 系统账户下最费电的应用组（最多 8 个，如 `WindowServer`）单独成行，标“系统账户”，判定写“系统进程”。它们的 CPU、内存、IPC、磁盘、空闲唤醒、GPU 时间都来自应用组的记账；排队时间读不到，显示“–”。
 - **替别人干的活记在干活的人头上。** 系统服务替某个 App 做的视频编码、窗口合成，记在系统服务那一组；内核的 GPU `billed_to_me` / `billed_to_others` 字段在 macOS 27 上一直是 0，没法把它记回去。
 - **分不到 App 的部分**（底数、没列出的系统进程、内核、一闪而过的进程）在 Overview 的“功率拆解”里，不在这张表。
 - 内存、SSD、屏幕不分给 App。细节和实测见 [power.md](power.md) 的“三种功耗数据”里“按应用组的模型能耗”一段，和“Neural Engine 在哪一路”。

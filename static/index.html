@@ -216,7 +216,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <h1>Mac 负载看板</h1>
   <span class="sub" id="hw"></span>
   <span class="sub" id="status">等待第一份采样…</span>
-  <span class="winctl"><span data-tip="全页共用：Overview 里醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span></span>
+  <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span></span>
 </header>
 
 <details class="mod" id="mod-overview" open>
@@ -265,13 +265,13 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 附近传感器的最高温（Tg*，2026-12-14 用 GPU 负载对出来的），最近 30 秒平均">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
       <dt data-tip="SMC 的 TB0T–TB2T 中最高的那个，最近 30 秒平均">电池温度</dt><dd class="num" id="ovTbatt">–</dd>
       <dt data-tip="内建屏幕的亮度（0–100%），最近 30 秒平均">屏幕亮度</dt><dd class="num" id="ovBright">–</dd>
-      <dt data-tip="从 USB-C 口给外设供的电（SMC 读数），最近 30 秒平均。不含给外设升压的损耗">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
+      <dt data-tip="从 USB-C 口给外设供的电（电池管理芯片 AppleSmartBattery 报的 PowerOutDetails），最近 30 秒平均。没插东西时是 0。不含给外设升压的损耗">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
       <dt data-tip="电池管理芯片报的最大容量百分比（和系统设置“电池健康”里的一样）和充电循环次数">电池健康 / 循环</dt><dd class="num" id="ovHealth">–</dd>
     </dl>
   </section>
 </div>
 <section class="card ovpw">
-  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是右上角时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
+  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
   <div class="pwbar" id="ovBar"></div>
   <div class="segcols" id="ovBase"></div>
 </section>
@@ -1035,7 +1035,7 @@ function pwRecent(sec){
   const c = PW.cols, last = PW.rows[PW.rows.length - 1], rs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] != null);
   return rs.length ? rs.reduce((a, r) => a + r[c.total], 0) / rs.length : null;
 }
-// Overview 里的平均功率：功耗模块右上角选的时间窗（PW.win）里的平均整机功率，用功耗分解那份每秒读一次的数据。
+// Overview 里的平均功率：页面顶部选的时间窗（PW.win）里的平均整机功率，用每分钟日志加内存里的 5 秒点。
 // 睡眠期间没有采样，所以只算醒着的时间；用电量 = 平均功率 × 醒着的时长
 function pwOverview(){
   let rs;
@@ -1076,7 +1076,7 @@ function thSummary(){
     tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
     tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
-  // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按功耗模块的时间窗算
+  // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按页面顶部的时间窗算
   $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
   // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
   const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
@@ -1413,7 +1413,7 @@ function pwSummary(){
   const segSum = {}; let cur = null;
   for (const r of baseRows){ if (r[3]) cur = r[3]; else segSum[cur] = (segSum[cur] || 0) + Math.max(0, r[1]); }
   const pct = w => (100 * w / total).toFixed(0) + '%';
-  // 累计用电量：右上角时间窗（PW.win）里每个点按同样的办法分成三段，乘以采样间隔加起来。睡眠时没有采样，只算醒着的时间
+  // 累计用电量：页面顶部时间窗（PW.win）里每个点按同样的办法分成三段，乘以采样间隔加起来。睡眠时没有采样，只算醒着的时间
   const segRow = r => {
     const t = r[c.total], usb = r[c.usb] || 0, offR = r[c.off] || 0;
     let aL = lossAc && r[c.ac] ? Math.max(0, lossAc.perWatt * (t - lossAc.freeBelowWatts)) : 0, uL = lossUsb && usb > 0.05 ? lossUsb : 0;
