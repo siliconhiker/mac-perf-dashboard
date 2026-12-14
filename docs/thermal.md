@@ -14,8 +14,8 @@
 | P 簇、E 簇的平均频率和用到的最高档 | IOReport 的 `CPU Stats / CPU Complex Performance States`：各簇在每个调频档位上的停留时间，档位对应的频率用 ioreg 里的调频表 |
 | 整机功率（只在曲线的浮窗里，卡片在 Overview） | SMC 键 `PSTR`（系统总功率，和功耗分解同一个数）。用电池时和电量计的库仑计对过，接电源时和适配器输入对过 |
 | P 核、E 核功率（只在曲线的浮窗里） | 所有可读进程的 `ri_penergy_nj`、`ri_energy_nj` 增量之和，只包含当前用户的进程，比实际偏小。功耗分解用的是 SMC 实测，不用这个 |
-| 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`Tg*`（GPU）、`Ta*`（Neural Engine）、`TVS0/1`、`Ts0P/Ts1P`（掌托）、`TB*T`（电池），每组取最大值。`Tg`、`Ta` 是哪块见文末“GPU、Neural Engine 的温度键” |
-| 电池健康、循环次数 | `ioreg -rn AppleSmartBattery` 的 `MaxCapacity`（和系统设置“电池健康”的最大容量同一个数）、`CycleCount`；悬停另给满充容量 `FullChargeCapacity`、设计容量 `DesignCapacity`、设计循环寿命 `DesignCycleCount9C`。不需要 root，15 秒读一次 |
+| 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`Tg*`（GPU）、`Ta*`（Neural Engine）、`TVS0/1`、`Ts0P/Ts1P`（掌托，无此键的机型如 M1 回退到 `TPSP/TCHP/TIOP`）、`TB*T`（电池），每组取最大值。若同一组同时有 `*a` 与 `*z` 键（如 M1），只取无虚拟偏置的 `*a` 键；SMC `Tg*` 恒为 0 时（如 M1）由 `thermal_helper` 经 IOHID 读取 `GPU MTR Temp Sensor*` 补齐 `t_gpu`。`Tg`、`Ta` 是哪块见文末“GPU、Neural Engine 的温度键” |
+| 电池健康、循环次数 | 电池最大容量百分比优先读 `system_profiler -json SPPowerDataType` 的 `sppower_battery_health_maximum_capacity`（缓存 1 小时，和系统设置“电池健康”一致；部分 Apple Silicon 机型上 `ioreg` 的 `MaxCapacity` 恒为 100），循环次数读 `ioreg -rn AppleSmartBattery` 的 `CycleCount`；悬停另给满充容量 `FullChargeCapacity`、设计容量 `DesignCapacity`、设计循环寿命 `DesignCycleCount9C`。不需要 root |
 
 怎么读图：
 

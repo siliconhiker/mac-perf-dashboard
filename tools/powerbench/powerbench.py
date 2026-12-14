@@ -83,7 +83,22 @@ def build():
                   "runpy.run_path(sys.argv[0], run_name='__main__')")
         subprocess.run([sys.executable, "-c", seeded, f"{MODEL_SRC}/make_model.py", f"{BIN}/big.mlmodel", "128", "192", "12"],
                        check=True, capture_output=True)
-        subprocess.run(["xcrun", "coremlcompiler", "compile", f"{BIN}/big.mlmodel", BIN], check=True, capture_output=True)
+        # 优先用 Xcode 自带的 coremlcompiler；只装了 Command Line Tools 时退回 CoreML.framework 的 MLModel.compileModel(at:)
+        rc = subprocess.run(["xcrun", "coremlcompiler", "compile", f"{BIN}/big.mlmodel", BIN], capture_output=True)
+        if rc.returncode != 0 or not os.path.exists(model):
+            comp_src, comp_bin = f"{BIN}/compile_ml.swift", f"{BIN}/compile_ml"
+            with open(comp_src, "w") as f:
+                f.write(
+                    "import CoreML\nimport Foundation\n"
+                    "let src = URL(fileURLWithPath: CommandLine.arguments[1])\n"
+                    "let dst = URL(fileURLWithPath: CommandLine.arguments[2])\n"
+                    "let tmp = try MLModel.compileModel(at: src)\n"
+                    "let fm = FileManager.default\n"
+                    "if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }\n"
+                    "try fm.moveItem(at: tmp, to: dst)\n"
+                )
+            subprocess.run(["swiftc", "-O", "-o", comp_bin, comp_src], check=True, capture_output=True)
+            subprocess.run([comp_bin, f"{BIN}/big.mlmodel", model], check=True, capture_output=True)
     return model
 
 
@@ -120,8 +135,8 @@ class Sampler:
         self.lock = threading.Lock()
         self.first = threading.Event()
         self.tables = (HW.get("freq_p_mhz"), HW.get("freq_e_mhz"), HW.get("freq_gpu_mhz"))
-        # 用电池时系统默认 10 分钟后关屏，屏幕一关整机就少约 2 W。跑实验期间让屏幕和系统都保持醒着，结束时随本脚本退出
-        self.procs.append(subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())]))
+        # 用电池时系统默认 10 分钟后关屏，屏幕一关整机就少约 2 W。加 -u 同时唤醒已经暗掉的屏幕，结束时随本脚本退出
+        self.procs.append(subprocess.Popen(["caffeinate", "-u", "-d", "-i", "-w", str(os.getpid())]))
         for fn in (self._thermal, self._battery, self._power):
             threading.Thread(target=fn, daemon=True).start()
 
@@ -155,8 +170,8 @@ class Sampler:
             ef, eb = self._cluster(r["ECPU"], et) if "ECPU" in r else (None, None)
             g = r.get("GPUPH")
             gf, gb = self._cluster(g[:1 + len(gt)] if gt else g, gt) if g else (None, None)
-            tp = [v for k, v in s.items() if thermal.TEMPS["t_p"](k) and 1 < v < 150]
-            ts = [v for k, v in s.items() if thermal.TEMPS["t_skin"](k) and 1 < v < 150]
+            tp = list(thermal.pick_temps(s, "t_p").values())
+            ts = list(thermal.pick_temps(s, "t_skin").values())
             self.T = dict(thermal=d["level"], p_freq=pf, e_freq=ef, gpu_freq=gf, p_busy=pb, e_busy=eb, gpu_busy=gb,
                           t_pcore=max(tp) if tp else None, t_skin=max(ts) if ts else None)
 

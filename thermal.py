@@ -46,6 +46,29 @@ TEMPS = {
     "t_ane": lambda k: k.startswith("Ta"),
 }
 
+# M1（T8103，macOS 27）上同一颗片上传感器会成组出现 *a/*b/*x/*z 四个键：*a 与 IOHID MTR 传感器读数一致，
+# *b 和 *z 则额外叠加了 +7 到 +20 ℃ 的固定热点裕量（连断电归零的 Ta1a=0 也会在 Ta1z 读出 16 ℃）。
+# 检测到同一组内存在成对的 *a 与 *z 时只取 *a，避免把偏置算进真实温度。
+_DIE_GROUPS = {"t_p", "t_e", "t_ane"}
+_M1_PALM_FALLBACK = ("TPSP", "TCHP", "TIOP")
+
+
+def pick_temps(smc, name, hid_gpu=None):
+    """按分组从 SMC 字典里挑出有效温度键 -> {键名: 温度 ℃}。"""
+    pick = TEMPS[name]
+    matched = [k for k in smc if pick(k)]
+    if name in _DIE_GROUPS and matched:
+        prefixes_a = {k[:3] for k in matched if len(k) == 4 and k[3] == "a"}
+        prefixes_z = {k[:3] for k in matched if len(k) == 4 and k[3] == "z"}
+        if prefixes_a & prefixes_z:
+            matched = [k for k in matched if len(k) == 4 and k[3] == "a"]
+    vals = {k: smc[k] for k in matched if 1 < smc[k] < 150}
+    if not vals and name == "t_gpu" and hid_gpu is not None and 1 < hid_gpu < 150:
+        vals = {"HID_GPU": hid_gpu}
+    if not vals and name == "t_palm":
+        vals = {k: smc[k] for k in _M1_PALM_FALLBACK if k in smc and 1 < smc[k] < 150}
+    return vals
+
 history = collections.deque()
 events = []                      # [{"ts", "from", "to"}]，最近的在后
 state = {"error": None, "interval": None, "detail": None}
@@ -159,10 +182,11 @@ def _run(interval):
                 # 使用率 = 忙的时间比例 × 平均频率 / 最高频率，也就是“相当于满频跑了多少时间”
                 row["gpu_use"] = row["gpu_busy"] * (row["gpu_ghz"] or gtab[0] / 1000) / (gtab[-1] / 1000)
         smc = d["smc"]
+        hid_gpu = d.get("hid_gpu")
         groups = {}
-        for name, pick in TEMPS.items():
+        for name in TEMPS:
             # 没接上的传感器读出来是 0 或负数
-            vals = {k: v for k, v in smc.items() if pick(k) and 1 < v < 150}
+            vals = pick_temps(smc, name, hid_gpu=hid_gpu)
             groups[name] = vals
             row[name] = max(vals.values()) if vals else None
         # 和功耗分解用同一个“整机”，读哪个键由芯片配置定（见 power.py）
@@ -236,6 +260,28 @@ def clamp():
 
 
 _batt = {"ts": 0.0, "v": None}
+_health_cache = {"ts": 0.0, "v": None}
+
+
+def _battery_health_pct():
+    """系统设置“电池健康”的最大容量百分比（system_profiler SPPowerDataType）；每小时查一次。
+
+    ioreg 里的 MaxCapacity 在 Apple Silicon 上固定是 100（CurrentCapacity 的分母），不是电池健康度。
+    """
+    if time.time() - _health_cache["ts"] < 3600 and _health_cache["v"] is not None:
+        return _health_cache["v"]
+    pct = None
+    try:
+        out = subprocess.run(["system_profiler", "-json", "SPPowerDataType"], capture_output=True, text=True, timeout=10).stdout
+        for item in json.loads(out).get("SPPowerDataType", []):
+            mc = (item.get("sppower_battery_health_info") or {}).get("sppower_battery_health_maximum_capacity", "")
+            if isinstance(mc, str) and mc.rstrip("%").isdigit():
+                pct = int(mc.rstrip("%"))
+                break
+    except Exception:
+        pass
+    _health_cache.update(ts=time.time(), v=pct)
+    return pct
 
 
 def battery():
@@ -254,13 +300,17 @@ def battery():
         rated, design = chips.get("batteryRatedWh", default=None), bd.get("DesignCapacity") or b.get("DesignCapacity")
         mv = 1000 * rated * 1000 / design if rated and design else (b.get("AppleRawBatteryVoltage") or b.get("Voltage"))
         ttl = b.get("AvgTimeToEmpty")
+        full_mah = bd.get("FullChargeCapacity") or b.get("AppleRawMaxCapacity")
+        health = _battery_health_pct()
+        if health is None:
+            health = round(100 * full_mah / design) if (full_mah and design) else b.get("MaxCapacity")
         v = {"percent": b.get("CurrentCapacity"),
              "wh": mah * mv / 1e6 if mah and mv else None,
              "external": bool(b.get("ExternalConnected")), "charging": bool(b.get("IsCharging")),
              "os_minutes": ttl if ttl and 0 < ttl < 3600 else None,
              # 健康度：系统设置“最大容量”用的那个百分比；另给满充容量和设计容量，方便自己算
-             "health": b.get("MaxCapacity"), "cycles": b.get("CycleCount"), "cycles_design": b.get("DesignCycleCount9C"),
-             "full_mah": bd.get("FullChargeCapacity") or b.get("AppleRawMaxCapacity"), "design_mah": design}  # 系统自己的估计。65535 表示没有，刚唤醒时也会给出六万多分钟这样的数
+             "health": health, "cycles": b.get("CycleCount"), "cycles_design": b.get("DesignCycleCount9C"),
+             "full_mah": full_mah, "design_mah": design}  # 系统自己的估计。65535 表示没有，刚唤醒时也会给出六万多分钟这样的数
     except Exception:
         pass
     _batt.update(ts=time.time(), v=v)

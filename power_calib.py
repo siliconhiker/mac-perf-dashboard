@@ -37,12 +37,15 @@ def main():
     # 标定期间不让系统自动调暗或熄屏，否则高亮度那几档的读数会被拉低
     caf = subprocess.Popen(["caffeinate", "-u", "-d", "-i", "-w", str(os.getpid())])
     proc = subprocess.Popen([power.HELPER, "2"], stdout=subprocess.PIPE, text=True)
-    samples = {}                    # 亮度 -> [差值功率, ...]
+    samples = {}                    # 亮度 -> [(off_w, main_w), ...]
+    per_pass = {}                   # (pass, 亮度) -> [off_w, ...]
     try:
         for p in range(args.passes):
             for level in (LEVELS if p % 2 == 0 else LEVELS[::-1]):
                 brightness(level)
                 t0 = time.time()
+                prev_main = None
+                cur_ok, cur_all = [], []
                 while time.time() - t0 < args.hold:
                     d = json.loads(proc.stdout.readline())
                     parts = power.split(d["smc"], usb=d.get("usb_out_w"))
@@ -50,15 +53,31 @@ def main():
                         sys.exit("要用电池跑：接着电源时读不到电池放电功率。")
                     if d.get("usb_out_w"):
                         sys.exit("先拔掉 USB-C 口上的设备：向外供电的升压损耗会算进屏幕这一块。")
-                    # 换档后背光有一小段渐变，helper 的一行又是前 2 秒的平均，所以前 4 秒的不要
+                    main_w = parts["main"]
+                    # 换档后背光有一小段渐变，helper 的一行又是前 2 秒的平均，所以前 4 秒的不要；
+                    # 同时过滤主轨功率剧烈跳变的点（PSTR 相对 PMVC 滞后约 1 秒，后台进程突刺会污染 off）
                     if d["ts"] - t0 >= 4:
-                        samples.setdefault(level, []).append(parts["off"])
-                print(f"亮度 {level:4.0%}  {sum(samples[level]) / len(samples[level]):5.2f} W", flush=True)
+                        cur_all.append(parts["off"])
+                        if prev_main is None or abs(main_w - prev_main) <= 0.4:
+                            cur_ok.append(parts["off"])
+                    prev_main = main_w
+                used = cur_ok if cur_ok else cur_all
+                used.sort()
+                med = used[len(used) // 2]
+                samples.setdefault(level, []).extend(used)
+                per_pass.setdefault(level, []).append(med)
+                print(f"亮度 {level:4.0%}  {med:5.2f} W  （{len(used)} 点）", flush=True)
     finally:
         brightness(original)
         proc.kill()
         caf.terminate()
-    points = [[b, round(sum(v) / len(v), 3), round(max(v) - min(v), 3)] for b, v in sorted(samples.items())]
+    points = []
+    for b, vs in sorted(samples.items()):
+        vs = sorted(vs)
+        med = vs[len(vs) // 2]
+        pm = per_pass[b]
+        spread = max(pm) - min(pm) if len(pm) > 1 else max(vs) - min(vs)
+        points.append([b, round(med, 3), round(spread, 3)])
     os.makedirs(os.path.dirname(power.CALIB_FILE), exist_ok=True)
     with open(power.CALIB_FILE, "w") as f:
         # 记下是哪台机器测的：换了机型这条曲线就不能用

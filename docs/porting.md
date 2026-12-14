@@ -99,5 +99,5 @@ chips/m5/
 
 - **CLPC 能耗模型**（芯片自报的 CPU、GPU、内存功率，只作对照）：通道号每款芯片、每个系统大版本都不同，`power_helper.c` 里现在只有 M1 和 M5 在 macOS 27 下的。
 - **片上各域的能耗模型**（IOReport 的 `PMP / Energy Counters`）：M1 上不带 root 是活的，M5 上没有这个子组。
-- **内存读写带宽**：M5 在 `PMP / DCS BW`，M1 在 `PMP / Bandwidth`，两处都试。
+- **内存读写带宽**：优先读 `PMP / DRAM Bandwidth`（M1 上的精确字节计数，不截顶），再依次回退 `PMP / DCS BW`（M5）与 `PMP / Bandwidth`，三处都试。
 - **调频档位表**：单位在 M5 上是 kHz，在 M1 上是 Hz，按数量级认。

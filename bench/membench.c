@@ -163,31 +163,63 @@ extern IOReportSubscriptionRef IOReportCreateSubscription(void *, CFMutableDicti
 extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef, CFMutableDictionaryRef, CFTypeRef);
 extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
 extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
+extern int64_t IOReportSimpleGetIntegerValue(CFDictionaryRef, int32_t);
 extern int32_t IOReportStateGetCount(CFDictionaryRef);
 extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
 extern int64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
 static IOReportSubscriptionRef bw_sub;
 static CFMutableDictionaryRef bw_subbed;
+static int ctl_is_bytes;
+
+static CFDictionaryRef ctl_channels(CFStringRef group, CFStringRef sub) {
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(group, sub, 0, 0, 0);
+    CFArrayRef arr = ch ? CFDictionaryGetValue(ch, CFSTR("IOReportChannels")) : NULL;
+    if (arr && CFArrayGetCount(arr) > 0) return ch;
+    if (ch) CFRelease(ch);
+    return NULL;
+}
 
 static void ctl_init(void) {
+    // M1 在 PMP / "DRAM Bandwidth" 下有精确字节计数（F0/F1/F2 RD/WR，无 30 GB/s 直方图截顶）；
     // M5 在 PMP / "DCS BW" 下（AMCC RD / AMCC WR，每档 4 GB/s，最高 128 GB/s）；
-    // M1 在 PMP / "Bandwidth" 下（DCS RD / DCS WR，每档 1 GB/s，最高 30 GB/s）。
-    // 注意：子组不存在时 IOReportCopyChannelsInGroup 返回空字典而非 NULL，要检查 IOReportChannels 数量。
-    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("DCS BW"), 0, 0, 0);
-    CFArrayRef arr = ch ? CFDictionaryGetValue(ch, CFSTR("IOReportChannels")) : NULL;
-    if (!arr || CFArrayGetCount(arr) == 0) {
-        if (ch) CFRelease(ch);
-        ch = IOReportCopyChannelsInGroup(CFSTR("PMP"), CFSTR("Bandwidth"), 0, 0, 0);
+    // 若两者都没有再退回 PMP / "Bandwidth"（DCS RD / DCS WR 直方图）。
+    CFDictionaryRef ch = ctl_channels(CFSTR("PMP"), CFSTR("DRAM Bandwidth"));
+    if (ch) {
+        ctl_is_bytes = 1;
+    } else {
+        ch = ctl_channels(CFSTR("PMP"), CFSTR("DCS BW"));
+        if (!ch) ch = ctl_channels(CFSTR("PMP"), CFSTR("Bandwidth"));
     }
-    if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+    if (ch) {
+        bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+        CFRelease(ch);
+    }
 }
 static CFDictionaryRef ctl_snap(void) { return bw_sub ? IOReportCreateSamples(bw_sub, bw_subbed, NULL) : NULL; }
 // 两次快照之间控制器的平均读、写带宽（GB/s）。读不到时给 -1
-static void ctl_rate(CFDictionaryRef s0, CFDictionaryRef s1, double *rd, double *wr) {
+static void ctl_rate(CFDictionaryRef s0, CFDictionaryRef s1, double dt_s, double *rd, double *wr) {
     *rd = *wr = -1;
-    if (!s0 || !s1) return;
+    if (!s0 || !s1 || dt_s <= 0) return;
     CFDictionaryRef d = IOReportCreateSamplesDelta(s0, s1, NULL);
     CFArrayRef arr = d ? CFDictionaryGetValue(d, CFSTR("IOReportChannels")) : NULL;
+    if (ctl_is_bytes) {
+        double r = 0, w = 0;
+        int found = 0;
+        for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+            CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+            char name[64] = "";
+            CFStringRef n = IOReportChannelGetChannelName(it);
+            if (n) CFStringGetCString(n, name, sizeof name, kCFStringEncodingUTF8);
+            size_t len = strlen(name);
+            int64_t v = IOReportSimpleGetIntegerValue(it, 0);
+            if (len < 3 || v < 0) continue;
+            if (!strcmp(name + len - 3, " RD")) { r += (double)v / 1e9 / dt_s; found = 1; }
+            else if (!strcmp(name + len - 3, " WR")) { w += (double)v / 1e9 / dt_s; found = 1; }
+        }
+        if (found) { *rd = r; *wr = w; }
+        if (d) CFRelease(d);
+        return;
+    }
     for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
         CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
         char name[64] = "", st[64];
@@ -278,7 +310,7 @@ static void bandwidth(const char *label, const char *cluster, qos_class_t qos, i
         atomic_store(&g_sustain, 0);
         while (atomic_load(&g_done) < threads) usleep(300);
         double rd, wr;
-        ctl_rate(c0, c1, &rd, &wr);
+        ctl_rate(c0, c1, (tb - ta) / 1e9, &rd, &wr);
         if (c0) CFRelease(c0);
         if (c1) CFRelease(c1);
         // 持续带宽按跑完的整遍数算，最后没跑完的半遍不计，会略偏低（1 秒里至少几十遍）
@@ -312,10 +344,12 @@ int main(void) {
     ctl_init();
     // 没有负载时控制器读到的底数（别的进程的流量），页面上并排显示，不从各行里扣
     CFDictionaryRef i0 = ctl_snap();
+    double ti0 = now_ns();
     usleep(1000000);
     CFDictionaryRef i1 = ctl_snap();
+    double ti1 = now_ns();
     double idle_rd, idle_wr;
-    ctl_rate(i0, i1, &idle_rd, &idle_wr);
+    ctl_rate(i0, i1, (ti1 - ti0) / 1e9, &idle_rd, &idle_wr);
     for (int t = 1; t <= np; t *= 2) { snprintf(label, sizeof(label), "P 核 × %d", t); bandwidth(label, "P", QOS_CLASS_USER_INTERACTIVE, t, 0, &first); }
     snprintf(label, sizeof(label), "全部 %d 核", np + ne);
     bandwidth(label, "all", QOS_CLASS_USER_INTERACTIVE, np + ne, 0, &first);

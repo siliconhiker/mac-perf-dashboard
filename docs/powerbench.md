@@ -17,7 +17,7 @@ python3 tools/powerbench/powerbench.py model --quick --allow-ac      # 试跑：
 脚本会检查或控制下面这些条件，汇总的“条件”一节会把实际情况写下来：
 
 - **用电池。** 接着电源时脚本不开始；确实要接电源测，加 `--allow-ac`。
-- **屏幕一直亮着。** 用电池时系统默认 10 分钟后关屏，屏幕一关整机就少约 2 W，前后两段没法比。脚本运行期间用 `caffeinate -d -i` 让屏幕和系统保持醒着，脚本退出就恢复。
+- **屏幕一直亮着。** 用电池时系统默认 10 分钟后关屏，屏幕一关整机就少约 2 W，前后两段没法比。脚本运行期间用 `caffeinate -u -d -i` 唤醒并让屏幕和系统保持醒着，脚本退出就恢复。
 - **固定屏幕亮度。** 用 `--brightness 0–1` 固定，结束后恢复原来的亮度。用电池时还要先手动关掉“自动调节亮度”，脚本改不了这一项。
 - **冷机开始。** 至少空闲 `--cool-min` 分钟（默认 15），并且热压力回到 Nominal、P 核温度低于 `--cool-temp`（默认 50 ℃），这个状态保持 60 秒后才开始。最多再等 10 分钟，超时就按当时的状态开始，汇总里会注明。只测内存带宽的 `membw` 不要求冷机。
 - **每段前后都有空闲。** 这样能扣掉后台的漂移，也能看出有没有别的负载插进来。`model`、`pcores`、`perfw` 每段开始前，还要等 P 核温度降到 `--gap-temp` 以下（默认 60 ℃）。
@@ -63,7 +63,7 @@ python3 tools/powerbench/powerbench.py model --quick --allow-ac      # 试跑：
 ## 在 M1 上的步骤
 
 1. `git pull` 拿到这一版，确认 `python3 server.py` 能打开看板、功耗分解有数。
-   还要确认装了 Xcode（不只是命令行工具）：`xcrun coremlcompiler` 和 `swiftc` 都能运行，否则编译不了 Core ML 负载。
+   只要装了 Xcode Command Line Tools（提供 `clang` 和 `swiftc`）即可：有完整 Xcode 时优先用 `xcrun coremlcompiler` 编译模型，没有时自动退回 CoreML 框架的 `MLModel.compileModel(at:)`。
 2. 关掉“自动调节亮度”，拔掉电源和扩展坞，关掉不用的 App。
 3. 试跑：`python3 tools/powerbench/powerbench.py model --quick`。看汇总的模型比值表：`m_*` 有数，说明 CLPC 通道号在这台 M1 上对得上；CSV 里有 `pmp_*` 列，说明 PMP / Energy Counters 能读；`load_coreml` 打印的 `layers=` 是 `gpu=…` 和 `ane=…`，说明 Core ML 真的把模型放在了 GPU 和 Neural Engine 上。任何一项不对，先停下来查，不要跑正式的。
 4. 正式测量，每个模式默认两遍，亮度都固定成 0.5：
@@ -85,4 +85,4 @@ M5 也用同一套模式重跑一遍，两台的结果才能逐项对比。
 - 温度用的是 `Tp` 开头的传感器的最大值，表面温度用的是 `TVS0` / `TVS1`；机型没有这些键时留空。
 - 背光、USB-C 供电这两类实验要人插拔设备，没有做进脚本，做法见 [docs/power.md](power.md)。
 - `PSTR` 比各路电源轨慢约 1 秒。负载刚起来的头一两秒整机偏低，紧接着一秒又会补上来。所以算平均时去掉每段前 5 秒；看瞬时峰值时，要同时看主轨 `PMVC` 和电池侧 `Pb0f`。
-- 在 M5 上实际跑通过的：`fullload` 的完整序列（用的是它的前身脚本，负载和采样相同，数据在 data/m5），`perfw`、`membw`（两遍，含两遍差值表）、冷却等待、段间降温等待、亮度固定和恢复。只用 `--quick` 走过代码路径的：`model`、`pcores`、`coldhot`（其中冷机、热机按同频率比较那一段，`--quick` 下数据太短，没有出结果）。接着电源时拒绝开始这一条没有实测过。
+- 在 M5 上实际跑通过的：`fullload` 的完整序列（用的是它的前身脚本，负载和采样相同，数据在 data/m5），`perfw`、`membw`（两遍，含两遍差值表）、冷却等待、段间降温等待、亮度固定和恢复。在 M1 上实际跑通过的：`fullload`、`membw`（数据在 data/m1）、`model --quick` 与冷却等待、亮度固定和恢复。只用 `--quick` 走过代码路径的：`model`、`pcores`、`coldhot`（其中冷机、热机按同频率比较那一段，`--quick` 下数据太短，没有出结果）。接着电源时拒绝开始这一条没有实测过。

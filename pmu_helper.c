@@ -44,13 +44,16 @@ static int (*kpep_config_kpc)(kpep_config *, kpc_config_t *, size_t);
 #define LOAD(h, s) do { s = dlsym(h, #s); if (!s) { fprintf(stderr, "缺少符号 %s\n", #s); return 2; } } while (0)
 
 // 前两个是固定计数器；后面按优先级排，可配置计数器不够时靠后的会被跳过。
+// M1（A14/Firestorm）的事件库没有 ARM_STALL_FRONTEND/BACKEND，用 MAP_DISPATCH_BUBBLE / MAP_STALL / MAP_REWIND 对应前后端停顿与回滚。
 static const char *WANT[] = {
     "FIXED_CYCLES", "FIXED_INSTRUCTIONS",
-    "ARM_STALL_FRONTEND", "ARM_STALL_BACKEND", "BRANCH_MISPRED_NONSPEC",
+    "ARM_STALL_FRONTEND", "ARM_STALL_BACKEND",
+    "BRANCH_MISPRED_NONSPEC",
     "L1D_CACHE_MISS_LD", "PL2_CACHE_MISS_LD", "L1D_TLB_MISS",
     "L2_TLB_MISS_DATA", "L1I_CACHE_MISS_DEMAND",
 };
 #define N_WANT (sizeof(WANT) / sizeof(WANT[0]))
+static const char *FALLBACK_STALL[] = {"MAP_DISPATCH_BUBBLE", "MAP_STALL", "MAP_REWIND"};
 
 static volatile sig_atomic_t stop = 0;
 static void on_sig(int s) { (void)s; stop = 1; }
@@ -78,13 +81,23 @@ int main(int argc, char **argv) {
     if ((rc = kpep_config_create(db, &cfg))) { fprintf(stderr, "kpep_config_create 失败 (%d)\n", rc); return 2; }
     if ((rc = kpep_config_force_counters(cfg))) { fprintf(stderr, "kpep_config_force_counters 失败 (%d)\n", rc); return 2; }
 
-    const char *names[N_WANT];
+    const char *names[KPC_MAX];
     size_t n = 0;
+    bool have_arm_stall = false;
     for (size_t i = 0; i < N_WANT; i++) {
         kpep_event *ev = NULL;
         if (kpep_db_event(db, WANT[i], &ev)) { fprintf(stderr, "事件库里没有 %s，跳过\n", WANT[i]); continue; }
         if (kpep_config_add_event(cfg, &ev, 0, NULL)) { fprintf(stderr, "计数器放不下 %s，跳过\n", WANT[i]); continue; }
+        if (strncmp(WANT[i], "ARM_STALL_", 10) == 0) have_arm_stall = true;
         names[n++] = WANT[i];
+    }
+    if (!have_arm_stall) {
+        for (size_t i = 0; i < sizeof(FALLBACK_STALL) / sizeof(FALLBACK_STALL[0]); i++) {
+            kpep_event *ev = NULL;
+            if (kpep_db_event(db, FALLBACK_STALL[i], &ev)) continue;
+            if (kpep_config_add_event(cfg, &ev, 0, NULL)) { fprintf(stderr, "计数器放不下 %s，跳过\n", FALLBACK_STALL[i]); continue; }
+            names[n++] = FALLBACK_STALL[i];
+        }
     }
     uint32_t classes = 0;
     size_t reg_count = 0, map[KPC_MAX] = {0};
@@ -146,9 +159,12 @@ int main(int argc, char **argv) {
             for (size_t i = 0; i < n; i++) tot[i] += cur[c * per + map[i]] - prev[c * per + map[i]];
         if (n >= 2 && tot[0] > 0) {   // 全系统合计，一行一个周期，方便在终端里确认数是活的
             fprintf(stderr, "IPC %.2f", (double)tot[1] / tot[0]);
-            for (size_t i = 2; i < n; i++) fprintf(stderr, "  %s %.1f%s", names[i],
-                strncmp(names[i], "ARM_STALL", 9) == 0 ? 100.0 * tot[i] / tot[0] : 1000.0 * tot[i] / (tot[1] ? tot[1] : 1),
-                strncmp(names[i], "ARM_STALL", 9) == 0 ? "%" : "/ki");
+            for (size_t i = 2; i < n; i++) {
+                bool is_pct = strncmp(names[i], "ARM_STALL", 9) == 0 || strncmp(names[i], "MAP_", 4) == 0;
+                fprintf(stderr, "  %s %.1f%s", names[i],
+                    is_pct ? 100.0 * tot[i] / tot[0] : 1000.0 * tot[i] / (tot[1] ? tot[1] : 1),
+                    is_pct ? "%" : "/ki");
+            }
             fprintf(stderr, "\n");
         }
         uint64_t *t = prev; prev = cur; cur = t;

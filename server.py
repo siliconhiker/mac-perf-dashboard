@@ -149,8 +149,8 @@ def read_pmu(interval):
         cyc, ins = c.get("FIXED_CYCLES", 0), c.get("FIXED_INSTRUCTIONS", 0)
         if cyc < 1e6 or ins < 1e6:
             continue
-        fe = c.get("ARM_STALL_FRONTEND", 0) / cyc
-        be = c.get("ARM_STALL_BACKEND", 0) / cyc
+        fe = (c["ARM_STALL_FRONTEND"] if "ARM_STALL_FRONTEND" in c else c.get("MAP_DISPATCH_BUBBLE", 0)) / cyc
+        be = (c["ARM_STALL_BACKEND"] if "ARM_STALL_BACKEND" in c else max(0, c.get("MAP_STALL", 0) - c.get("MAP_REWIND", 0))) / cyc
         # 没有实测过误预测代价的芯片按 0 算：那一份会留在“前端 / 后端停顿”里，不单列
         bad = c.get("BRANCH_MISPRED_NONSPEC", 0) * (BRANCH_PENALTY[kind] if BRANCH_PENALTY else 0) / cyc
         over = fe + be + bad

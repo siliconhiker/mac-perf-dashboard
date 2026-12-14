@@ -100,7 +100,7 @@
       <tr><td>工作频率</td><td class="l">P 簇有 <span data-hw="fp_n">15</span> 档，<span data-hw="fp_range">0.60–3.20</span> GHz；E 簇有 <span data-hw="fe_n">5</span> 档，<span data-hw="fe_range">0.60–2.06</span> GHz。实测：P 核满载稳定在 3.1–3.2 GHz（无风扇机身热降频前）；E 核日常在 0.97–1.6 GHz，后台满载约 0.95–1.6 GHz，高优先级挤入时可达 2.06 GHz</td><td class="l"><i class="src s-m"></i>本机</td></tr>
       <tr><td>L2 之后</td><td class="l">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。SLAC、EXAM 两篇侧信道论文在 M1 上逆向测出 SLC 约 8 MB（比 P 簇 12 MB 的 L2 还小）。延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i>论文（M1）</td></tr>
       <tr><td>内存</td><td class="l"><span data-hw="mem_gb">16</span> GB <span data-hw="mem_type">LPDDR4</span>X-4266（<span data-hw="mem_vendor">Hynix</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>内存带宽</td><td class="l">68.25 GB/s（Apple 公布）。本机实测 2 个 P 核即可吃满：顺序读峰值 61 GB/s（持续 57 GB/s）、顺序写峰值 68 GB/s</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
+      <tr><td>内存带宽</td><td class="l">68.25 GB/s（Apple 公布）。本机实测单个 P 核即可吃满：顺序读持续 62.7 GB/s（控制器实测 62.1 GB/s）、拷贝持续 60.1 GB/s、顺序写突发 69–70 GB/s（持续约 34–37 GB/s）</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
       <tr><td>内存控制器</td><td class="l">设备树 <code>dcs-num-channels</code> = 8，共 8 个 16 位通道、合计 128 位总线。LPDDR4X-4266 每根数据线 4266.67 Mb/s，128 × 4266.67 ÷ 8 = 68.27 GB/s，正好对应 Apple 公布的 68.25 GB/s</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-a"></i>带宽</td></tr>
       <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">7</span> 核（MacBook Air 基础版），6 档调频（0.40–1.28 GHz），支持 Metal 3</td><td class="l"><i class="src s-m"></i>本机　<i class="src s-a"></i>Metal</td></tr>
       <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
@@ -167,7 +167,7 @@
   <h3>带宽：每秒能搬多少数据</h3>
   <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
   <p class="note" id="bwIdle"></p>
-  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 68.25 GB/s（LPDDR4X-4266 × 128 位总线 ÷ 8 = 68.27 GB/s）。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（M1 来自 IOReport <code>PMP / Bandwidth</code> 的 <code>DCS RD</code> + <code>DCS WR</code> 直方图，每档 1 GB/s，单向最高档为 30 GB/s；因此单向超过 30 GB/s 的纯读/纯写会被直方图截顶，而拷贝和 E 核带宽在量程内可直接对照）。“全部 8 核”的峰值略低，因为峰值要等最慢的线程（E 核）跑完一遍。E 核分两种测法：“后台”用后台 QoS，E 簇停在约 1.0–1.6 GHz；“高频”先用空转线程占满 4 个 P 核，再起 utility 线程挤到 E 核上（M1 上 4 线程高频仍有较多时间被调度到 P 核，标 ⚠，看“实际落在 P 核”比例和持续值更可靠）。</p>
+  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 68.25 GB/s（LPDDR4X-4266 × 128 位总线 ÷ 8 = 68.27 GB/s）。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（M1 来自 IOReport <code>PMP / DRAM Bandwidth</code> 的精确字节计数，不截顶），和本程序的记账无关，可直接对照：P 核纯读（62 GB/s）与拷贝（读 30 + 写 30 GB/s）两侧吻合；纯写持续受限于约 34 GB/s 的单向写入上限（单次突发可借缓存吸收冲到 69–70 GB/s）；E 核拷贝时控制器读是写的 2 倍、triad 是 3 倍（P 核是 1 倍和 2 倍），多出来的是写分配（RFO）——E 核写缓存行前会先从内存读入，P 核跳过读入，所以 STREAM 口径在 E 核上低估了真实流量。“全部 8 核”的峰值略低，因为峰值要等最慢的线程（E 核）跑完一遍。E 核分两种测法：“后台”用后台 QoS，E 簇停在约 0.9–1.0 GHz；“高频”先用空转线程占满 4 个 P 核，再起 utility 线程挤到 E 核上（高频 4 线程会有少量时间落到 P 核上，标 ⚠，峰值因此偏高，看持续值更可靠）。</p>
   <h3>并发：一个核能同时挂住几个 cache miss</h3>
   <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
   <div class="legend" style="margin-top:6px">

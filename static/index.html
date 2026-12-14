@@ -230,8 +230,8 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
-      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
-      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程，按应用组 coalition 算）占总 CPU 占用的比例；后面是这些 App 合起来在 P 核、E 核上的 IPC（每个周期执行的指令数，指令数之和 ÷ 周期数之和）。悬停数值看 IPC 占本机实测峰值（P 10.0、E 5.96，见 docs/power.md）的比例和空闲唤醒次数。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
+      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时本机实测模型功率的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
+      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程，按应用组 coalition 算）占总 CPU 占用的比例；后面是这些 App 合起来在 P 核、E 核上的 IPC（每个周期执行的指令数，指令数之和 ÷ 周期数之和）。悬停数值看 IPC 占本机微基准实测峰值的比例和空闲唤醒次数。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
       <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户和系统账户的进程（按应用组读，不需要 root），以及没进任何应用组的内核和中断。后面是这些进程合起来的 P 核、E 核 IPC（内核和中断的计数器读不到，不在里面）。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户不可见的</dt><dd class="num" id="cpuInv">–</dd><dd class="ovtop" id="cpuInvTop"></dd>
       <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）。后面的百分比是占这个簇最高频率的比例">P 核 频率</dt><dd class="num"><span id="ovPghz">–</span></dd>
       <dt data-tip="E 簇平均频率，口径同上">E 核 频率</dt><dd class="num"><span id="ovEghz">–</span></dd>
@@ -244,7 +244,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
     <div class="memleg" id="memLeg"></div>
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
-      <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
+      <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DRAM Bandwidth 字节计数或 DCS BW 直方图），最近 30 秒平均">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
       <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
       <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
       <dt data-tip="系统累计读写字节数求差，最近 30 秒平均">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
@@ -262,7 +262,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
-      <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 附近传感器的最高温（Tg*，2026-12-14 用 GPU 负载对出来的），最近 30 秒平均">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
+      <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 管芯传感器的最高温（SMC 的 Tg*，读不到时回退到 IOHID GPU MTR 传感器），最近 30 秒平均">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
       <dt data-tip="SMC 的 TB0T–TB2T 中最高的那个，最近 30 秒平均">电池温度</dt><dd class="num" id="ovTbatt">–</dd>
       <dt data-tip="内建屏幕的亮度（0–100%），最近 30 秒平均">屏幕亮度</dt><dd class="num" id="ovBright">–</dd>
       <dt data-tip="从 USB-C 口给外设供的电（电池管理芯片 AppleSmartBattery 报的 PowerOutDetails），最近 30 秒平均。没插东西时是 0。不含给外设升压的损耗">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
@@ -384,7 +384,7 @@ function renderPmu(pmu, hw){
     const c = pmu[k]; if (!c) continue;
     html += `<div style="display:flex;justify-content:space-between;font-size:13px"><b>${k} 簇</b><span class="num dim">IPC ${c.ipc.toFixed(2)}</span></div>
       <div class="stack">${seg.map(s => `<i style="width:${(100*c[s[0]]).toFixed(1)}%;background:var(${s[2]})" title="${s[1]} ${(100*c[s[0]]).toFixed(0)}%"></i>`).join('')}</div>
-      <div class="num dim" style="font-size:12px;margin-bottom:8px">MPKI　L1D ${f(c.l1d_mpki)}　L2 ${f(c.l2_mpki)}　dTLB ${f(c.dtlb_mpki)}　L1I ${f(c.l1i_mpki)}　分支 ${f(c.br_mpki)}</div>`;
+      <div class="num dim" style="font-size:12px;margin-bottom:8px">MPKI　L1D ${f(c.l1d_mpki)}　${c.l2_mpki != null ? 'L2 ' + f(c.l2_mpki) : c.l2tlb_mpki != null ? 'L2TLB ' + f(c.l2tlb_mpki) : 'L2 ' + f(c.l2_mpki)}　dTLB ${f(c.dtlb_mpki)}　L1I ${f(c.l1i_mpki)}　分支 ${f(c.br_mpki)}</div>`;
   }
   html += `<div class="legend">${seg.map(s => `<span><b style="background:var(${s[2]})"></b>${s[1]}</span>`).join('')}</div>`;
   $('pmu').innerHTML = html;

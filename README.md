@@ -10,20 +10,20 @@
 
 | 项目 | M1（MacBook Air 2020） | M5（MacBook Air 13） |
 |---|---|---|
-| 整机：空闲 / CPU 全核跑满 / GPU 跑满（W） | 没测 | 5.2 / 22.7 / 17.2（用电池、冷机；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） |
-| 整机：CPU+GPU 同时跑满 | 没测 | 峰值约 34 W（持续 2–3 秒），前 90 秒 24–26 W，3 分钟时降到 16 W（还在降） |
+| 整机：空闲 / CPU 全核跑满 / GPU 跑满（W） | 4.3 / 10.7 / 16.2（用电池、冷机、亮度 50%；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） | 5.2 / 22.7 / 17.2（用电池、冷机；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） |
+| 整机：CPU+GPU 同时跑满 | 峰值 25.9 W（第 35 秒、降频前），前 90 秒平均 23.0 W，3 分钟时降到 19.7 W（仍在缓慢下降） | 峰值约 34 W（持续 2–3 秒），前 90 秒 24–26 W，3 分钟时降到 16 W（还在降） |
 | 1 个 / 4 个 P 核跑满（P 核电源轨） | 3.1 / 6.2 W | 3.8 / 9.8 W |
-| GPU 跑满（GPU 电源轨） | 6.06 W（Metal 计算） | Core ML：刚开始约 14 W，一分钟内降到约 9.5 W（热压力仍是 Nominal），90 秒平均 10.0 W；两台负载不同，不能直接比 |
-| 屏幕（主轨之外），亮度 0% / 100% | 1.62 / 4.43 W（含无线约 0.6 W；两遍标定相差 3.2 / 2.7 W，只当量级看） | 0.88 / 4.74 W |
+| GPU 跑满（GPU 电源轨） | Core ML（同一模型）：90 秒全程稳定 7.6 W（1.28 GHz 不降频，15.8 次/秒）；Metal 计算 6.06 W | Core ML：刚开始约 14 W，一分钟内降到约 9.5 W（热压力仍是 Nominal），90 秒平均 10.0 W（37.3 次/秒） |
+| 屏幕（主轨之外），亮度 0% / 100% | 1.40 / 5.98 W（含无线空闲约 0.60 W；两遍标定差 0.01 / 0.18 W，40%–50% 有台阶） | 0.88 / 4.74 W |
 | Wi-Fi + 蓝牙空闲 | 约 0.60 W，不走主轨（Broadcom BCM4378） | 各不超过约 0.2 W，在主轨上（苹果 N1） |
-| 内存 | 98 GB/s 拷贝比纯计算多 2.07 W | 约 0.2 W + 每 GB/s 44 mW |
+| 内存 | 空闲约 0.03 W，受控带宽阶梯约每 GB/s 43–45 mW（满带宽 60 GB/s 时 2.45–2.58 W） | 约 0.2 W + 每 GB/s 44 mW |
 | SSD 持续读写 | 闪存轨 1.0–1.1 W，控制器等另约 1.8 W | 没有 SSD 的电流传感器；直读、直写时“主轨其余”多 3.2–3.9 W（含内存和转换损耗） |
-| 满载降频 | 没测 | CPU 单独满载约 4 分钟后 P 簇降到约四成；CPU+GPU 同时满载时，头一分半 GPU 被压得多，95 秒进入 Heavy 后改为主要压 CPU |
-| 合盖睡眠 | 没测 | 约 0.13–0.17 W |
+| 满载降频 | 单项满载 90 秒全程不降频；CPU+GPU 同时满载第 38 秒 P 核触及 98 ℃ 墙（热压力全程 Nominal，表面最高 41.6 ℃），此后只压 P 簇，3 分钟时 P 簇降到 0.79 GHz（约四分之一），GPU 与 E 簇全程几乎不降 | CPU 单独满载约 4 分钟后 P 簇降到约四成；CPU+GPU 同时满载时，头一分半 GPU 被压得多，95 秒进入 Heavy 后改为主要压 CPU |
+| 合盖睡眠 | 约 0.05–0.07 W（过夜 13.8 h 掉 2%、10.9 h 掉 1%，含定时暗唤醒） | 约 0.13–0.17 W |
 | 最可信的整机读数 | `PSTR`（和电量计相差 0.07 W 以内）；`PPBR` 有 1.5–2.5 W 的零点偏置 | `PSTR`（和电量计相差 ±0.31 W 以内） |
 
-- 每瓦性能两台还没有用同一个负载比过；“没测”的项和统一负载的做法见 [docs/todo.md](docs/todo.md) 和 [docs/powerbench.md](docs/powerbench.md)。
-- 出处：M5 见 [docs/power.md](docs/power.md)、[docs/thermal.md](docs/thermal.md) 和 [data/m5](data/m5/20261213_cpu-gpu-fullload.md)；M1 见 [chips/m1/profile.json](chips/m1/profile.json) 和 `MacBookM1` 分支（屏幕标定在那里的 `power_calib.json`）。逐秒原始数据在 [data/](data/README.md)。
+- 满载（`fullload`）与内存带宽阶梯（`membw`）已在两台机器上用统一负载完成实测；其余跨代对比实验（`perfw`、`model`、`coldhot` 等）见 [docs/todo.md](docs/todo.md) 和 [docs/powerbench.md](docs/powerbench.md)。
+- 出处：M5 见 [docs/power.md](docs/power.md)、[docs/thermal.md](docs/thermal.md) 和 [data/m5](data/m5/20261213_cpu-gpu-fullload.md)；M1 见 [chips/m1/profile.json](chips/m1/profile.json)、[data/m1/20261214_cpu-gpu-fullload.md](data/m1/20261214_cpu-gpu-fullload.md) 和 [data/m1/20261214_membw.md](data/m1/20261214_membw.md)。逐秒原始数据在 [data/](data/README.md)。
 
 ## 页面分哪几块
 
@@ -89,7 +89,7 @@ python3 server.py
 | 数据 | 多久一次 | 谁来采 |
 | --- | --- | --- |
 | SMC 电源轨功率、USB-C 对外供电、屏幕亮度、磁盘和网络字节数 | 每秒读一次，每 `--thermal-interval`（5 秒）报一次平均 | `power_helper` |
-| CLPC 模型功率（CPU、GPU、ANE、内存）、内存带宽（`DCS BW`） | 每 `--thermal-interval`（5 秒） | `power_helper` |
+| CLPC 模型功率（CPU、GPU、ANE、内存）、内存带宽（`DRAM Bandwidth` / `DCS BW`） | 每 `--thermal-interval`（5 秒） | `power_helper` |
 | 温度、P / E 簇和 GPU 的频率与忙碌比例、热压力等级 | 每 `--thermal-interval`（5 秒）；热压力等级的变化即时记 | `thermal_helper` |
 | 电量、剩余 Wh、电池健康和循环次数 | 15 秒（读 `ioreg`，有缓存） | `thermal.py` |
 | 每个 App 的 CPU、IPC、内存、唤醒、磁盘、GPU 时间、功耗，每核占用，内存压力和换页，前台 App 名单 | 每 `--interval`（默认 30 秒，页面可改） | `collector.py`、`coalition.py` |
@@ -122,7 +122,7 @@ python3 server.py
 | 芯片 | 状态 |
 | --- | --- |
 | Apple M5 | 已适配，在 MacBook Air 13（Mac17,3）上验证 |
-| Apple M1 | 已适配。电源轨的对应关系是在 MacBook Air（MacBookAir10,1）上实测的；合并成一份代码之后还没有在 M1 上重新跑过 |
+| Apple M1 | 已适配，在 MacBook Air 2020（MacBookAir10,1）上验证（2026-12-14） |
 | 其他 Apple Silicon | Overview、各 App、热压力等级和频率照常显示；功耗只给整机、主电源轨和各路电源轨之和，不拆到部件 |
 
 功耗分解依赖具体芯片和机型：电源轨和部件的对应关系没有官方文档，是用阶跃负载逐一对出来的。遇到没有适配的芯片，页面上会提示怎么做：跑一次 `python3 tools/chip_probe.py`（约 3 分钟），它会找出各路电源轨对应的部件并写一份配置草稿。详细步骤见 [给一款新芯片写配置](docs/porting.md)。

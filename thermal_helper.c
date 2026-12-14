@@ -30,6 +30,63 @@ extern int32_t IOReportStateGetCount(CFDictionaryRef);
 extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
 extern int64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
 
+// 私有 IOHIDEventSystem 接口：M1 上 SMC 的 Tg1b/Tg4b 恒为 0，GPU 管芯温度只能通过 HID 传感器（GPU MTR Temp Sensor*）读，不需要 root
+typedef void *IOHIDEventSystemClientRef;
+typedef void *IOHIDServiceClientRef;
+typedef void *IOHIDEventRef;
+extern IOHIDEventSystemClientRef IOHIDEventSystemClientCreate(CFAllocatorRef);
+extern int IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef, CFDictionaryRef);
+extern CFArrayRef IOHIDEventSystemClientCopyServices(IOHIDEventSystemClientRef);
+extern CFTypeRef IOHIDServiceClientCopyProperty(IOHIDServiceClientRef, CFStringRef);
+extern IOHIDEventRef IOHIDServiceClientCopyEvent(IOHIDServiceClientRef, int64_t, int32_t, int64_t);
+extern double IOHIDEventGetFloatValue(IOHIDEventRef, int32_t);
+
+static IOHIDEventSystemClientRef hid_client;
+static IOHIDServiceClientRef hid_gpu_svcs[16];
+static int n_hid_gpu;
+
+static void hid_gpu_init(void) {
+    int page = 0xff00, usage = 5;
+    CFNumberRef pn = CFNumberCreate(NULL, kCFNumberIntType, &page);
+    CFNumberRef un = CFNumberCreate(NULL, kCFNumberIntType, &usage);
+    const void *ks[2] = {CFSTR("PrimaryUsagePage"), CFSTR("PrimaryUsage")};
+    const void *vs[2] = {pn, un};
+    CFDictionaryRef match = CFDictionaryCreate(NULL, ks, vs, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    hid_client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
+    if (hid_client) {
+        IOHIDEventSystemClientSetMatching(hid_client, match);
+        CFArrayRef svcs = IOHIDEventSystemClientCopyServices(hid_client);
+        if (svcs) {
+            for (CFIndex i = 0; i < CFArrayGetCount(svcs) && n_hid_gpu < 16; i++) {
+                IOHIDServiceClientRef s = (IOHIDServiceClientRef)CFArrayGetValueAtIndex(svcs, i);
+                CFStringRef prod = IOHIDServiceClientCopyProperty(s, CFSTR("Product"));
+                char buf[96] = "";
+                if (prod && CFGetTypeID(prod) == CFStringGetTypeID())
+                    CFStringGetCString(prod, buf, sizeof buf, kCFStringEncodingUTF8);
+                if (prod) CFRelease(prod);
+                if (strncmp(buf, "GPU MTR Temp Sensor", 19) == 0) {
+                    CFRetain(s);
+                    hid_gpu_svcs[n_hid_gpu++] = s;
+                }
+            }
+            CFRelease(svcs);
+        }
+    }
+    CFRelease(match); CFRelease(pn); CFRelease(un);
+}
+
+static double hid_gpu_temp(void) {
+    double best = -1;
+    for (int i = 0; i < n_hid_gpu; i++) {
+        IOHIDEventRef ev = IOHIDServiceClientCopyEvent(hid_gpu_svcs[i], 15, 0, 0);
+        if (!ev) continue;
+        double v = IOHIDEventGetFloatValue(ev, 15 << 16);
+        CFRelease(ev);
+        if (v > 1 && v < 150 && v > best) best = v;
+    }
+    return best;
+}
+
 // ---- SMC -------------------------------------------------------------------
 typedef struct { char major, minor, build, reserved[1]; uint16_t release; } smc_vers_t;
 typedef struct { uint16_t version, length; uint32_t cpuPLimit, gpuPLimit, memPLimit; } smc_plimit_t;
@@ -79,9 +136,9 @@ static void smc_init(void) {
         in.data8 = SMC_READ_INDEX;
         in.data32 = i;
         if (smc_call(&in, &out)) continue;
-        // 只留面板用得到的：Tp*/Te* 管芯、Tg* GPU、Ta* ANE（2026-12-14 用 GPU、ANE 负载对出来的）、TVS* 和 Ts* 机身、TB* 电池，整机功率 PPBR / PSTR 和适配器输入 PDTR（判断用电池还是接电源）。
+        // 只留面板用得到的：Tp*/Te* 管芯、Tg* GPU、Ta* ANE、TVS* 和 Ts* 机身、TPSP/TCHP/TIOP（M1 主板/机身邻近）、TB* 电池，整机功率 PPBR / PSTR 和适配器输入 PDTR。
         // 全部 T*、P* 键有两百多个，每个周期都读一遍没有必要
-        static const char *KEEP[] = {"Tp", "Te", "Tg", "Ta", "TVS", "Ts", "TB", "PSTR", "PPBR", "PDTR"};
+        static const char *KEEP[] = {"Tp", "Te", "Tg", "Ta", "TVS", "Ts", "TPSP", "TCHP", "TIOP", "TB", "PSTR", "PPBR", "PDTR"};
         char name[5] = {(char)(out.key >> 24), (char)(out.key >> 16), (char)(out.key >> 8), (char)out.key, 0};
         bool keep = false;
         for (size_t k = 0; k < sizeof(KEEP) / sizeof(KEEP[0]); k++) keep |= strncmp(name, KEEP[k], strlen(KEEP[k])) == 0;
@@ -126,6 +183,7 @@ int main(int argc, char **argv) {
         sub = IOReportCreateSubscription(NULL, ch, &subbed, 0, NULL);
     }
     smc_init();
+    hid_gpu_init();
 
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
     double t_prev = now();
@@ -181,7 +239,10 @@ int main(int argc, char **argv) {
             printf("%s\"%c%c%c%c\":%.2f", first ? "" : ",", k >> 24, (k >> 16) & 255, (k >> 8) & 255, k & 255, f);
             first = 0;
         }
-        printf("}}\n");
+        printf("}");
+        double hgpu = hid_gpu_temp();
+        if (hgpu > 1 && hgpu < 150) printf(",\"hid_gpu\":%.2f", hgpu);
+        printf("}\n");
         if (ferror(stdout)) break;      // 读的一方关掉了管道
     }
     return 0;

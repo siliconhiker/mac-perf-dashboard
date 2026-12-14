@@ -226,6 +226,7 @@ static CFMutableDictionaryRef clpc_channels(void) {
 static IOReportSubscriptionRef bw_sub;
 static CFMutableDictionaryRef bw_subbed;
 static CFDictionaryRef bw_prev;
+static int bw_is_bytes;     // 1：PMP / DRAM Bandwidth 精确字节计数（M1，无上限截顶）；0：直方图（M5 DCS BW 等）
 
 // 子组不存在时 IOReportCopyChannelsInGroup 返回的是空字典而不是 NULL，要看里面有没有通道
 static CFDictionaryRef channels_in(CFStringRef group, CFStringRef sub) {
@@ -237,19 +238,48 @@ static CFDictionaryRef channels_in(CFStringRef group, CFStringRef sub) {
 }
 
 static void bw_init(void) {
-    // M5 上在 “DCS BW” 子组（总量叫 AMCC RD / WR，每档 4 GB/s）；M1 上在 “Bandwidth” 子组（总量叫 DCS RD / WR，每档 1 GB/s）
-    CFDictionaryRef ch = channels_in(CFSTR("PMP"), CFSTR("DCS BW"));
-    if (!ch) ch = channels_in(CFSTR("PMP"), CFSTR("Bandwidth"));
-    if (ch) bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+    // 优先用 M1 的 “DRAM Bandwidth” 子组（F0/F1/F2 RD/WR，单位字节，轻载精确、重载不截顶）；
+    // 没有时退回 M5 的 “DCS BW” 直方图（AMCC RD / WR，每档 4 GB/s），再退回 “Bandwidth” 直方图（DCS RD / WR，单向 30 GB/s 上限）
+    CFDictionaryRef ch = channels_in(CFSTR("PMP"), CFSTR("DRAM Bandwidth"));
+    if (ch) {
+        bw_is_bytes = 1;
+    } else {
+        ch = channels_in(CFSTR("PMP"), CFSTR("DCS BW"));
+        if (!ch) ch = channels_in(CFSTR("PMP"), CFSTR("Bandwidth"));
+    }
+    if (ch) {
+        bw_sub = IOReportCreateSubscription(NULL, CFDictionaryCreateMutableCopy(NULL, 0, ch), &bw_subbed, 0, NULL);
+        CFRelease(ch);
+    }
     if (bw_sub) bw_prev = IOReportCreateSamples(bw_sub, bw_subbed, NULL);
 }
 
 // 上次调用以来的平均读、写带宽（GB/s）；读不到返回 0
-static int bw_rate(double *rd, double *wr) {
-    if (!bw_sub) return 0;
+static int bw_rate(double dt, double *rd, double *wr) {
+    if (!bw_sub || dt <= 0) return 0;
     CFDictionaryRef cur = IOReportCreateSamples(bw_sub, bw_subbed, NULL);
     CFDictionaryRef d = bw_prev && cur ? IOReportCreateSamplesDelta(bw_prev, cur, NULL) : NULL;
     CFArrayRef arr = d ? CFDictionaryGetValue(d, CFSTR("IOReportChannels")) : NULL;
+    if (bw_is_bytes) {
+        double r = 0, w = 0;
+        for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
+            CFDictionaryRef it = CFArrayGetValueAtIndex(arr, i);
+            char name[64] = "";
+            CFStringRef n = IOReportChannelGetChannelName(it);
+            if (n) CFStringGetCString(n, name, sizeof name, kCFStringEncodingUTF8);
+            size_t len = strlen(name);
+            int64_t v = IOReportSimpleGetIntegerValue(it, 0);
+            if (v <= 0 || len < 3) continue;
+            if (!strcmp(name + len - 3, " RD")) r += (double)v / 1e9 / dt;
+            else if (!strcmp(name + len - 3, " WR")) w += (double)v / 1e9 / dt;
+        }
+        if (d) CFRelease(d);
+        if (bw_prev) CFRelease(bw_prev);
+        bw_prev = cur;
+        if (!arr) return 0;
+        *rd = r; *wr = w;
+        return 1;
+    }
     double tot[2] = {-1, -1}, agents[2] = {0, 0};
     int tot_fine = 0, have_agents = 0;      // 总量通道的档够细（不超过 1 GB/s）时直接用它
     for (CFIndex i = 0; arr && i < CFArrayGetCount(arr); i++) {
@@ -444,7 +474,7 @@ int main(int argc, char **argv) {
         net_bytes(&ni, &no);
         printf(",\"usb_out_w\":%.3f", usb_n ? usb_sum / usb_n : 0.0);
         double mem_rd, mem_wr;
-        if (bw_rate(&mem_rd, &mem_wr)) printf(",\"mem_rd\":%.3f,\"mem_wr\":%.3f", mem_rd, mem_wr);
+        if (bw_rate(dt, &mem_rd, &mem_wr)) printf(",\"mem_rd\":%.3f,\"mem_wr\":%.3f", mem_rd, mem_wr);
         printf(",\"disk_r\":%lld,\"disk_w\":%lld,\"net_in\":%u,\"net_out\":%u,\"smc\":{", rd, wr, ni, no);
         int first = 1;
         for (int i = 0; i < n_keys; i++) {
