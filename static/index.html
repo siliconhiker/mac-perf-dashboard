@@ -46,7 +46,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow);transition:border-color .2s ease}
 .card h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.93em;letter-spacing:-.01em}
-.big{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:-.02em}.big .num{font-size:1em}.bigline{display:flex;align-items:baseline;gap:8px;min-height:32px}.bigsub{font-size:12px;color:var(--muted)}.stackbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0 6px}.stackbar span{height:100%;transition:width .6s ease}.stackbar span+span{border-left:1px solid var(--panel)}.memleg{display:grid;grid-template-columns:1fr;gap:1px;font-size:12px}.memleg div{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:2px;flex:none}.memleg b{font-weight:500;margin-left:auto;font-variant-numeric:tabular-nums}.memleg small{color:var(--muted);width:3em;text-align:right;flex:none}.ovpw{margin-top:12px}.pwbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line);margin:6px 0 12px}.pwbar span{height:100%;transition:width .6s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}.pwbar span[data-tip]{text-decoration:none}.battbar{height:18px;margin-top:12px}.battbar span{transition:none}.battlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}.pwbar span+span{border-left:2px solid var(--panel)}.segcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}.segcols h3{margin:0 0 4px;font-size:13px;display:flex;align-items:baseline;gap:6px}.segcols h3 i{width:10px;height:10px;border-radius:2px;align-self:center}.segcols h3 b{margin-left:auto;font-variant-numeric:tabular-nums}.segcols .wh{font-size:12px;color:var(--muted);margin-bottom:4px}.segcols .kv{border-top:1px solid var(--line);padding-top:4px}
+.big{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:-.02em}.big .num{font-size:1em}.bigline{display:flex;align-items:baseline;gap:8px;min-height:32px}.bigsub{font-size:12px;color:var(--muted)}.stackbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0 6px}.stackbar span{height:100%;transition:width .6s ease}.stackbar span+span{border-left:1px solid var(--panel)}.memleg{display:grid;grid-template-columns:1fr;gap:1px;font-size:12px}.memleg div{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:2px;flex:none}.memleg b{font-weight:500;margin-left:auto;font-variant-numeric:tabular-nums}.memleg small{color:var(--muted);width:3em;text-align:right;flex:none}.ovpw{margin-top:12px}.ovpw-hdr{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:4px}.ovpw-hdr h2{margin:0}.fl-note{font-size:11.5px;color:var(--muted)}.fl-note.warn{color:var(--warn)}.pwbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line);margin:6px 0 12px}.pwbar span{height:100%;transition:width .6s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}.pwbar span[data-tip]{text-decoration:none}.battbar{height:18px;margin-top:12px}.battbar span{transition:none}.battlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}.pwbar span+span{border-left:2px solid var(--panel)}.segcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}.segcols h3{margin:0 0 4px;font-size:13px;display:flex;align-items:baseline;gap:6px}.segcols h3 i{width:10px;height:10px;border-radius:2px;align-self:center}.segcols h3 b{margin-left:auto;font-variant-numeric:tabular-nums}.segcols .wh{font-size:12px;color:var(--muted);margin-bottom:4px}.segcols .kv{border-top:1px solid var(--line);padding-top:4px}
 .cores{display:flex;gap:5px;align-items:flex-end;height:64px}
 .core{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;background:var(--track);border-radius:4px;overflow:hidden}
 .core i{display:block;width:100%;transition:height .4s}
@@ -284,7 +284,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   </section>
 </div>
 <section class="card ovpw">
-  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，日志够 10 小时后取最近 7 天里机器最闲的那些分钟，不够时取最近 30 分钟的第 5 百分位，刚启动不到 5 分钟时用芯片配置里的默认值（悬停“计算”“内存”等行看当前用的是哪一种）；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
+  <div class="ovpw-hdr"><h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，逐路优先使用 7 天日志或近期内存里真正空闲时的实测样本；若某一路一直忙、还没有足够空闲样本，则保持用芯片配置里的实测空闲初始值（floorDefaults，绝不拿高负载读数充当底数）；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2><span id="ovFloorNote" class="fl-note"></span></div>
   <div class="pwbar" id="ovBar"></div>
   <div class="segcols" id="ovBase"></div>
 </section>
@@ -1093,10 +1093,11 @@ async function minTick(){
 }
 // 底数从哪来（apppower.py 的 floor_src）
 function floorSrcText(src){
-  return {log: '按最近 7 天日志里最闲的分钟',
-          recent: '按最近 30 分钟的第 5 百分位（日志还不到 10 小时）',
-          default: '用芯片配置里的默认值（刚启动，数据还不到 5 分钟）',
-          zero: '按 0 算（刚启动，数据还不到 5 分钟，这款芯片的配置里没有默认值）'}[src] || '还没算出来';
+  return {log: '按最近 7 天日志里真正空闲的分钟实测',
+          recent: '按近期空闲样本实测（累计够更多日志后自动平滑更新）',
+          mixed: '部分电源轨用近期空闲实测，其余空闲样本不足、暂用芯片标定初始值',
+          default: '空闲样本不足，暂用芯片标定的空闲初始值（累计到足够空闲后自动动态更新）',
+          zero: '暂无空闲样本且未配置芯片默认底数，暂按 0 算'}[src] || '还没算出来';
 }
 // 时间窗里实际有数据的时长（从最早一行数据算起，不扣睡眠），不到时间窗一半时在页头提示
 function winNote(){
@@ -1507,8 +1508,30 @@ function pwSummary(){
   // Overview 卡片里的“功率拆解”：同一组数，分成三段，加起来等于整机。
   // 底数：这个亮度下什么都不干也要的电；随负载：超过底数的部分，关掉 App 能省的就在这里；外部：给外设供电和电源输入损耗。
   // 各项的底数由后端算（apppower.py 的 _floors：日志够时按最近 7 天，不够时按最近 30 分钟，刚启动时用芯片配置里的默认值）
-  const FL = (lastSnap && lastSnap.power_split && lastSnap.power_split.floors) || {};
-  const flSrc = floorSrcText(lastSnap && lastSnap.power_split && lastSnap.power_split.floor_src);
+  const psObj = lastSnap && lastSnap.power_split;
+  const FL = (psObj && psObj.floors) || {};
+  const flSrcCode = psObj && psObj.floor_src;
+  const flSrc = floorSrcText(flSrcCode);
+  const flEl = document.getElementById('ovFloorNote');
+  if (flEl){
+    const chg = TH.battery && TH.battery.charging;
+    const shortMap = {
+      log: '底数：7 天空闲实测',
+      recent: '底数：近期空闲实测',
+      mixed: '底数：部分用标定初始值（空闲样本不足）',
+      default: '底数：用标定初始值（尚无足够空闲样本）',
+      zero: '底数：暂无空闲样本，暂按 0 估算（空闲约 2 分钟后自动校准）',
+    };
+    const parts = [];
+    if (flSrcCode && shortMap[flSrcCode]) parts.push(shortMap[flSrcCode]);
+    if (chg) parts.push('充电中，屏幕等含输入/充电损耗');
+    flEl.textContent = parts.join(' · ');
+    flEl.className = 'fl-note' + (chg || ['mixed', 'default', 'zero'].includes(flSrcCode) ? ' warn' : '');
+    const per = psObj && psObj.floor_per;
+    const rn = {cpu_p: 'P 核', cpu_e: 'E 核', sram: '缓存', gpu: 'GPU', dram: '内存', rails_other: '各路电源轨之和', rest: '主轨其余'};
+    const sn = {log: '7天日志', recent: '近期空闲', default: '标定初始值', zero: '0'};
+    flEl.dataset.tip = flSrc + (per ? '。逐路来源：' + Object.keys(per).map(k => `${rn[k] || k}（${sn[per[k]] || per[k] || '–'}）`).join('、') : '') + (chg ? '；当前正在充电，整机读数可能包含输入/充电损耗，使“屏幕等”偏高' : '');
+  }
   const ane = vp('m_ane');
   const aneMax = (prof('peaks') || {}).aneModelW;
   // ANE 柱子：高度 = 模型功率 ÷ 满载功率（和 GPU 柱子一样放在核的柱子右边，颜色不同）
@@ -1519,14 +1542,14 @@ function pwSummary(){
   $('ovAne').textContent = ane == null ? '–' : (ane < 0.995 ? (1000 * ane).toFixed(0) + ' mW' : ane.toFixed(2) + ' W') +
     (aneMax ? ` (功率占满载 ${(100 * ane / aneMax).toFixed(0)}%)` : '');
   const flPart = k => Math.min(FL[k] || 0, Math.max(0, v(k)));
-  const cpuFloor = ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((t, k) => t + flPart(k), 0);
+  const cpuFloor = PW.profile ? ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((t, k) => t + flPart(k), 0) : flPart('rails_other');
   const restFloor = flPart('rest'), dramFloor = profHas('dram') ? flPart('dram') : 0;
   const compute = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('ssd') + v('rails_other');
   const SEG = {base: ['底数', 'var(--seg-base)'], load: ['随负载', 'var(--seg-load)'], ext: ['外部', 'var(--seg-ext)']};
   const sec = (k, t) => [t, null, null, k];
   const baseRows = [
     sec('base', '底数（这个亮度下不干活也要的电）'),
-    ['计算', cpuFloor, 'CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。M5 空闲的簇基本断电，所以很小。底数' + flSrc],
+    ['计算', cpuFloor, 'CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。空闲的簇基本断电，所以很小。底数' + flSrc],
     profHas('dram') && ['内存', dramFloor, '三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新）。底数' + flSrc],
     ['SSD、无线、转换', restFloor, '主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数。底数' + flSrc],
     ['屏幕等', off, '整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光。只随亮度变，不随负载变，这里给当前值'],
@@ -1548,7 +1571,7 @@ function pwSummary(){
     let aL = lossAc && r[c.ac] ? Math.max(0, lossAc.perWatt * (t - lossAc.freeBelowWatts)) : 0, uL = lossUsb && usb > 0.05 ? lossUsb : 0;
     const sc = Math.min(1, Math.max(0, offR) / ((aL + uL) || 1)); aL *= sc; uL *= sc;
     const fl = k => c[k] == null || r[c[k]] == null ? 0 : Math.min(FL[k] || 0, Math.max(0, r[c[k]]));
-    const base = Math.max(0, offR - aL - uL) + fl('rest') + (profHas('dram') ? fl('dram') : 0) + ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((a, k) => a + fl(k), 0);
+    const base = Math.max(0, offR - aL - uL) + fl('rest') + (profHas('dram') ? fl('dram') : 0) + (PW.profile ? ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((a, k) => a + fl(k), 0) : fl('rails_other'));
     const ext = usb + uL + aL;
     return {base, load: Math.max(0, t - base - ext), ext};
   };

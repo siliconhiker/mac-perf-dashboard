@@ -32,26 +32,50 @@ import collector
 import coalition
 import dailylog
 import power
+import thermal
 
-WINDOW = 1800
-# 刚启动、最近 30 分钟的数据还不够 5 分钟时用的底数：芯片配置里的 floorDefaults（这款芯片空闲时的量级）。
-# 配置里没有就按 0 算（全部算成随负载），不拿别的芯片的数凑
+WINDOW = 6 * 3600
+# 还没有足够真正空闲样本时用的底数：芯片配置里的 floorDefaults（这款芯片亮屏空闲时的实测量级）。
+# 配置里没有（例如未适配的 M4 等新芯片）就按 0 算，绝不拿忙碌样本或别的芯片的数凑；
+# 未适配芯片没有按部件拆开的电源轨，改对 rails_other（全部电源轨之和）与 rest 统计空闲底数
+ALL_FLOOR_KEYS = ("cpu_p", "cpu_e", "sram", "gpu", "rest", "dram", "rails_other")
+ACTIVE_FLOOR_KEYS = (tuple(k for k in ("cpu_p", "cpu_e", "sram", "gpu", "dram") if chips.block_keys(k))
+                     + (() if chips.PROFILE else ("rails_other",)) + ("rest",))
 _FD = chips.get("floorDefaults", default=None) or {}
-FLOOR_DEFAULT = {k: float(_FD.get(k, 0.0)) for k in ("cpu_p", "cpu_e", "sram", "gpu", "rest", "dram")}
-FLOOR_DEFAULT_SRC = "default" if _FD else "zero"   # 后两项只给概览卡片的“功率拆解”用，不参与 App 分摊  # 什么历史都没有时用（M5 空闲的量级）
+FLOOR_DEFAULT = {k: float(_FD.get(k, 0.0)) for k in ALL_FLOOR_KEYS}
+FLOOR_DEFAULT_SRC = "default" if _FD else "zero"   # rest、dram、rails_other 给概览卡片的“功率拆解”用，不参与 App 分摊
 RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
-# 日志里判断“这一簇闲”用的量：平均同时有几个核在跑；缓存跟着两个簇一起走；GPU 用忙碌比例
-BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",)}
 SYSTEM_ROWS = 8                                            # 表里最多列几个系统进程
 energy_wh, energy_since = {}, time.time()                  # 每个 App 的累计能耗，看板重启后清零
 # 每次 split 的逐 App 功耗，给 dailylog 每分钟取平均：(时间, {App 的 key: (CPU W, GPU W, ANE W)}, {底数各路 W}, 未列出 W, 四路实测 W)
 hist, hist_lock = [], threading.Lock()
-_floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": FLOOR_DEFAULT_SRC}
+_floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": FLOOR_DEFAULT_SRC,
+                "per": {k: FLOOR_DEFAULT_SRC for k in ACTIVE_FLOOR_KEYS}}
 _coal = coalition.Sampler()
 
 
+def _is_idle(k, p_cores, e_cores, gpu_u, off):
+    """这一时刻对于某一路电源轨是否算“真正空闲”。
+    必须先过空闲门槛再统计底数，否则连续高负载跑几十分钟时，低分位数也会把工作功耗误算进底数。"""
+    if k == "cpu_p":
+        return p_cores is not None and p_cores < 0.20
+    if k == "cpu_e":
+        return e_cores is not None and e_cores < 0.80
+    if k == "sram":
+        return p_cores is not None and e_cores is not None and p_cores < 0.20 and e_cores < 0.80
+    if k == "gpu":
+        return gpu_u is not None and gpu_u < 0.12
+    if k == "rails_other":
+        # 未适配芯片（如 M4）的全部电源轨之和：CPU 与 GPU 都空闲时才算它的空闲底数
+        return (p_cores is not None and e_cores is not None and gpu_u is not None
+                and p_cores < 0.25 and e_cores < 0.90 and gpu_u < 0.12)
+    # rest 和 dram：要求屏幕亮着（off > 1.5 W，避免息屏低功耗拉低亮屏底数）且 CPU/GPU 均空闲（避免 VRM 负载损耗和内存流量混入）
+    return ((off or 0) > 1.5 and p_cores is not None and e_cores is not None and gpu_u is not None
+            and p_cores < 0.25 and e_cores < 0.90 and gpu_u < 0.12)
+
+
 def _floors_from_log():
-    """最近 7 天日志里，每一路取这一簇最闲的 10% 分钟的功率中位数。不够一天（600 分钟）返回 None。"""
+    """最近 7 天日志里，每一路只从“这一路确实空闲”的分钟里取第 25 百分位（至少 10 分钟才采信）。"""
     rows = []
     for p in sorted(glob.glob(os.path.join(dailylog.DIR, "*.jsonl*")))[-8:]:
         try:
@@ -61,64 +85,92 @@ def _floors_from_log():
             continue
     cut = time.time() - 7 * 86400
     rows = [r for r in rows if r.get("ts", 0) >= cut and (r.get("power") or {}).get("n", 0) >= 6 and r.get("thermal")]
-    if len(rows) < 600:
-        return None
     out = {}
-    for rail, xs in BUSY_OF.items():
-        pts = [(sum(r["thermal"].get(x) or 0 for x in xs), r["power"][rail]) for r in rows
-               if r["power"].get(rail) is not None and all(r["thermal"].get(x) is not None for x in xs)]
-        if len(pts) < 100:
+    for k in ACTIVE_FLOOR_KEYS:
+        vs = []
+        for r in rows:
+            pw, th = r["power"], r["thermal"]
+            v = pw.get(k)
+            if v is None:
+                continue
+            gpu_u = th.get("gpu_use") if th.get("gpu_use") is not None else th.get("gpu_busy")
+            if _is_idle(k, th.get("p_cores"), th.get("e_cores"), gpu_u, pw.get("off")):
+                vs.append(v)
+        if len(vs) >= 10:
+            vs.sort()
+            out[k] = vs[len(vs) // 4]
+    return out
+
+
+def _floors_from_recent(now, need):
+    """用内存里最近 6 小时的 5 秒点（按时间戳配对 thermal 空闲状态），每路至少 24 个真正空闲点（约 2 分钟）才采信。"""
+    if not need:
+        return {}
+    with power.lock:
+        prows = [r for r in power.history if r[0] >= now - WINDOW]
+    with thermal.lock:
+        trows = [r for r in thermal.history if r[0] >= now - WINDOW - 10]
+    if len(prows) < 24 or len(trows) < 24:
+        return {}
+    ip = {k: power.COLS.index(k) for k in ("off",) + ACTIVE_FLOOR_KEYS if k in power.COLS}
+    it = {k: thermal.COLS.index(k) for k in ("p_cores", "e_cores", "gpu_busy", "gpu_use")}
+    buckets = {k: [] for k in need}
+    j, nt = 0, len(trows)
+    for pr in prows:
+        pts = pr[0]
+        while j + 1 < nt and abs(trows[j + 1][0] - pts) <= abs(trows[j][0] - pts):
+            j += 1
+        tr = trows[j]
+        if abs(tr[0] - pts) > 3.5:
             continue
-        pts.sort()
-        quiet = sorted(v for _, v in pts[: len(pts) // 10])
-        out[rail] = quiet[len(quiet) // 2]
-    # 概览卡片用的“主轨其余”（SSD、无线、转换）和内存的底数：只看屏幕亮着的分钟（屏幕那一块 > 1.5 W），
-    # 按 CPU、GPU 的忙碌程度挑最闲的 10%。屏幕关着时整机进入低功耗状态，这两项会低很多，不能拿来当亮屏时的底数
-    on = [r for r in rows if (r["power"].get("off") or 0) > 1.5 and r["power"].get("rest") is not None]
-    if len(on) >= 60:
-        load = lambda r: sum(r["thermal"].get(x) or 0 for x in ("p_cores", "e_cores")) + 4 * (r["thermal"].get("gpu_busy") or 0)
-        on.sort(key=load)
-        q = on[: len(on) // 10]
-        for k in ("rest", "dram"):
-            vs = sorted(r["power"][k] for r in q if r["power"].get(k) is not None)
-            if vs:
-                out[k] = vs[len(vs) // 2]
+        pc, ec = tr[it["p_cores"]], tr[it["e_cores"]]
+        gu = tr[it["gpu_use"]] if tr[it["gpu_use"]] is not None else tr[it["gpu_busy"]]
+        off = pr[ip["off"]] if "off" in ip else None
+        for k in need:
+            if k not in ip:
+                continue
+            v = pr[ip[k]]
+            if v is not None and _is_idle(k, pc, ec, gu, off):
+                buckets[k].append(v)
+    out = {}
+    for k, vs in buckets.items():
+        if len(vs) >= 24:
+            vs.sort()
+            out[k] = vs[len(vs) // 5]
     return out
 
 
 def _floors():
-    """各路的底数（W）。来源分三种（_floor_cache["src"]）：
-    log：日志够 600 分钟，按最近 7 天算，每小时更新；
-    recent：日志不够，每分钟按最近 30 分钟的第 5 百分位更新（至少要 60 个 5 秒点，即约 5 分钟）；
-    default / zero：连 5 分钟都不够，用芯片配置里的默认值，配置里没有就是 0。"""
+    """各路的底数（W），逐路按空闲样本质量降级（绝不拿高负载样本冒充底数）：
+    - log：7 天日志里这一路有 ≥10 个真正空闲的分钟；
+    - recent：内存最近 6 小时里这一路有 ≥24 个真正空闲的 5 秒点（约 2 分钟）；
+    - default / zero：空闲样本不足，回退到芯片配置的 floorDefaults（没有则按 0）。
+    整体 floor_src 为 log / recent / mixed（部分实测部分默认）/ default / zero。"""
     now = time.time()
     age = now - _floor_cache["ts"]
     if age < 60 or (_floor_cache["src"] == "log" and age < 3600):
         return _floor_cache["v"]
-    out, src = dict(_floor_cache["v"]), _floor_cache["src"]
+    out = dict(FLOOR_DEFAULT)
+    per = {k: FLOOR_DEFAULT_SRC for k in ACTIVE_FLOOR_KEYS}
     log = _floors_from_log()
-    if log:
-        out.update(log)
+    for k, v in log.items():
+        out[k] = v
+        per[k] = "log"
+    need = [k for k in ACTIVE_FLOOR_KEYS if per[k] != "log"]
+    rec = _floors_from_recent(now, need)
+    for k, v in rec.items():
+        out[k] = v
+        per[k] = "recent"
+    srcs = set(per.values())
+    if srcs == {"log"}:
         src = "log"
+    elif srcs <= {"log", "recent"}:
+        src = "recent"
+    elif srcs & {"log", "recent"}:
+        src = "mixed"
     else:
-        with power.lock:
-            prows = [r for r in power.history if r[0] >= now - WINDOW]
-        for rail in RAILS:
-            i = power.COLS.index(rail)
-            vs = sorted(r[i] for r in prows if r[i] is not None)
-            if len(vs) >= 60:
-                out[rail] = vs[len(vs) // 20]
-                src = "recent"
-        # 内存和主轨其余：和日志的算法一样只看屏幕亮着的点（屏幕那一块 > 1.5 W），屏幕关着时这两项低很多
-        i_off = power.COLS.index("off")
-        on = [r for r in prows if (r[i_off] or 0) > 1.5]
-        for k in ("rest", "dram"):
-            i = power.COLS.index(k)
-            vs = sorted(r[i] for r in on if r[i] is not None)
-            if len(vs) >= 60:
-                out[k] = vs[len(vs) // 20]
-                src = "recent"
-    _floor_cache.update(ts=now, v=out, src=src)
+        src = FLOOR_DEFAULT_SRC
+    _floor_cache.update(ts=now, v=out, src=src, per=per)
     return out
 
 
@@ -244,7 +296,8 @@ def split(snap, interval):
     if coal:
         snap["system"]["groups"] = groups_summary(coal, snap["system"].get("cpu_total_pct") or 0.0)
     snap["power_split"] = {
-        "rails_w": rails, "floor_w": floor, "floors": fl, "floor_src": _floor_cache["src"], "listed_w": tot,
+        "rails_w": rails, "floor_w": floor, "floors": fl, "floor_src": _floor_cache["src"],
+        "floor_per": dict(_floor_cache.get("per") or {}), "listed_w": tot,
         "other_w": max(0.0, rails - floor - tot),      # 没列出来的系统进程、内核、一闪而过的进程
         "total_w": w["total"], "energy_since": energy_since, "by": "coalition" if coal else "fallback",
     }

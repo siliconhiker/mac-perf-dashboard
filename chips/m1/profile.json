@@ -1,5 +1,14 @@
 {
  "batteryRatedWh": 49.9,
+ "floorDefaults": {
+  "cpu_p": 0.01,
+  "cpu_e": 0.01,
+  "sram": 0.01,
+  "gpu": 0.03,
+  "rest": 1.05,
+  "dram": 0.03,
+  "_source": "2026-12-14 M1 亮屏空闲（data/m1/20261214_cpu-gpu-fullload.csv idle 段与 10 秒亮屏空闲复核）的实测量级"
+ },
  "peaks": {
   "ipcP": 7.98,
   "ipcE": 3.95,
