@@ -14,7 +14,8 @@
 | P 簇、E 簇的平均频率和用到的最高档 | IOReport 的 `CPU Stats / CPU Complex Performance States`：各簇在每个调频档位上的停留时间，档位对应的频率用 ioreg 里的调频表 |
 | 整机功率（只在曲线的浮窗里，卡片在 Overview） | SMC 键 `PSTR`（系统总功率，和功耗分解同一个数）。用电池时和电量计的库仑计对过，接电源时和适配器输入对过 |
 | P 核、E 核功率 | 所有可读进程的 `ri_penergy_nj`、`ri_energy_nj` 增量之和，只包含当前用户的进程，比实际偏小 |
-| 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`TVS0/1`、`Ts0P/Ts1P`（掌托）、`TB*T`（电池），每组取最大值 |
+| 温度 | SMC 的 `Tp*`（P 核管芯）、`Te*`（E 核管芯）、`Tg*`（GPU）、`Ta*`（Neural Engine）、`TVS0/1`、`Ts0P/Ts1P`（掌托）、`TB*T`（电池），每组取最大值。`Tg`、`Ta` 是哪块见文末“GPU、Neural Engine 的温度键” |
+| 电池健康、循环次数 | `ioreg -rn AppleSmartBattery` 的 `MaxCapacity`（和系统设置“电池健康”的最大容量同一个数）、`CycleCount`；悬停另给满充容量 `FullChargeCapacity`、设计容量 `DesignCapacity`、设计循环寿命 `DesignCycleCount9C`。不需要 root，15 秒读一次 |
 
 怎么读图：
 
@@ -74,4 +75,4 @@ Overview 里“每核占用 · GPU”卡片最后一根柱子是 GPU 的使用�
 | GPU | Tg +38.7 ℃（到 79.6），TC +37.7，TVD +33.9，Ts +30.5，Te +27.6，Tp +26.7，Ta +23.2 |
 | ANE | TC +52.2 ℃（到 102.9），Ta +51.4（到 96.8），TVD +50.1，Tp +39.3，Ts +28.4，Te +26.3，Tg +25.7 |
 
-所以 Tg 是 GPU 附近的管芯传感器，Ta 是 Neural Engine 附近的。看板把这两组的最高值记为 `t_gpu`、`t_ane`，Overview 卡片里显示“温度 GPU / ANE”。TC、TVD 两种负载都升得很多，可能是整颗芯片的最热点或电压调节器附近，还没确认，没有用。主板温度没有找到明确对应的键。
+所以 Tg 是 GPU 附近的管芯传感器，Ta 是 Neural Engine 附近的。看板把这两组的最高值记为 `t_gpu`、`t_ane`，Overview“功耗 · 温度 · 续航”卡片里的“CPU / GPU 温度”一行用 `t_gpu`（CPU 那半用 P 核最高温 `t_p`），`t_ane` 只记进日志和第 2 节的温度曲线。TC、TVD 两种负载都升得很多，可能是整颗芯片的最热点或电压调节器附近，还没确认，没有用。主板温度没有找到明确对应的键。
