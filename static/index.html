@@ -285,7 +285,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </table>
   </div>
   <p class="note" id="appSplit"></p>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核、E 核、CPU 缓存、GPU 四路实测功率减去底数后，按占用时间分给各 App 的部分，大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核、E 核、CPU 缓存、GPU 四路实测功率减去底数后分给各 App 的部分（CPU 按模型比例、GPU 按时间），大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
 </section>
 </details>
 
@@ -428,7 +428,7 @@ function render(s){
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
       <td class="num">${a.gpu_pct >= 0.5 ? a.gpu_pct.toFixed(0) + '%' : '<span class="dim">–</span>'}</td>
-      <td class="num" title="CPU ${(a.cpu_w || 0).toFixed(3)} W + GPU ${(a.gpu_w || 0).toFixed(3)} W（实测电源轨减去底数，按占用时间分摊）；对照：内核按模型给它记的 CPU 能耗 ${(a.cpu_model_w || 0).toFixed(3)} W">${pwCell(a)}</td>
+      <td class="num" title="CPU ${(a.cpu_w || 0).toFixed(3)} W（实测减底数，按模型比例分）+ GPU ${(a.gpu_w || 0).toFixed(3)} W（实测减底数，按时间分）；对照：内核按模型给它记的 CPU 能耗 ${(a.cpu_model_w || 0).toFixed(3)} W">${pwCell(a)}</td>
       <td class="num">${energyCell(a.energy_wh)}</td>
       <td class="num">${a.mem_gb.toFixed(2)} GB</td>
       <td class="num">${(100*a.sched_wait).toFixed(0)}%</td>
@@ -729,7 +729,7 @@ const HELP = {
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
   gpu: ['GPU', '<p>这个 App 的进程占 GPU 时间的比例，最近一个采样周期的平均。来自 GPU 驱动给每个客户端记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
-  power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分 + GPU 部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p>P 核、E 核、CPU 缓存、GPU 四路电源轨的实测功率，各自先减去“底数”（这一簇不干活也在耗的电，关掉哪个 App 都省不下来），剩下的动态部分按占用时间分：P 核那一路按这个 App 在 P 核上的时间 ÷ 整簇所有进程（含系统进程）在 P 核上的时间，E 核、GPU 同理，CPU 缓存按两个簇的合计时间分。所以这个数大致就是“关掉它能省多少电”。</p><p>底数每分钟从最近 30 分钟的历史里重新取：这一路最低 5% 的读数。空闲的簇基本会断电，所以底数通常很小。表格下面列出底数、系统进程和全部 App 的合计，三者加起来等于三路实测之和。</p><p>不含屏幕、内存、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少，以及内核按模型给它记的 CPU 能耗作对照（XNU 内核的 recount 记账，不是实测）。</p>'],
+  power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分 + GPU 部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p>P 核、E 核、CPU 缓存、GPU 四路电源轨的实测功率，各自先减去“底数”（这一簇不干活也在耗的电，关掉哪个 App 都省不下来），剩下的动态部分这样分：<b>CPU</b>（P 核、E 核、缓存三路合在一起）按模型比例分，即内核给这个 App 记的 CPU 能耗 ÷ CLPC 模型给整个 CPU 的能耗（含系统进程）。模型能分清 P 核、E 核和频率高低，用它定比例，瓦数仍以实测为准。<b>GPU</b> 按时间分：这个 App 占 GPU 的时间 ÷ 所有进程占 GPU 的时间。所以这个数大致就是“关掉它能省多少电”。</p><p>底数每分钟从最近 30 分钟的历史里重新取：这一路最低 5% 的读数。空闲的簇基本会断电，所以底数通常很小。表格下面列出底数、系统进程和全部 App 的合计，三者加起来等于三路实测之和。</p><p>不含屏幕、内存、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少，以及内核按模型给它记的 CPU 能耗作对照（XNU 内核的 recount 记账，不是实测）。</p>'],
   energy: ['累计能耗', () => `<p>把这个 App 每个采样周期的功耗乘以周期长度加起来，从 ${(lastSnap && lastSnap.power_split) ? new Date(lastSnap.power_split.energy_since * 1000).toLocaleString([], {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '看板启动'} 起算（看板启动时，或者 App 第一次出现时）。看板重启后清零。</p><p>参考：这台 MacBook Air 的电池满电约 54 Wh。</p>`],
   spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
   ipcp: ['IPC P', () => `在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。${chipNum('ipcWidth', 'P') ? `这款芯片的 P 核最多每周期 ${chipNum('ipcWidth', 'P')} 条。` : ''}显示“–”表示这个采样窗口里它没上过 P 核。`],
