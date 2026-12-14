@@ -1465,14 +1465,18 @@ function pwSummary(){
   const hasMain = vp('main') != null, T = prof('ui', 'tree') || {};
   const totalKey = (PW.keys.total || []).find(k => PW.rails && k in PW.rails) || 'PSTR';
   const base = PW.calib ? PW.calib.points[0][1] : null, exp = pwExpect(bright), offRaw = v('off');
-  // 两份估算的损耗（配置里有才算）逐点算了再平均（刚插拔电源的 30 秒里两种状态混在一起），合计不超过“整机 − 主轨”本身
+  // 两份估算的损耗（配置里有才算）逐点算了再平均（刚插拔电源的 30 秒里两种状态混在一起），合计不超过“整机 − 主轨”本身；
+  // 接电源充电时适配器输入（PDTR = ac_in）大于整机 PSTR（多出的是进电池的充电功率），转换损耗按两者较大值估算
   const mean = f => recent.reduce((s, r) => s + f(r), 0) / recent.length;
+  const acIn = r => Math.max(r[c.total] || 0, c.ac_in != null ? (r[c.ac_in] || 0) : 0);
   const lossAc = prof('acInputLoss'), lossUsb = prof('usbBoostLossWatts'), restBase = prof('restBaseWatts');
-  let acLoss = lossAc ? mean(r => r[c.ac] ? Math.max(0, lossAc.perWatt * (r[c.total] - lossAc.freeBelowWatts)) : 0) : 0;
+  let acLoss = lossAc ? mean(r => r[c.ac] ? Math.max(0, lossAc.perWatt * (acIn(r) - lossAc.freeBelowWatts)) : 0) : 0;
   let usbLoss = lossUsb ? mean(r => (r[c.usb] || 0) > 0.05 ? lossUsb : 0) : 0;
   const lossScale = Math.min(1, Math.max(0, offRaw) / ((acLoss + usbLoss) || 1));
   acLoss *= lossScale; usbLoss *= lossScale;
   const off = offRaw - acLoss - usbLoss;
+  const chg = !!(TH.battery && TH.battery.charging);
+  const acLossName = chg ? '电源与充电损耗' : '电源输入损耗';
   const io = v('disk_r') + v('disk_w');
   // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致。
   // 部件那一层按配置里有哪些块来画；没有配置时各路电源轨只给一个合计，不归到部件
@@ -1500,7 +1504,7 @@ function pwSummary(){
     (outside => outside.length > 1 ? node('主轨之外', v('usb') + usbLoss + acLoss + off, 'd', outside, {sub: '整机减去主电源轨'}) : outside[0])([
       v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
       usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
-      acLoss > 0.01 && node('电源输入损耗', acLoss, 'g', null, {col: col('off'), sub: '接电源时输入端的转换损耗，按整机功率估算'}),
+      acLoss > 0.01 && node(acLossName, acLoss, 'g', null, {col: col('off'), sub: chg ? '接电源充电时输入与充电电路转换损耗，按适配器总输入估算' : '接电源时输入端的转换损耗，按适配器输入功率估算'}),
       // 屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
       node('其他', off, 'd', null, {col: col('off'), sub: T.offSub || '整机减去主电源轨和 USB-C 向外供电'}),
     ].filter(Boolean)),
@@ -1514,7 +1518,6 @@ function pwSummary(){
   const flSrc = floorSrcText(flSrcCode);
   const flEl = document.getElementById('ovFloorNote');
   if (flEl){
-    const chg = TH.battery && TH.battery.charging;
     const shortMap = {
       log: '底数：7 天空闲实测',
       recent: '底数：近期空闲实测',
@@ -1524,13 +1527,13 @@ function pwSummary(){
     };
     const parts = [];
     if (flSrcCode && shortMap[flSrcCode]) parts.push(shortMap[flSrcCode]);
-    if (chg) parts.push('充电中，屏幕等含输入/充电损耗');
+    if (chg && !lossAc) parts.push('充电中，屏幕等含输入/充电损耗');
     flEl.textContent = parts.join(' · ');
-    flEl.className = 'fl-note' + (chg || ['mixed', 'default', 'zero'].includes(flSrcCode) ? ' warn' : '');
+    flEl.className = 'fl-note' + ((chg && !lossAc) || ['mixed', 'default', 'zero'].includes(flSrcCode) ? ' warn' : '');
     const per = psObj && psObj.floor_per;
     const rn = {cpu_p: 'P 核', cpu_e: 'E 核', sram: '缓存', gpu: 'GPU', dram: '内存', rails_other: '各路电源轨之和', rest: '主轨其余'};
     const sn = {log: '7天日志', recent: '近期空闲', default: '标定初始值', zero: '0'};
-    flEl.dataset.tip = flSrc + (per ? '。逐路来源：' + Object.keys(per).map(k => `${rn[k] || k}（${sn[per[k]] || per[k] || '–'}）`).join('、') : '') + (chg ? '；当前正在充电，整机读数可能包含输入/充电损耗，使“屏幕等”偏高' : '');
+    flEl.dataset.tip = flSrc + (per ? '。逐路来源：' + Object.keys(per).map(k => `${rn[k] || k}（${sn[per[k]] || per[k] || '–'}）`).join('、') : '') + (chg && !lossAc ? '；当前正在充电，整机读数可能包含输入/充电损耗，使“屏幕等”偏高' : '');
   }
   const ane = vp('m_ane');
   const aneMax = (prof('peaks') || {}).aneModelW;
@@ -1559,7 +1562,7 @@ function pwSummary(){
     ['SSD、无线、转换', v('rest') - restFloor, '主轨其余超过底数的部分：读写 SSD、联网，以及负载大时降压转换的损耗也跟着变大'],
     (v('usb') > 0.05 || acLoss > 0.01) && sec('ext', '外部'),
     v('usb') > 0.05 && ['USB-C 对外供电', v('usb') + usbLoss, '给插着的设备供电（含升压损耗估算）'],
-    acLoss > 0.01 && ['电源输入损耗', acLoss, '接着电源时输入端的转换损耗，按整机功率估算'],
+    acLoss > 0.01 && [acLossName, acLoss, chg ? '接电源充电时输入端与充电电路的转换损耗，按适配器总输入估算' : '接着电源时输入端的转换损耗，按适配器输入功率估算'],
   ].filter(Boolean);
   // 每段的小计写在段标题右边；最上面一条横条按三段的小计占整机的比例画，颜色和段标题前的色块一致
   const segSum = {}; let cur = null;
@@ -1568,7 +1571,7 @@ function pwSummary(){
   // 累计用电量：页面顶部时间窗（PW.win）里每个点按同样的办法分成三段，乘以采样间隔加起来。睡眠时没有采样，只算醒着的时间
   const segRow = r => {
     const t = r[c.total], usb = r[c.usb] || 0, offR = r[c.off] || 0;
-    let aL = lossAc && r[c.ac] ? Math.max(0, lossAc.perWatt * (t - lossAc.freeBelowWatts)) : 0, uL = lossUsb && usb > 0.05 ? lossUsb : 0;
+    let aL = lossAc && r[c.ac] ? Math.max(0, lossAc.perWatt * (acIn(r) - lossAc.freeBelowWatts)) : 0, uL = lossUsb && usb > 0.05 ? lossUsb : 0;
     const sc = Math.min(1, Math.max(0, offR) / ((aL + uL) || 1)); aL *= sc; uL *= sc;
     const fl = k => c[k] == null || r[c[k]] == null ? 0 : Math.min(FL[k] || 0, Math.max(0, r[c[k]]));
     const base = Math.max(0, offR - aL - uL) + fl('rest') + (profHas('dram') ? fl('dram') : 0) + (PW.profile ? ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((a, k) => a + fl(k), 0) : fl('rails_other'));
@@ -1648,10 +1651,12 @@ function pwSummary(){
     noteRows += `<div class="row"><span class="k">${esc(n.k)}</span><div>${n.lead ? pwFill(n.lead, vals) : ''}<ul class="parts">${(n.items || []).map(t => `<li>${pwFill(t, vals)}</li>`).join('')}</ul></div></div>`;
   if (!PW.profile && hasMain)
     noteRows += `<div class="row"><span class="k">还没有适配</span><div>这款芯片没有配置，所以“各路电源轨之和”没有拆到部件，“主轨其余”和“其他”里各有什么也没有实测过。适配步骤见上面的提示和 <code>docs/porting.md</code>。</div></div>`;
-  const acNote = !ac ? '' : TH.battery && TH.battery.charging
-    // 接着电源分两种：电池不充不放（适配器只供整机）和正在充电（适配器同时给电池充电）。实测只做过前一种
-    ? `<div class="ac">当前接电源且电池正在充电：这种情况没有系统地测过，整机读数 <code>${totalKey}</code> 里包不包含给电池充电的功率不确定${lossAc ? '，“电源输入损耗”这一格的估算也不适用' : ''}，“其他”和亮度标定的偏差不可信。</div>`
-    : lossAc ? `<div class="ac">当前接电源、电池不充不放：整机读 <code>${totalKey}</code>（适配器输入侧），多出的输入端转换损耗单独放在“电源输入损耗”一格，按整机功率估算（${lossAc.freeBelowWatts} W 以下忽略，之后每多 1 W 约多 ${lossAc.perWatt} W），已经从“其他”里扣掉。</div>`
+  const acInNow = mean(acIn);
+  const acNote = !ac ? '' : chg
+    ? (lossAc
+      ? `<div class="ac">当前接电源且电池正在充电（适配器输入约 <b>${acInNow.toFixed(1)} W</b>，系统 <code>${totalKey}</code> <b>${total.toFixed(1)} W</b>）：<code>${totalKey}</code> 不含充进电芯的功率，但包含输入降压与充电电路热损耗，已按适配器总输入估算（${lossAc.freeBelowWatts} W 以下忽略，之后每多 1 W 约多 ${lossAc.perWatt} W）拆到“${acLossName}”一格并从“其他”里扣掉。</div>`
+      : `<div class="ac">当前接电源且电池正在充电：整机读数 <code>${totalKey}</code> 包含输入端与充电电路的热损耗，这款芯片没有配置损耗系数，“其他”和亮度标定的偏差偏高。</div>`)
+    : lossAc ? `<div class="ac">当前接电源、电池不充不放：整机读 <code>${totalKey}</code>（适配器输入侧），多出的输入端转换损耗单独放在“电源输入损耗”一格，按适配器输入估算（${lossAc.freeBelowWatts} W 以下忽略，之后每多 1 W 约多 ${lossAc.perWatt} W），已经从“其他”里扣掉。</div>`
     : `<div class="ac">${prof('ui', 'acNote') || `当前接电源：整机读 <code>${totalKey}</code>（适配器输入侧），“其他”里多了一份输入端的转换损耗，这款芯片上没有估算过。`}</div>`;
   $('pwCtx').className = '';
   $('pwCtx').style.margin = '0';

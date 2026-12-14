@@ -49,7 +49,8 @@ COLS = ["ts", "total", "main", "off",
         "mem_rd", "mem_wr",                         # 内存控制器统计的读、写带宽，GB/s（IOReport 的 DCS BW）
         "net_in", "net_out",                        # 网络下行、上行，MB/s；net 是两者之和
         "ssd",                                      # SSD 闪存的电源轨（配置里有 ssd 这一块的芯片才有，M1 是 PR6b）
-        "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media"]  # 片上各域的能耗模型（IOReport PMP / Energy Counters，M1 上不带 root 是活的），只作对照
+        "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media",  # 片上各域的能耗模型（IOReport PMP / Energy Counters，M1 上不带 root 是活的），只作对照
+        "ac_in"]                                    # 适配器输入功率（PDTR，充电时包含进电池的功率，用于估算输入与充电转换损耗）
 # 各款芯片用同一套列。改列不会丢历史：5 秒点只在内存里，每分钟日志按列名存
 
 history = collections.deque()
@@ -75,18 +76,19 @@ def split(smc, clpc=None, usb=0.0, pmp=None):
     # 整机读哪个键由配置定，依据在各芯片配置的 notes.total 里（M5：拿电量计的库仑计对过，PSTR 最接近；
     # M1：PPBR 有零点偏置，PSTR 和电量计、适配器输入都对得上）。接电源（电池不充不放）时 PSTR 是适配器输入一侧的数。
     # 正在充电时没有系统地测过
-    ac = smc.get(AC_KEY, 0) > 0.5 or (AC_BATT_BELOW is not None and smc.get(BATT_KEY, 0) < AC_BATT_BELOW)
+    ac_in = smc.get(AC_KEY, 0.0) or 0.0
+    ac = ac_in > 0.5 or (AC_BATT_BELOW is not None and smc.get(BATT_KEY, 0) < AC_BATT_BELOW)
     total = next((smc[k] for k in TOTAL_KEYS if k in smc), None)
     if total is None:
         return None
     if main is None:
         # 没有主电源轨这个键的机器（没有配置的芯片可能遇到）：只给整机，页面上不画分解
-        return {"total": total, "ac": int(ac), "usb": usb or 0.0}
+        return {"total": total, "ac": int(ac), "ac_in": ac_in, "usb": usb or 0.0}
     rails = {k: v for k, v in smc.items() if is_rail(k)}
     # 外设从主轨之外取电（实测：口上输出 6.1 W 时整机 − 主轨多出 6.6 W），不扣掉就会算进屏幕那一块。
     # 升压的损耗（约 0.5 W）没有读数，还留在屏幕那一块里
     usb = min(usb or 0.0, max(0.0, total - main))
-    out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac)}
+    out = {"total": total, "main": main, "off": total - main - usb, "usb": usb, "ac": int(ac), "ac_in": ac_in}
     if "ssd" not in RAILS:
         out["ssd"] = 0.0
     for name, key in RAILS.items():
