@@ -6,27 +6,43 @@
 <title>Mac 负载看板</title>
 <link rel="icon" href="data:,">
 <style>
+/* 配色和字体按 ui-ux-pro-max 的设计系统（“system monitoring dashboard data-dense”）：
+   浅色 = Analytics Dashboard（slate 底、白卡片、蓝色数据 + 琥珀强调），深色 = Dark Mode (OLED)（深蓝黑底、绿色状态、红色告警）。
+   跟随系统切换。字体只用本机字体：数字用本机装的 Fira Code，文字用系统字体，不连 Google Fonts。 */
+@font-face{font-family:"Dash Mono";src:local("Fira Code"),local("FiraCode-Regular"),local("SF Mono"),local("Menlo");font-weight:400}
+@font-face{font-family:"Dash Mono";src:local("Fira Code Medium"),local("FiraCode-Medium"),local("SF Mono Medium"),local("Menlo");font-weight:500}
+@font-face{font-family:"Dash Mono";src:local("Fira Code SemiBold"),local("FiraCode-SemiBold"),local("SF Mono Semibold"),local("Menlo Bold");font-weight:600 700}
 :root{
-  --bg:#f6f5f1;--panel:#fff;--line:#e3e1da;--text:#1d1c19;--muted:#77746b;
-  --p:#c2571a;--e:#2f7f86;--idle:#a9a69c;--cpu:#2e7d4f;--stall:#b3261e;
-  --mem:#7a4bb5;--sched:#b07a00;--mixed:#4a6fa5;--light:#8a8f98;--track:#ecebe5;--ssd:#9c5a7a;
+  color-scheme:light dark;
+  --bg:#f8fafc;--panel:#ffffff;--line:#e2e8f0;--text:#0f172a;--muted:#475569;--track:#edf1f7;
+  --primary:#1e40af;--ring:#3b82f6;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;
+  --p:#ea580c;--e:#0891b2;--idle:#94a3b8;--cpu:#16a34a;--stall:#dc2626;
+  --mem:#7c3aed;--sched:#d97706;--mixed:#2563eb;--light:#64748b;--ssd:#be185d;
+  --seg-base:#64748b;--seg-load:#ea580c;--seg-ext:#2563eb;
+  --m-app:#2563eb;--m-wired:#dc2626;--m-comp:#7c3aed;--m-cache:#16a34a;--m-free:#cbd5e1;
+  --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);
+  --mono:"Dash Mono",ui-monospace,"SF Mono",Menlo,monospace;
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#161614;--panel:#1f1f1c;--line:#33322d;--text:#eceae3;--muted:#99968c;
-  --p:#f08a4b;--e:#5fb8bf;--idle:#6f6c64;--cpu:#62c088;--stall:#f2766d;
-  --mem:#b592e8;--sched:#e0b040;--mixed:#8fb0e0;--light:#7d828b;--track:#2b2a26;--ssd:#d48fb0;
+  --bg:#0b1120;--panel:#111827;--line:#334155;--text:#f8fafc;--muted:#94a3b8;--track:#1e293b;
+  --primary:#22c55e;--ring:#22c55e;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;
+  --p:#fb923c;--e:#22d3ee;--idle:#64748b;--cpu:#22c55e;--stall:#f87171;
+  --mem:#a78bfa;--sched:#fbbf24;--mixed:#60a5fa;--light:#94a3b8;--ssd:#f472b6;
+  --seg-base:#64748b;--seg-load:#f97316;--seg-ext:#3b82f6;
+  --m-app:#3b82f6;--m-wired:#ef4444;--m-comp:#a78bfa;--m-cache:#22c55e;--m-free:#475569;
+  --shadow:0 0 0 1px rgba(148,163,184,.06);
 }}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,"PingFang SC",sans-serif;padding:20px 16px 40px}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;padding:20px 16px 40px;-webkit-font-smoothing:antialiased}
 main{max-width:1400px;margin:0 auto}
 header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
 h1{font-size:19px;margin:0;font-weight:650}
 .sub{color:var(--muted);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.card h2{font-size:12px;letter-spacing:.04em;color:var(--muted);margin:0 0 10px;font-weight:600}
-.num{font-variant-numeric:tabular-nums}
-.big{font-size:24px;font-weight:650}.bigline{display:flex;align-items:baseline;gap:8px;min-height:32px}.bigsub{font-size:12px;color:var(--muted)}.stackbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0 6px}.stackbar span{height:100%;transition:width .6s ease}.stackbar span+span{border-left:1px solid var(--panel)}.memleg{display:grid;grid-template-columns:1fr;gap:1px;font-size:12px}.memleg div{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:2px;flex:none}.memleg b{font-weight:500;margin-left:auto;font-variant-numeric:tabular-nums}.memleg small{color:var(--muted);width:3em;text-align:right;flex:none}.ovpw{margin-top:12px}.pwbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line);margin:6px 0 12px}.pwbar span{height:100%;transition:width .6s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}.pwbar span[data-tip]{text-decoration:none}.battbar{height:18px;margin-top:12px}.battlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}.pwbar span+span{border-left:2px solid var(--panel)}.segcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}.segcols h3{margin:0 0 4px;font-size:13px;display:flex;align-items:baseline;gap:6px}.segcols h3 i{width:10px;height:10px;border-radius:2px;align-self:center}.segcols h3 b{margin-left:auto;font-variant-numeric:tabular-nums}.segcols .wh{font-size:12px;color:var(--muted);margin-bottom:4px}.segcols .kv{border-top:1px solid var(--line);padding-top:4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow);transition:border-color .2s ease}
+.card h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.93em;letter-spacing:-.01em}
+.big{font-family:var(--mono);font-size:26px;font-weight:600;letter-spacing:-.02em}.big .num{font-size:1em}.bigline{display:flex;align-items:baseline;gap:8px;min-height:32px}.bigsub{font-size:12px;color:var(--muted)}.stackbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0 6px}.stackbar span{height:100%;transition:width .6s ease}.stackbar span+span{border-left:1px solid var(--panel)}.memleg{display:grid;grid-template-columns:1fr;gap:1px;font-size:12px}.memleg div{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:2px;flex:none}.memleg b{font-weight:500;margin-left:auto;font-variant-numeric:tabular-nums}.memleg small{color:var(--muted);width:3em;text-align:right;flex:none}.ovpw{margin-top:12px}.pwbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line);margin:6px 0 12px}.pwbar span{height:100%;transition:width .6s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}.pwbar span[data-tip]{text-decoration:none}.battbar{height:18px;margin-top:12px}.battbar span{transition:none}.battlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}.pwbar span+span{border-left:2px solid var(--panel)}.segcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}.segcols h3{margin:0 0 4px;font-size:13px;display:flex;align-items:baseline;gap:6px}.segcols h3 i{width:10px;height:10px;border-radius:2px;align-self:center}.segcols h3 b{margin-left:auto;font-variant-numeric:tabular-nums}.segcols .wh{font-size:12px;color:var(--muted);margin-bottom:4px}.segcols .kv{border-top:1px solid var(--line);padding-top:4px}
 .cores{display:flex;gap:5px;align-items:flex-end;height:64px}
 .core{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;background:var(--track);border-radius:4px;overflow:hidden}
 .core i{display:block;width:100%;transition:height .4s}
@@ -47,7 +63,7 @@ th:first-child,td:first-child,th.l,td.l{text-align:left}
 td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
 tr:last-child td{border-bottom:0}
 .name{font-weight:600}.np{color:var(--muted);font-weight:400;font-size:12px;margin-left:5px}
-.chip{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;color:#fff}
+.chip{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;color:#fff;text-shadow:0 0 1px rgba(0,0,0,.25)}
 @media (prefers-color-scheme:dark){.chip{color:#161614}}
 .bar{display:inline-flex;width:76px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
 .bar i{display:block;height:100%}
@@ -180,6 +196,14 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .pwattrib .cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 22px}
 .pwattrib table{min-width:0;font-size:12.5px}.pwattrib td,.pwattrib th{padding:3px 6px}.pwattrib td:first-child{white-space:normal}
 .pwattrib .pos{color:var(--stall)}.pwattrib .neg{color:var(--cpu)}
+/* 交互规则（ui-ux-pro-max 的交付清单）：可点的都有手形和悬停反馈，键盘焦点看得见，系统开了“减少动态效果”就不做过渡 */
+button,summary,[data-sort],.seg button{cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color:var(--text)}
+.sortbar button.on,.seg button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
+.card:hover{border-color:color-mix(in srgb,var(--ring) 35%,var(--line))}
+#rows tr{transition:background-color .15s ease}#rows tr:hover{background:var(--track)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -227,7 +251,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
       <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
-      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">电量与续航</dt><dd class="num" id="ovBatt">–</dd>
+      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
     </dl>
@@ -398,8 +422,8 @@ function render(s){
   $('memPress').innerHTML = `<span style="color:var(${pr[1]})">内存压力${pr[0]}</span>`;
   if (m.app_gb != null) {
     $('memAvail').textContent = `${(m.app_gb + m.wired_gb + m.compressed_gb).toFixed(1)} / ${m.available_gb.toFixed(1)} GB`;
-    const parts = [['App', m.app_gb, '#5b8def'], ['内核锁定', m.wired_gb, '#d9644a'], ['压缩器', m.compressed_gb, '#9b6dd6'],
-                   ['缓存', m.cached_gb, '#7fbf8e'], ['空闲', Math.max(0, m.available_gb - m.cached_gb), 'var(--muted)']];
+    const parts = [['App', m.app_gb, 'var(--m-app)'], ['内核锁定', m.wired_gb, 'var(--m-wired)'], ['压缩器', m.compressed_gb, 'var(--m-comp)'],
+                   ['缓存', m.cached_gb, 'var(--m-cache)'], ['空闲', Math.max(0, m.available_gb - m.cached_gb), 'var(--m-free)']];
     const memTot = parts.reduce((a, x) => a + x[1], 0) || 1;
     if (!$('memBar').children.length) $('memBar').innerHTML = parts.map(x => `<span style="width:0;background:${x[2]}"></span>`).join('');
     [...$('memBar').children].forEach((el, i) => { el.style.width = (100 * parts[i][1] / memTot).toFixed(2) + '%'; el.title = `${parts[i][0]} ${parts[i][1].toFixed(1)} GB`; });
@@ -939,14 +963,15 @@ function thSummary(){
   // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
   const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
   const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，；]+)/), bAc = bFull.match(/正在充电|接着电源/);
-  bEl.textContent = !bm ? '–' : bm[1] + (bAc ? ' · ' + bAc[0] : bLeft ? ' · 约 ' + bLeft[1] : '');
+  bEl.textContent = !bm ? '–' : bAc ? bAc[0] + '，不耗电池' : bLeft ? '约 ' + bLeft[1] : '–';
   bEl.title = bFull;
   if (bm){
     const pctN = parseInt(bm[1]), bb = $('battBar').firstChild;
     bb.style.width = pctN + '%';
-    bb.style.background = pctN <= 20 ? 'var(--bad, #d9644a)' : pctN <= 40 ? '#e0a63a' : '#5aa86f';
-    $('battPct').textContent = '电池 ' + bm[1] + (bAc ? '，' + bAc[0] : '');
-    $('battLeft').textContent = bLeft ? '照最近 15 分钟还能用约 ' + bLeft[1] : '';
+    bb.style.background = pctN <= 20 ? 'var(--bad)' : pctN <= 40 ? 'var(--warn)' : 'var(--ok)';
+    const wh = TH.battery && TH.battery.wh;
+    $('battPct').textContent = '电池 ' + bm[1] + (wh ? ` · 剩 ${wh.toFixed(1)} Wh` : '') + (bAc ? '，' + bAc[0] : '');
+    $('battLeft').textContent = '';
   }
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
@@ -1222,7 +1247,7 @@ function pwSummary(){
   const cpuFloor = ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((t, k) => t + flPart(k), 0);
   const restFloor = flPart('rest'), dramFloor = profHas('dram') ? flPart('dram') : 0;
   const compute = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('ssd') + v('rails_other');
-  const SEG = {base: ['底数', '#8e9aaf'], load: ['随负载', '#e8833a'], ext: ['外部', '#4f9dde']};
+  const SEG = {base: ['底数', 'var(--seg-base)'], load: ['随负载', 'var(--seg-load)'], ext: ['外部', 'var(--seg-ext)']};
   const sec = (k, t) => [t, null, null, k];
   const baseRows = [
     sec('base', '底数（这个亮度下不干活也要的电）'),
