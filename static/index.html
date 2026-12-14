@@ -888,12 +888,31 @@ const hm = (ts, sec, noDate) => (!noDate && typeof PW !== 'undefined' && PW.win 
 const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || '未知'}</span>`;
 const span = s => s < 90 ? Math.round(s) + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时';
 
+// 曲线的横轴刻度：最多 8 个，按本地时间对齐。半天以内的刻度写时刻，正好落在零点的写日期；7 天的一天一个，写日期
+function axisX(B, x, bottom){
+  const tick = [60, 120, 300, 600, 1800, 3600, 7200, 10800, 21600, 43200, 86400].find(s => (B.t1 - B.t0) / s <= 8) || 86400;
+  const tz = new Date().getTimezoneOffset() * 60, md = t => new Date(t * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'});
+  let g = '';
+  for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick){
+    const lab = tick >= 86400 || (tick >= 3600 && (t - tz) % 86400 === 0) ? md(t) : hm(t, 0, true);
+    g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${lab}</text>`;
+  }
+  return g;
+}
+// 时间窗开头还没有记录的那一段（看板装上之前，或超过 7 天的日志已删）：铺一层浅底，写明是没有记录，不是功率为 0
+function noData(B, x, y0, y1){
+  if (B.first <= B.t0 + (B.t1 - B.t0) / 200) return '';
+  const a = x(B.t0), b = x(Math.min(B.first, B.t1));
+  return `<rect x="${a}" y="${y0}" width="${b - a}" height="${y1 - y0}" fill="var(--line)" opacity=".45"/>` +
+    (b - a > 90 ? `<text class="ax" x="${(a + b) / 2}" y="${(y0 + y1) / 2 + 4}" text-anchor="middle">还没有记录</text>` : '');
+}
+
 // 把所选时间段压到最多 600 个点：数值取平均，等级取这一格里最高的，免得短暂的升级被平均掉
 function thBuckets(){
   const c = TH.cols, rows = mergedRows(TH.rows, MIN.t, MIN.tw, TH.interval || 5);
   const t1 = rows.length ? rows[rows.length - 1][0][0] : Date.now() / 1000;
-  // 记录还没攒满所选时间段时，横轴只画已有的部分（最少 5 分钟），免得曲线挤在右边一小条
-  const t0 = Math.max(t1 - TH.win, Math.min(t1 - 300, rows.length ? rows[0][0][0] - rows[0][1] : t1)), win = t1 - t0;
+  // 横轴始终是整个时间窗，切换时间窗时尺度跟着变；记录还没攒满的那一段在图上标“还没有记录”
+  const t0 = t1 - TH.win, win = t1 - t0, first = rows.length ? rows[0][0][0] - rows[0][1] : t1;
   // 一格比采样间隔宽一半：采样有几十毫秒的漂移，格子和间隔一样宽的话偶尔会有一格落空
   const n = Math.min(600, Math.max(1, Math.round(win / (TH.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
   for (const [r, sp] of rows){
@@ -906,7 +925,7 @@ function thBuckets(){
       for (const k in c){ if (k === 'ts' || k === 'level' || r[c[k]] == null) continue; b.sum[k] = (b.sum[k] || 0) + r[c[k]]; b.cnt[k] = (b.cnt[k] || 0) + 1; }
     }
   }
-  return {t0, t1, w, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w, level: b.level}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.cnt[k]}))))};
+  return {t0, t1, w, n, first, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w, level: b.level}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.cnt[k]}))))};
 }
 
 function thDraw(){
@@ -954,10 +973,7 @@ function thDraw(){
     }
     i = j;
   }
-  const tick = [60, 120, 300, 600, 1800, 3600, 7200].find(s => (B.t1 - B.t0) / s <= 8);
-  const tz = new Date().getTimezoneOffset() * 60;
-  for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick)
-    g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${hm(t)}</text>`;
+  g += axisX(B, x, bottom) + noData(B, x, top - 12, bottom);
   svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
   svg.style.height = (bottom + 22) + 'px';
   svg.innerHTML = bands + g + `<line id="thCur" class="guide" y1="${top - 12}" y2="${bottom}" style="display:none"/>`;
@@ -1217,7 +1233,7 @@ const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
 function pwBuckets(){
   const c = PW.cols, rows = mergedRows(PW.rows, MIN.p, MIN.pw, PW.interval || 5);
   const t1 = rows.length ? rows[rows.length - 1][0][0] : Date.now() / 1000;
-  const t0 = Math.max(t1 - PW.win, Math.min(t1 - 300, rows.length ? rows[0][0][0] - rows[0][1] : t1)), win = t1 - t0;
+  const t0 = t1 - PW.win, win = t1 - t0, first = rows.length ? rows[0][0][0] - rows[0][1] : t1;   // 同 thBuckets：横轴是整个时间窗
   const n = Math.min(600, Math.max(1, Math.round(win / (PW.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
   // 一行覆盖 [ts - 秒数, ts]：日志里的一分钟会落进好几格，格子不会因为点稀而空着
   for (const [r, sp] of rows){
@@ -1229,7 +1245,7 @@ function pwBuckets(){
       for (const k in c) if (k !== 'ts') b.sum[k] = (b.sum[k] || 0) + (r[c[k]] || 0);
     }
   }
-  return {t0, t1, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.n}))))};
+  return {t0, t1, n, first, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.n}))))};
 }
 
 // 标定曲线上亮度 b 对应的功率（分段线性）
@@ -1264,9 +1280,8 @@ function pwDraw(){
     }
     i = j;
   }
-  const bottom = y0 + H, tick = [60, 120, 300, 600, 1800, 3600, 7200].find(s => (B.t1 - B.t0) / s <= 8), tz = new Date().getTimezoneOffset() * 60;
-  for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick)
-    g += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="${bottom}" y2="${bottom + 4}"/><text class="ax" x="${x(t)}" y="${bottom + 16}" text-anchor="middle">${hm(t)}</text>`;
+  const bottom = y0 + H;
+  g += axisX(B, x, bottom) + noData(B, x, y0, bottom);
   svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
   svg.style.height = (bottom + 22) + 'px';
   // 选中的对比段（深）和它前面的基线段（浅）
