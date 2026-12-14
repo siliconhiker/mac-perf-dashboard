@@ -8,6 +8,11 @@
 
 两台都是 MacBook Air，读的都是 SMC 的功率传感器（不是芯片自报的模型值），不需要 root。
 
+![M1 与 M5 实测功耗与降频对比](docs/m1-vs-m5.png)
+
+<details>
+<summary>展开查看完整实测数据表格</summary>
+
 | 项目 | M1（MacBook Air 2020） | M5（MacBook Air 13） |
 |---|---|---|
 | 整机：空闲 / CPU 全核跑满 / GPU 跑满（W） | 4.3 / 10.7 / 16.2（用电池、冷机、亮度 50%；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） | 5.2 / 22.7 / 17.2（用电池、冷机；空闲 30 秒、CPU 和 GPU 各 90 秒的平均） |
@@ -21,6 +26,8 @@
 | 满载降频 | 单项满载 90 秒全程不降频；CPU+GPU 同时满载第 38 秒 P 核触及 98 ℃ 墙（热压力全程 Nominal，表面最高 41.6 ℃），此后只压 P 簇，3 分钟时 P 簇降到 0.79 GHz（约四分之一），GPU 与 E 簇全程几乎不降 | CPU 单独满载约 4 分钟后 P 簇降到约四成；CPU+GPU 同时满载时，头一分半 GPU 被压得多，95 秒进入 Heavy 后改为主要压 CPU |
 | 合盖睡眠 | 约 0.05–0.07 W（过夜 13.8 h 掉 2%、10.9 h 掉 1%，含定时暗唤醒） | 约 0.13–0.17 W |
 | 最可信的整机读数 | `PSTR`（和电量计相差 0.07 W 以内）；`PPBR` 有 1.5–2.5 W 的零点偏置 | `PSTR`（和电量计相差 ±0.31 W 以内） |
+
+</details>
 
 - 满载（`fullload`）与内存带宽阶梯（`membw`）已在两台机器上用统一负载完成实测；其余跨代对比实验（`perfw`、`model`、`coldhot` 等）见 [docs/todo.md](docs/todo.md) 和 [docs/powerbench.md](docs/powerbench.md)。
 - 出处：M5 见 [docs/power.md](docs/power.md)、[docs/thermal.md](docs/thermal.md) 和 [data/m5](data/m5/20261213_cpu-gpu-fullload.md)；M1 见 [chips/m1/profile.json](chips/m1/profile.json)、[data/m1/20261214_cpu-gpu-fullload.md](data/m1/20261214_cpu-gpu-fullload.md) 和 [data/m1/20261214_membw.md](data/m1/20261214_membw.md)。逐秒原始数据在 [data/](data/README.md)。
