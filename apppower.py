@@ -11,7 +11,9 @@
   模型能分清 P 核、E 核和频率高低，只用来定比例，瓦数以实测为准。读不到 coalition 时退回旧办法
   （CPU 用 rusage 的能耗比例，GPU 按占用时间）。
 所以一个 App 分到的功耗，大致就是“关掉它能省多少电”。
-- ANE 没有单独的电源轨，ane_w 直接给 coalition 的模型值（不是实测）。
+- ANE 和 P 核共用 PP0b 这一路（2026-12-14 对照实验：同一个 Core ML 模型跑 ANE 时 PP0b 比跑 GPU 高 5.9 W，
+  P 核只多忙 0.3 个核）。所以 CPU 三路的动态部分其实是“CPU + ANE”，分的时候分子分母都把 ANE 模型能耗加进去；
+  ane_w 是 coalition 的 ANE 模型值，ane_share_w 是按比例分到的实测。
 
 底数：日志（run/daily/，每分钟一行）够一天时，每一路取最近 7 天里这一簇最闲的 10% 分钟的中位数，每小时更新；
 日志不够时取看板最近 30 分钟里这一路最低 5% 的读数。先试过“功率对同时在跑的核数做直线拟合、取截距”，
@@ -121,7 +123,7 @@ def split(snap, interval):
         sysrows = sorted((n for n in coal if n not in keys), key=lambda n: -(coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"]))
         apps += [_system_row(n, coal[n]) for n in sysrows[:SYSTEM_ROWS] if coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"] > 0.001]
         apps.sort(key=lambda r: -r["cpu_pct"])      # 和 collector 一样按 CPU 排，后面截断前 60 行时系统进程行才不会被整批截掉
-        den_cpu = max(sum(c["cpu_model_w"] for c in coal.values()), w["m_cpu"] or 0.0)
+        den_cpu = max(sum(c["cpu_model_w"] for c in coal.values()), w["m_cpu"] or 0.0) + sum(c["ane_w"] for c in coal.values())
         den_gpu = max(sum(c["gpu_model_w"] for c in coal.values()), w["gpu_model"] or 0.0)
     gtime = attrib.recent_gpu(interval) if not coal else {}
     gsum = sum(gtime.values())
@@ -131,8 +133,16 @@ def split(snap, interval):
         c = coal.get(a["key"]) if coal else None
         if c:
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = c["cpu_model_w"], c["gpu_model_w"], c["ane_w"], c["gpu_pct"]
-            a["cpu_w"] = dyn_cpu * c["cpu_model_w"] / den_cpu if den_cpu > 0 else 0.0
+            k = dyn_cpu / den_cpu if den_cpu > 0 else 0.0     # CPU 和 ANE 共用这几路，按两者模型能耗之和分
+            a["cpu_w"], a["ane_share_w"] = k * c["cpu_model_w"], k * c["ane_w"]
+            a["cpu_w"] += a["ane_share_w"]
             a["gpu_w"] = dyn["gpu"] * c["gpu_model_w"] / den_gpu if den_gpu > 0 else 0.0
+        elif coal:  # 这个进程不是自己一组（比如终端里起的 python），它的能耗已经记在启动它的那个应用组里，不重复分
+            a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, gtime.get(a["key"], 0.0)
+            a["cpu_w"] = a["gpu_w"] = 0.0
+            a["power_total_w"] = a["power_share"] = a["energy_wh"] = None
+            a["in_group"] = True
+            continue
         else:       # 读不到 coalition：CPU 用 rusage 的能耗比例，GPU 按占用时间
             g = gtime.get(a["key"], 0.0)
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, g
