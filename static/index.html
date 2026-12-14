@@ -311,7 +311,7 @@ const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d
 const hist = new Map();
 const appByName = new Map();
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
-const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.sched_wait || 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
+const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.cpu_pct >= 1 ? a.sched_wait || 0 : 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
 const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
   `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;

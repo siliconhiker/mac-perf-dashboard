@@ -187,10 +187,14 @@ def loop(interval):
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
             apppower.split(snap, interval)       # 在截断之前算，累计能耗才不漏掉排在后面的 App
-            # 列表按 CPU 排好了。在 P 核上唤醒多的 App 的 CPU 占用不一定高，单独保留前 20 个，免得被截掉
-            wakers = {id(a) for a in sorted(snap["apps"], key=lambda a: -a["p_wakeups_s"])[:20] if a["p_wakeups_s"] >= 0.5}
-            kept = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1 or id(a) in wakers]
-            snap["apps"] = [a for i, a in enumerate(kept) if i < 60 or id(a) in wakers]
+            # 页面能按下面这些指标排序。每个指标都从全部 App 里取前 60，合在一起发给页面（按 CPU 的原顺序），
+            # 这样不管选哪种排序，看到的都是全部 App 里这一项最高的，不会因为 CPU 低被提前截掉
+            keep, shown = set(), set()       # shown：任一种排序下排进前 35、页面可能显示的行，只给这些查说明
+            for f in SORT_KEYS:
+                top = [id(a) for a in sorted(snap["apps"], key=lambda a: -(f(a) or 0))[:60] if (f(a) or 0) > 0]
+                keep.update(top)
+                shown.update(top[:35])
+            snap["apps"] = [a for a in snap["apps"] if id(a) in keep]
             budget = 40         # 每个采样周期最多新查 40 个，免得第一次把采样线程卡住；查过的走缓存
             for rank, app in enumerate(snap["apps"]):
                 key = app.pop("key")
@@ -199,7 +203,7 @@ def loop(interval):
                 if ck not in appinfo._cache:
                     # 只给排在前面、页面上会显示的行查说明。后面那些多是一闪而过的系统小进程，
                     # 每个新名字都要起一次 man，累计下来比采样本身还费 CPU
-                    if budget == 0 or (rank >= 35 and id(app) not in wakers):
+                    if budget == 0 or id(app) not in shown:
                         continue
                     budget -= 1
                 info = appinfo.describe(*ck)
@@ -239,6 +243,13 @@ def index_page():
     boot = json.dumps({"info": chips.info(), "profile": power._profile()}, ensure_ascii=False).replace("</", "<\\/")
     html = html.replace("<!--CHIP_PERF-->", perf).replace("<!--CHIP_BOOT-->", f"<script>window.CHIP = {boot};</script>")
     return html.encode("utf-8")
+
+
+# 和页面上的排序按钮一一对应（static/index.html 的 SORTS）
+SORT_KEYS = [lambda a: a["cpu_pct"], lambda a: a.get("gpu_pct"), lambda a: a.get("power_total_w"),
+             lambda a: a.get("energy_wh"), lambda a: a["mem_gb"], lambda a: a.get("sched_wait") if a["cpu_pct"] >= 1 else 0,   # 几乎没跑的进程排队比例没意义
+            
+             lambda a: a["p_wakeups_s"], lambda a: a.get("p_cpu_pct")]
 
 
 class Handler(BaseHTTPRequestHandler):
