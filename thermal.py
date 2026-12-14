@@ -244,7 +244,11 @@ def battery():
         b = plistlib.loads(out)[0]
         bd = b.get("BatteryData") or {}
         mah = b.get("AppleRawCurrentCapacity") or bd.get("AppleRawCurrentCapacity")
-        mv = b.get("AppleRawBatteryVoltage") or b.get("Voltage")
+        # 剩余能量 = 剩余容量 × 标称电压（额定 Wh ÷ 设计容量，M5 Air 是 53.8 Wh ÷ 4629 mAh ≈ 11.62 V）。
+        # 不用实时电压：锂电电压随放电一路往下掉，80% 时约 12.6 V，乘上去会把剩余能量高估约一成（满电算出 58 Wh，超过额定）。
+        # 标称电压是整段放电的平均电压，电量高时略偏高（约 +3%），够用。读不到额定值时退回实时电压
+        rated, design = chips.get("batteryRatedWh", default=None), bd.get("DesignCapacity") or b.get("DesignCapacity")
+        mv = 1000 * rated * 1000 / design if rated and design else (b.get("AppleRawBatteryVoltage") or b.get("Voltage"))
         ttl = b.get("AvgTimeToEmpty")
         v = {"percent": b.get("CurrentCapacity"),
              "wh": mah * mv / 1e6 if mah and mv else None,

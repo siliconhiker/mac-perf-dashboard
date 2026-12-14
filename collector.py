@@ -389,6 +389,13 @@ class Sampler:
             a["nproc"] += 1
 
         out = []
+        # 整个用户（能读到的进程）在 P 核、E 核上的指令数和周期数，给 Overview 算两个簇的 IPC
+        cl = {"pi": 0, "pc": 0, "ei": 0, "ec": 0}
+        for name, a in apps.items():
+            cl["pi"] += a["pinstructions"]; cl["pc"] += a["pcycles"]
+            cl["ei"] += a["instructions"] - a["pinstructions"]; cl["ec"] += a["cycles"] - a["pcycles"]
+        self.cluster_ipc = {"P": cl["pi"] / cl["pc"] if cl["pc"] > 1e7 else None,
+                            "E": cl["ei"] / cl["ec"] if cl["ec"] > 1e7 else None}
         for name, a in apps.items():
             cpu_s = (a["user_time"] + a["system_time"]) * TICK_NS / 1e9
             pcpu_s = (a["user_ptime"] + a["system_ptime"]) * TICK_NS / 1e9
@@ -449,4 +456,5 @@ class Sampler:
             "cpu_unattributed_pct": max(0.0, total - attributed),  # 其他用户的进程、内核、活不过一个窗口的进程
             "power_attributed_w": sum(a["power_w"] for a in apps),
             "mem_attributed_gb": sum(a["mem_gb"] for a in apps),
+            "ipc": getattr(self, "cluster_ipc", None),      # 只含当前用户的进程（系统进程读不到计数器）
         }
