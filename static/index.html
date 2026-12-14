@@ -37,6 +37,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;padding:20px 16px 40px;-webkit-font-smoothing:antialiased}
 main{max-width:1400px;margin:0 auto}
+#hdrPw{font-size:13px;color:var(--muted);text-decoration:none}#hdrPw b{color:var(--text);font-size:15px;font-weight:600}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:14px;position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 0}
 #winNote{color:var(--bad);font-weight:600}
 .winctl{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
@@ -229,6 +230,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <h1>Mac 负载看板</h1>
   <span class="sub" id="hw"></span>
   <span class="sub" id="status">等待第一份采样…</span>
+  <span id="hdrPw" style="display:none" data-tip="整机功率（PSTR），最近 30 秒平均，和 Overview 里“功耗 · 温度 · 续航”卡片的大字是同一个数。页面往下滚、看不到那张卡片时显示在这里">整机 <b class="num" id="hdrPwV">–</b></span>
   <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span><span id="winNote" class="warn" style="display:none"></span></span>
 </header>
 
@@ -1209,6 +1211,7 @@ function thSummary(){
     tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
   // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按页面顶部的时间窗算
   $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
+  $('hdrPwV').textContent = $('ovPower').textContent;
   // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
   const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
   const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，；]+)/), bAc = bFull.match(/正在充电|接着电源/);
@@ -1888,6 +1891,9 @@ async function tick(){
   catch (e) { $('status').textContent = '后端没有响应'; }
 }
 (async function loop(){ await tick(); setTimeout(loop, period); })();
+// 页面顶部那一行：Overview 里的整机功率大字滚出视野后，在页头显示同一个数
+new IntersectionObserver(es => { $('hdrPw').style.display = es[0].isIntersecting ? 'none' : ''; },
+  {rootMargin: '-60px 0px 0px 0px'}).observe($('ovPower'));
 </script>
 </body>
 </html>
