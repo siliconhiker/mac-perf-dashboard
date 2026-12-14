@@ -26,7 +26,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card h2{font-size:12px;letter-spacing:.04em;color:var(--muted);margin:0 0 10px;font-weight:600}
 .num{font-variant-numeric:tabular-nums}
-.big{font-size:24px;font-weight:650}
+.big{font-size:24px;font-weight:650}.bigline{display:flex;align-items:baseline;gap:8px;min-height:32px}.bigsub{font-size:12px;color:var(--muted)}.stackbar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0 6px}.stackbar span{height:100%;transition:width .6s ease}.stackbar span+span{border-left:1px solid var(--panel)}.memleg{display:grid;grid-template-columns:1fr;gap:1px;font-size:12px}.memleg div{display:flex;align-items:center;gap:6px;white-space:nowrap}.memleg i{width:9px;height:9px;border-radius:2px;flex:none}.memleg b{font-weight:500;margin-left:auto;font-variant-numeric:tabular-nums}.memleg small{color:var(--muted);width:3em;text-align:right;flex:none}.ovpw{margin-top:12px}.pwbar{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line);margin:6px 0 12px}.pwbar span{height:100%;transition:width .6s ease;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden}.pwbar span[data-tip]{text-decoration:none}.battbar{height:18px;margin-top:12px}.battlab{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}.pwbar span+span{border-left:2px solid var(--panel)}.segcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}.segcols h3{margin:0 0 4px;font-size:13px;display:flex;align-items:baseline;gap:6px}.segcols h3 i{width:10px;height:10px;border-radius:2px;align-self:center}.segcols h3 b{margin-left:auto;font-variant-numeric:tabular-nums}.segcols .wh{font-size:12px;color:var(--muted);margin-bottom:4px}.segcols .kv{border-top:1px solid var(--line);padding-top:4px}
 .cores{display:flex;gap:5px;align-items:flex-end;height:64px}
 .core{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;background:var(--track);border-radius:4px;overflow:hidden}
 .core i{display:block;width:100%;transition:height .4s}
@@ -196,6 +196,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 <div class="grid">
   <section class="card">
     <h2>每核占用 · GPU</h2>
+    <div class="bigline"><span class="big num" id="cpuBig">–</span><span class="bigsub" id="cpuBigSub"></span></div>
     <div class="cores" id="cores"></div>
     <div class="corelab" id="corelab"></div>
     <dl class="kv" style="margin-top:10px">
@@ -206,11 +207,11 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </section>
   <section class="card">
     <h2>内存 · 磁盘 · 网络</h2>
-    <div><span class="big num" id="memPress"></span></div>
+    <div class="bigline"><span class="big num" id="memPress"></span></div>
+    <div class="stackbar" id="memBar" data-tip="物理内存的构成，左边三块是已用，右边两块是可用"></div>
+    <div class="memleg" id="memLeg"></div>
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
-      <dt data-tip="App 内存：各进程自己在用、还没被压缩的内存。内核锁定（wired，活动监视器里叫“联动内存”）：内核、驱动和显卡占着、不能压缩也不能换出的内存。压缩器：压缩后的数据实际占的物理内存">　已用：App / 内核锁定 / 压缩器</dt><dd class="num" id="memUsed">–</dd>
-      <dt data-tip="缓存：文件缓存和可清除内存，别的程序要用时可以直接回收。空闲：完全没被用的内存">　可用：缓存 / 空闲</dt><dd class="num" id="memCap"></dd>
       <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DCS BW），最近 30 秒平均。轻载时只有量级可信">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
       <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
       <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
@@ -220,7 +221,9 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </section>
   <section class="card">
     <h2>功耗 · 温度 · 续航</h2>
-    <div><span class="big num" id="ovPower">–</span></div>
+    <div class="bigline"><span class="big num" id="ovPower">–</span><span class="bigsub">整机功率</span></div>
+    <div class="stackbar battbar" id="battBar" data-tip="电池电量"><span style="width:0"></span></div>
+    <div class="battlab"><span id="battPct">–</span><span id="battLeft"></span></div>
     <dl class="kv" style="margin-top:8px">
       <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
       <dt data-tip="下面“整机功耗、散热与降频”右上角选的时间窗里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab">最近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
@@ -228,11 +231,13 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
     </dl>
-    <div class="ovbase-h" data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。">功率拆解：底数 / 随负载 / 外部</div>
-    <div class="ovbar" id="ovBar"></div>
-    <dl class="kv" id="ovBase"><dt>–</dt><dd></dd></dl>
   </section>
 </div>
+<section class="card ovpw">
+  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是右上角时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
+  <div class="pwbar" id="ovBar"></div>
+  <div class="segcols" id="ovBase"></div>
+</section>
 </details>
 
 <details class="mod" id="mod-power" open>
@@ -385,14 +390,20 @@ function render(s){
   $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span>';
   gpuShow();
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
+  $('cpuBig').textContent = `${(sys.cpu_total_pct / 100).toFixed(1)} 个核`;
+  $('cpuBigSub').textContent = `在忙，共 ${hw.n_cpu} 个`;
   $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
 
   const pr = PRESS[m.pressure_level] || ['未知','--idle'];
   $('memPress').innerHTML = `<span style="color:var(${pr[1]})">内存压力${pr[0]}</span>`;
   if (m.app_gb != null) {
     $('memAvail').textContent = `${(m.app_gb + m.wired_gb + m.compressed_gb).toFixed(1)} / ${m.available_gb.toFixed(1)} GB`;
-    $('memUsed').textContent = `${m.app_gb.toFixed(1)} / ${m.wired_gb.toFixed(1)} / ${m.compressed_gb.toFixed(1)} GB`;
-    $('memCap').textContent = `${m.cached_gb.toFixed(1)} / ${(m.available_gb - m.cached_gb).toFixed(1)} GB`;
+    const parts = [['App', m.app_gb, '#5b8def'], ['内核锁定', m.wired_gb, '#d9644a'], ['压缩器', m.compressed_gb, '#9b6dd6'],
+                   ['缓存', m.cached_gb, '#7fbf8e'], ['空闲', Math.max(0, m.available_gb - m.cached_gb), 'var(--muted)']];
+    const memTot = parts.reduce((a, x) => a + x[1], 0) || 1;
+    if (!$('memBar').children.length) $('memBar').innerHTML = parts.map(x => `<span style="width:0;background:${x[2]}"></span>`).join('');
+    [...$('memBar').children].forEach((el, i) => { el.style.width = (100 * parts[i][1] / memTot).toFixed(2) + '%'; el.title = `${parts[i][0]} ${parts[i][1].toFixed(1)} GB`; });
+    $('memLeg').innerHTML = parts.map(x => `<div><i style="background:${x[2]}"></i>${x[0]}<b>${x[1].toFixed(1)} GB</b><small>${(100 * x[1] / memTot).toFixed(0)}%</small></div>`).join('');
   }
   $('memCd').textContent = `${(m.compressions_s||0).toFixed(1)} / ${(m.decompressions_s||0).toFixed(1)} MB/s`;
   $('memSwap').textContent = `${(m.swapins_s||0).toFixed(1)} / ${(m.swapouts_s||0).toFixed(1)} MB/s`;
@@ -930,6 +941,13 @@ function thSummary(){
   const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，；]+)/), bAc = bFull.match(/正在充电|接着电源/);
   bEl.textContent = !bm ? '–' : bm[1] + (bAc ? ' · ' + bAc[0] : bLeft ? ' · 约 ' + bLeft[1] : '');
   bEl.title = bFull;
+  if (bm){
+    const pctN = parseInt(bm[1]), bb = $('battBar').firstChild;
+    bb.style.width = pctN + '%';
+    bb.style.background = pctN <= 20 ? 'var(--bad, #d9644a)' : pctN <= 40 ? '#e0a63a' : '#5aa86f';
+    $('battPct').textContent = '电池 ' + bm[1] + (bAc ? '，' + bAc[0] : '');
+    $('battLeft').textContent = bLeft ? '照最近 15 分钟还能用约 ' + bLeft[1] : '';
+  }
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
   pwOverview();
@@ -1241,14 +1259,22 @@ function pwSummary(){
   // 三个色块只建一次，之后只改宽度，宽度变化有过渡动画
   if (!$('ovBar').children.length) $('ovBar').innerHTML = Object.keys(SEG).map(k => `<span data-k="${k}" style="width:0;background:${SEG[k][1]}"></span>`).join('');
   for (const el of $('ovBar').children){
-    const k = el.dataset.k, w = segSum[k] || 0;
-    el.style.width = (100 * w / total).toFixed(2) + '%';
+    const k = el.dataset.k, w = segSum[k] || 0, f = w / total;
+    el.style.width = (100 * f).toFixed(2) + '%';
+    // 色块里写段名和百分比，窄到放不下时只写百分比，再窄就不写
+    el.textContent = f > 0.16 ? `${SEG[k][0]} ${pct(w)}` : f > 0.06 ? pct(w) : '';
     el.dataset.tip = `${SEG[k][0]} ${w.toFixed(2)} W，占整机 ${pct(w)}`;
   }
-  $('ovBase').innerHTML = baseRows.map(([n, w, tip, k]) => k
-    ? `<dt class="kv-sec"><i style="background:${SEG[k][1]}"></i>${n}</dt><dd class="kv-sec num">${segSum[k].toFixed(2)} W <small>${pct(segSum[k])}</small>`
-      + (whTot > 0 ? `<br><small class="dim" data-tip="最近 ${winLab}（跟着下面功耗模块右上角的时间窗）里醒着时这一段用掉的电，以及占这段时间整机用电量的比例">近 ${winLab} ${segWh[k].toFixed(2)} Wh ${(100 * segWh[k] / whTot).toFixed(0)}%</small>` : '') + `</dd>`
-    : `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${Math.max(0, w).toFixed(2)} W <small class="dim">${pct(Math.max(0, w))}</small></dd>`).join('');
+  // 三段各一列：标题（色块、名字、当前瓦数和占比）、时间窗里的用电量，再列各项
+  const segCols = []; let sc = null;
+  for (const r of baseRows){
+    if (r[3]){ sc = {k: r[3], title: r[0], rows: []}; segCols.push(sc); } else if (sc) sc.rows.push(r);
+  }
+  $('ovBase').innerHTML = segCols.map(({k, title, rows}) => `<div>
+    <h3 data-tip="${esc(title)}"><i style="background:${SEG[k][1]}"></i>${SEG[k][0]}<b>${segSum[k].toFixed(2)} W <small class="dim">${pct(segSum[k])}</small></b></h3>
+    <div class="wh">${whTot > 0 ? `近 ${winLab}用了 ${segWh[k].toFixed(2)} Wh，占 ${(100 * segWh[k] / whTot).toFixed(0)}%` : '&nbsp;'}</div>
+    <dl class="kv">${rows.map(([n, w, tip]) => `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${Math.max(0, w).toFixed(2)} W <small class="dim">${pct(Math.max(0, w))}</small></dd>`).join('')}</dl>
+  </div>`).join('');
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
   const nodes = [];      // 悬停浮窗用：每个格子的完整信息，按格子上的 data-i 取
