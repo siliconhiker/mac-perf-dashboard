@@ -81,6 +81,18 @@ def _means(hist, t0, t1):
     return {k: v / len(rows) for k, v in tot.items()}, len(rows)
 
 
+def _log_means(field, t0, t1):
+    import dailylog     # 放在这里导入：dailylog 导入了本模块
+    with dailylog.min_lock:
+        rows = [r.get(field) or {} for r in dailylog.MINUTES if t0 <= r["ts"] - 30 < t1 and field in r]
+    if not rows:
+        return {}, 0
+    tot = collections.Counter()
+    for r in rows:
+        tot.update(r)
+    return {k: v / len(rows) for k, v in tot.items()}, len(rows)
+
+
 def compare(b0, b1, a0, a1, power_rows, power_cols):
     """基线 [b0, b1)，对比段 [a0, a1)。返回各块、各 App CPU、各 App GPU 时间的两段平均，按变化从大到小。"""
     c = {k: i for i, k in enumerate(power_cols)}
@@ -96,6 +108,11 @@ def compare(b0, b1, a0, a1, power_rows, power_cols):
         for key, hist in (("cpu", cpu_hist), ("gpu", gpu_hist)):
             mb, nb = _means(hist, b0, b1)
             ma, na = _means(hist, a0, a1)
+            # 内存里的逐 App 历史只有看板这次启动以来、最多 6 小时；更早的段从每分钟日志里取（app_cpu、gpu，都是按 App 的）
+            if not nb:
+                mb, nb = _log_means("app_cpu" if key == "cpu" else "gpu", b0, b1)
+            if not na:
+                ma, na = _log_means("app_cpu" if key == "cpu" else "gpu", a0, a1)
             if key == "gpu":            # GPU 记的是 key，换成和 CPU 一样的显示名
                 mb = {name_of(k): v for k, v in mb.items()}
                 ma = {name_of(k): v for k, v in ma.items()}

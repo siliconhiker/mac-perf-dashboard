@@ -50,7 +50,7 @@ COLS = ["ts", "total", "main", "off",
         "net_in", "net_out",                        # 网络下行、上行，MB/s；net 是两者之和
         "ssd",                                      # SSD 闪存的电源轨（配置里有 ssd 这一块的芯片才有，M1 是 PR6b）
         "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media"]  # 片上各域的能耗模型（IOReport PMP / Energy Counters，M1 上不带 root 是活的），只作对照
-# 各款芯片用同一套列：persist 发现列变了会丢掉整份历史
+# 各款芯片用同一套列。改列不会丢历史：5 秒点只在内存里，每分钟日志按列名存
 
 history = collections.deque()
 state = {"error": None, "interval": None, "rails": None, "pmp": None}

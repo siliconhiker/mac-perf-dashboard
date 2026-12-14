@@ -17,7 +17,12 @@
   （没列出来的系统进程、内核、一闪而过的进程），small 是低于 0.05 W 没记进 app_w 的 App 合计，rails 是算法用的四路实测
   （P 核、E 核、CPU 缓存、GPU，和 power 里同名列的窗口略有不同）。app_w 合计 + sum + small + other ≈ rails
 
+- app_cpu：这一分钟各 App 的 CPU 占用（%），口径和名字和 App 表一样（attrib 的 cpu_hist 取平均），只记 ≥ 0.5 的
+
 两行之间隔了很久（比如合盖睡眠），用前后两行的 batt.wh 相减就是这段时间掉的电。
+
+看板自己也读这份日志：启动时把最近 7 天读进内存（MINUTES，只留数值和逐 App 的 CPU、GPU），
+15 分钟到 7 天的平均功率、用电量、曲线的较早部分、跳变归因的较早部分都从这里取。5 秒一个点的细数据只在内存里，不存盘。
 
 当天的文件是 run/daily/YYYY-MM-DD.jsonl；过了当天压缩成 .jsonl.gz；超过 30 天的删掉。
 """
@@ -41,6 +46,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(ROOT, "run", "daily")
 KEEP_DAYS = 30
 MIN_CPU = 0.5
+MINUTES = collections.deque(maxlen=8 * 1440 + 60)      # 最近 7 天的每分钟记录（瘦身版），看板读
+min_lock = threading.Lock()
+SLIM = ("ts", "dt", "power", "thermal", "gpu", "app_cpu")
 ME = os.environ.get("USER") or ""
 _prev = {}          # pid -> (名字, 累计 CPU 秒)，上一分钟 ps 的结果
 
@@ -111,8 +119,7 @@ def _power(t0, t1):
 def _thermal(t0, t1):
     with thermal.lock:
         rows = [r for r in thermal.history if t0 <= r[0] < t1]
-    keep = ("p_ghz", "p_busy", "e_ghz", "e_busy", "p_cores", "e_cores", "gpu_busy", "gpu_ghz", "t_p", "t_skin")
-    d = {k: v for k, v in _mean_rows(rows, thermal.COLS).items() if k in keep}
+    d = {k: v for k, v in _mean_rows(rows, thermal.COLS).items() if k != "level"}      # 2026-12-14 起记全部列，之前只有一部分
     li = thermal.COLS.index("level")
     lv = [r[li] for r in rows if isinstance(r[li], int)]
     if lv:
@@ -159,6 +166,58 @@ def _apps(t0, t1):
     return apps, b
 
 
+def _app_cpu(t0, t1):
+    with attrib.lock:
+        rows = [r for ts, r in attrib.cpu_hist if t0 <= ts < t1]
+    acc = collections.Counter()
+    for r in rows:
+        acc.update(r)
+    return {k: round(v / len(rows), 1) for k, v in acc.most_common() if v / len(rows) >= MIN_CPU} if rows else {}
+
+
+def _slim(rec):
+    return {k: rec[k] for k in SLIM if k in rec}
+
+
+def _load_recent(days=7):
+    """启动时把最近 days 天的日志读进 MINUTES（跨午夜要读昨天的 .gz）。"""
+    cut = time.time() - days * 86400
+    out = []
+    for p in sorted(glob.glob(os.path.join(DIR, "*.jsonl*")))[-(days + 1):]:
+        try:
+            f = gzip.open(p, "rt") if p.endswith(".gz") else open(p)
+            with f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if r.get("ts", 0) >= cut:
+                        out.append(_slim(r))
+        except OSError:
+            pass
+    out.sort(key=lambda r: r["ts"])
+    with min_lock:
+        MINUTES.extend(out)
+
+
+def minutes_payload(since=0.0):
+    """MINUTES 里 since 之后的行，按 power.COLS、thermal.COLS 的列序排成数组，末尾加一列权重（这一分钟醒着的秒数）。
+    权重 = 这一分钟的功率采样个数 × 采样间隔（最多 60），醒来、睡下、重启那一分钟只算有数的那几秒。"""
+    iv = power.state.get("interval") or 5
+    p_rows, t_rows = [], []
+    with min_lock:
+        recs = [r for r in MINUTES if r["ts"] > since]
+    for r in recs:
+        pw, th = r.get("power") or {}, r.get("thermal") or {}
+        if pw.get("total") is None:
+            continue
+        w = min(60.0, (pw.get("n") or 0) * iv) or min(60.0, r.get("dt") or 60)
+        p_rows.append([r["ts"]] + [pw.get(k) for k in power.COLS[1:]] + [w])
+        t_rows.append([r["ts"]] + [th.get(k) for k in thermal.COLS[1:]] + [w])
+    return {"pcols": power.COLS, "tcols": thermal.COLS, "p": p_rows, "t": t_rows}
+
+
 def _tidy(today):
     for p in glob.glob(os.path.join(DIR, "*.jsonl")):
         if os.path.basename(p)[:10] < today:
@@ -171,30 +230,56 @@ def _tidy(today):
             os.remove(p)
 
 
+_state = {"last": None, "day": None}
+_write_lock = threading.Lock()
+
+
+def _write(t):
+    """写一行：这一分钟（从上一行到 t，最多 60 秒）的平均。整分钟时由 _loop 调，退出时由 flush 调。"""
+    with _write_lock:
+        last = _state["last"] or t - 60
+        if t - last < 1:
+            return
+        t0 = max(last, t - 60)
+        dt = t - last
+        cpu, sys_names = _cpu(dt)
+        rec = {"ts": round(t, 1), "dt": round(dt), "power": _power(t0, t), "thermal": _thermal(t0, t),
+               "batt": thermal.battery(), "cpu": cpu, "sys": sys_names, "gpu": _gpu(t0, t)}
+        rec["app_w"], rec["app_base"] = _apps(t0, t)
+        rec["app_cpu"] = _app_cpu(t0, t)
+        _state["last"] = t
+        if not rec["power"].get("n"):
+            return          # 这段时间一个功率点都没有（刚启动），不写空行
+        today = datetime.date.today().isoformat()
+        if today != _state["day"]:
+            _tidy(today)
+            _state["day"] = today
+        with open(os.path.join(DIR, today + ".jsonl"), "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+        with min_lock:
+            MINUTES.append(_slim(rec))
+
+
+def flush():
+    """看板退出时把没满一分钟的那一段也写进去，重启前后的平均和用电量才对得上。"""
+    try:
+        _write(time.time())
+    except Exception:
+        pass
+
+
 def _loop():
     os.makedirs(DIR, exist_ok=True)
-    last = time.time()
+    _state["last"] = time.time()
     _cpu(1)                                     # 先取一次 ps 当起点
-    day = None
     while True:
         time.sleep(60 - time.time() % 60 + 0.5)  # 对齐到整分钟
-        t = time.time()
         try:
-            dt = t - last
-            cpu, sys_names = _cpu(dt)
-            rec = {"ts": round(t), "dt": round(dt), "power": _power(t - 60, t), "thermal": _thermal(t - 60, t),
-                   "batt": thermal.battery(), "cpu": cpu, "sys": sys_names, "gpu": _gpu(t - 60, t)}
-            rec["app_w"], rec["app_base"] = _apps(t - 60, t)
-            today = datetime.date.today().isoformat()
-            if today != day:
-                _tidy(today)
-                day = today
-            with open(os.path.join(DIR, today + ".jsonl"), "a") as f:
-                f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+            _write(time.time())
         except Exception:
-            pass
-        last = t
+            _state["last"] = time.time()
 
 
 def start():
+    _load_recent()
     threading.Thread(target=_loop, daemon=True).start()

@@ -268,7 +268,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
 </details>
 
 <details class="mod" id="mod-power" open>
-  <summary><span class="modt">2 · 整机功耗、散热与降频</span><span class="sub">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button></span></summary>
+  <summary><span class="modt">2 · 整机功耗、散热与降频</span><span class="sub">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span></summary>
 <section class="card" id="power">
   <div id="chipNote" hidden></div>
   <div class="pwtree" id="pwTree"></div>
@@ -838,24 +838,29 @@ document.querySelectorAll('#appTable th[data-help]').forEach(th => {
 // ---- 散热与降频 --------------------------------------------------------------
 const TH = {rows: [], cols: {}, levels: [], events: [], win: 3600, interval: 5, hw: {}, detail: null, error: null, view: null};
 const LVC = ['--cpu', '--sched', '--stall', '--mem', '--mem'];     // 各等级的颜色：Nominal、Moderate、Heavy、Trapping、Sleeping
-const hm = (ts, sec) => new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
+// 时间窗超过 6 小时（24 小时、7 天）时前面带上日期
+const hm = (ts, sec) => (typeof PW !== 'undefined' && PW.win > 21600 ? new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ' : '') +
+  new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
 const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || '未知'}</span>`;
 const span = s => s < 90 ? Math.round(s) + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时';
 
 // 把所选时间段压到最多 600 个点：数值取平均，等级取这一格里最高的，免得短暂的升级被平均掉
 function thBuckets(){
-  const c = TH.cols, t1 = TH.rows.length ? TH.rows[TH.rows.length - 1][0] : Date.now() / 1000;
+  const c = TH.cols, rows = mergedRows(TH.rows, MIN.t, MIN.tw, TH.interval || 5);
+  const t1 = rows.length ? rows[rows.length - 1][0][0] : Date.now() / 1000;
   // 记录还没攒满所选时间段时，横轴只画已有的部分（最少 5 分钟），免得曲线挤在右边一小条
-  const t0 = Math.max(t1 - TH.win, Math.min(t1 - 300, TH.rows.length ? TH.rows[0][0] - TH.interval : t1)), win = t1 - t0;
+  const t0 = Math.max(t1 - TH.win, Math.min(t1 - 300, rows.length ? rows[0][0][0] - rows[0][1] : t1)), win = t1 - t0;
   // 一格比采样间隔宽一半：采样有几十毫秒的漂移，格子和间隔一样宽的话偶尔会有一格落空
   const n = Math.min(600, Math.max(1, Math.round(win / (TH.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
-  for (const r of TH.rows){
+  for (const [r, sp] of rows){
     if (r[0] <= t0) continue;
-    const i = Math.min(n - 1, Math.floor((r[0] - t0) / w));
-    const b = out[i] || (out[i] = {n: 0, level: null, sum: {}, cnt: {}});
-    b.n++;
-    if (r[c.level] != null) b.level = Math.max(b.level ?? 0, r[c.level]);
-    for (const k in c){ if (k === 'ts' || k === 'level' || r[c[k]] == null) continue; b.sum[k] = (b.sum[k] || 0) + r[c[k]]; b.cnt[k] = (b.cnt[k] || 0) + 1; }
+    const i1 = Math.min(n - 1, Math.floor((r[0] - t0) / w)), i0 = Math.max(0, Math.min(i1, Math.floor((r[0] - sp - t0) / w) + 1));
+    for (let i = i0; i <= i1; i++){
+      const b = out[i] || (out[i] = {n: 0, level: null, sum: {}, cnt: {}});
+      b.n++;
+      if (r[c.level] != null) b.level = Math.max(b.level ?? 0, r[c.level]);
+      for (const k in c){ if (k === 'ts' || k === 'level' || r[c[k]] == null) continue; b.sum[k] = (b.sum[k] || 0) + r[c[k]]; b.cnt[k] = (b.cnt[k] || 0) + 1; }
+    }
   }
   return {t0, t1, w, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w, level: b.level}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.cnt[k]}))))};
 }
@@ -919,7 +924,60 @@ function thDraw(){
 // 整机功率用 PSTR，和功耗分解同一个数
 // 整机功率卡片和电量估算直接用功耗分解那份数据：它每秒读一次 PSTR、5 秒一平均；
 // 散热这边每 5 秒只读一个瞬时值，负载一阵一阵时两边会差好几瓦
+const WINLAB = {900: '15 分钟', 3600: '1 小时', 21600: '6 小时', 86400: '24 小时', 604800: '7 天'};
+// ---- 每分钟日志（最近 7 天）和内存里的 5 秒点合成一份数据 ----
+// 5 秒点只在内存里（看板这次启动以来、最多 6 小时）；更早的、以及 24 小时 / 7 天，都用每分钟日志（/api/minutes）。
+// 两份是同一个数的不同精度：日志的每一行就是那一分钟里 5 秒点的平均，末尾一列是这一分钟醒着的秒数（权重）
+const MIN = {p: [], t: [], pw: 0, tw: 0, last: 0};
+async function minTick(){
+  try {
+    const d = await (await fetch('/api/minutes?since=' + MIN.last)).json();
+    MIN.pw = d.pcols.length; MIN.tw = d.tcols.length;
+    MIN.p.push(...d.p); MIN.t.push(...d.t);
+    if (d.p.length) MIN.last = d.p[d.p.length - 1][0];
+    const cut = Date.now() / 1000 - 7 * 86400 - 120;
+    while (MIN.p.length && MIN.p[0][0] < cut) MIN.p.shift();
+    while (MIN.t.length && MIN.t[0][0] < cut) MIN.t.shift();
+  } catch (e) {}
+}
+// 统计用（平均功率、醒着时长、用电量、三段的 Wh）：只用一份按分钟的序列——日志里已经写下的每一分钟，
+// 加上最后一行日志之后、还没满一分钟的 5 秒点合成的一行。这样不管看板重启没有，同一个时间窗算出来的数都一样
+function pwStatRows(){
+  let c; try { c = PW.cols; if (c.total == null) return []; } catch (e) { return []; }     // PW 在后面才声明
+  const wi = MIN.pw, out = MIN.p.filter(r => r[c.total] != null).map(r => ({r, w: r[wi] || 60}));
+  const tail = PW.rows.filter(r => r[0] > MIN.last && r[c.total] != null);
+  if (tail.length){
+    const n = PW.rows[0].length, avg = new Array(n).fill(null);
+    avg[0] = tail[tail.length - 1][0];
+    for (let i = 1; i < n; i++){ let a = 0, k = 0; for (const r of tail) if (typeof r[i] === 'number'){ a += r[i]; k++; } avg[i] = k ? a / k : null; }
+    // 覆盖的秒数不超过“最后一行日志到现在”，免得和日志里的最后一分钟重叠
+    out.push({r: avg, w: Math.min(tail.length * (PW.interval || 5), MIN.last ? avg[0] - MIN.last : Infinity)});
+  }
+  return out;
+}
+// 时间窗 [end - sec, end] 里的统计。每一行覆盖 [ts - 权重, ts]，和时间窗只重叠一部分的按重叠的秒数算
+function pwWinStat(sec, end){
+  const rs = pwStatRows();
+  if (!rs.length) return null;
+  end = end ?? rs[rs.length - 1].r[0];
+  const c = PW.cols, t0 = end - sec, rows = [];
+  let awake = 0, e = 0;
+  for (const x of rs){
+    const a = Math.max(x.r[0] - x.w, t0), b = Math.min(x.r[0], end);
+    if (b <= a) continue;
+    awake += b - a; e += x.r[c.total] * (b - a); rows.push({r: x.r, w: b - a});
+  }
+  return awake ? {awake, wh: e / 3600, avg: e / awake, rows} : null;
+}
+// 画曲线用：日志里比内存最早的 5 秒点还早的那些分钟 + 全部 5 秒点，每行带上它覆盖的秒数
+function mergedRows(rows5, minRows, wi, iv){
+  const first = rows5.length ? rows5[0][0] : Infinity, out = [];
+  for (const r of minRows) if (r[0] < first) out.push([r, r[wi] || 60]);
+  for (const r of rows5) out.push([r, iv]);
+  return out;
+}
 function pwRecent(sec){
+  if (sec >= 300){ const st = pwWinStat(sec); return st ? st.avg : null; }
   try { if (!PW.rows.length || PW.cols.total == null) return null; } catch (e) { return null; }   // PW 在后面才声明
   const c = PW.cols, last = PW.rows[PW.rows.length - 1], rs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] != null);
   return rs.length ? rs.reduce((a, r) => a + r[c.total], 0) / rs.length : null;
@@ -930,13 +988,13 @@ function pwOverview(){
   let rs;
   try { if (!PW.rows.length || PW.cols.total == null) return; } catch (e) { return; }     // PW 在后面才声明
   const c = PW.cols, last = PW.rows[PW.rows.length - 1];
-  rs = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0);
-  if (!rs.length) return;
-  const avgW = rs.reduce((a, r) => a + r[c.total], 0) / rs.length, awake = rs.length * (PW.interval || 5);
+  const st = pwWinStat(PW.win);
+  if (!st) return;
+  const avgW = st.avg, awake = st.awake;
   // 平均功率固定给 15 / 30 / 60 分钟三个窗，和右上角选的时间窗无关
-  const avgOf = sec => { const xs = PW.rows.filter(r => r[0] > last[0] - sec && r[c.total] > 0); return xs.length ? (xs.reduce((a, r) => a + r[c.total], 0) / xs.length).toFixed(1) : '–'; };
+  const avgOf = sec => { const x = pwWinStat(sec); return x ? x.avg.toFixed(1) : '–'; };
   $('ovAvg').textContent = [900, 1800, 3600].map(avgOf).join(' / ') + ' W';
-  $('ovWinLab').textContent = '最近 ' + ({900: '15 分钟', 3600: '1 小时', 21600: '6 小时'}[PW.win] || span(PW.win));
+  $('ovWinLab').textContent = '最近 ' + (WINLAB[PW.win] || span(PW.win));
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
 function thBattery(c, last){
@@ -993,17 +1051,18 @@ function thSummary(){
 
   // 每个等级：占了多少时间，以及 P 簇基本占满（平均至少四分之三的核在跑）时的频率。等级升高后这一栏变小，就是被限频的直接证据。
   // 只看“有核在跑”不够：后台任务或者合盖前后只有一个核低频慢跑，那是调度的选择，不是被限
+  // 按时间加权：日志里的一行算它覆盖的秒数，5 秒点算 5 秒。日志里较早的行没有 p_cap、w_sys，这两项只用有数的行
   const t0 = last[0] - TH.win, acc = {};
-  for (const r of TH.rows){
+  for (const [r, sp] of mergedRows(TH.rows, MIN.t, MIN.tw, TH.interval || 5)){
     if (r[0] <= t0 || r[c.level] == null) continue;
-    const a = acc[r[c.level]] || (acc[r[c.level]] = {n: 0, fn: 0, ghz: 0, cap: 0, w: 0, wn: 0});
-    a.n++;
-    if (r[c.p_cores] >= .75 * (TH.hw.n_p || 4) && r[c.p_ghz] != null){ a.fn++; a.ghz += r[c.p_ghz]; a.cap += r[c.p_cap]; }
-    if (r[c.w_sys] != null){ a.wn++; a.w += r[c.w_sys]; }
+    const a = acc[r[c.level]] || (acc[r[c.level]] = {n: 0, fn: 0, ghz: 0, cap: 0, cn: 0, w: 0, wn: 0});
+    a.n += sp;
+    if (r[c.p_cores] >= .75 * (TH.hw.n_p || 4) && r[c.p_ghz] != null){ a.fn += sp; a.ghz += r[c.p_ghz] * sp; if (r[c.p_cap] != null){ a.cap += r[c.p_cap] * sp; a.cn += sp; } }
+    if (r[c.w_sys] != null){ a.wn += sp; a.w += r[c.w_sys] * sp; }
   }
   const tot = Object.values(acc).reduce((s, a) => s + a.n, 0);
   $('thLevels').innerHTML = `<table class="mini"><thead><tr><th>等级</th><th>时间占比</th><th>P 簇占满时平均 GHz</th><th>占满时用到的最高档</th><th>整机平均 W</th></tr></thead><tbody>` +
-    Object.keys(acc).sort().map(l => { const a = acc[l]; return `<tr><td>${lvChip(+l)}</td><td class="num">${(100 * a.n / tot).toFixed(0)}%（${span(a.n * TH.interval)}）</td><td class="num">${a.fn ? (a.ghz / a.fn).toFixed(2) : '<span class="dim">没有占满过</span>'}</td><td class="num">${a.fn ? (a.cap / a.fn).toFixed(2) : '<span class="dim">–</span>'}</td><td class="num">${a.wn ? (a.w / a.wn).toFixed(1) : '–'}</td></tr>`; }).join('') + '</tbody></table>';
+    Object.keys(acc).sort().map(l => { const a = acc[l]; return `<tr><td>${lvChip(+l)}</td><td class="num">${(100 * a.n / tot).toFixed(0)}%（${span(a.n)}）</td><td class="num">${a.fn ? (a.ghz / a.fn).toFixed(2) : '<span class="dim">没有占满过</span>'}</td><td class="num">${a.cn ? (a.cap / a.cn).toFixed(2) : '<span class="dim">–</span>'}</td><td class="num">${a.wn ? (a.w / a.wn).toFixed(1) : '–'}</td></tr>`; }).join('') + '</tbody></table>';
 
   const ev = TH.events.slice(-8).reverse(), day = ts => new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ';
   $('thEvents').innerHTML = ev.length ? ev.map((e, i) => {
@@ -1073,15 +1132,19 @@ const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
 
 function pwBuckets(){
-  const c = PW.cols, t1 = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : Date.now() / 1000;
-  const t0 = Math.max(t1 - PW.win, Math.min(t1 - 300, PW.rows.length ? PW.rows[0][0] - PW.interval : t1)), win = t1 - t0;
+  const c = PW.cols, rows = mergedRows(PW.rows, MIN.p, MIN.pw, PW.interval || 5);
+  const t1 = rows.length ? rows[rows.length - 1][0][0] : Date.now() / 1000;
+  const t0 = Math.max(t1 - PW.win, Math.min(t1 - 300, rows.length ? rows[0][0][0] - rows[0][1] : t1)), win = t1 - t0;
   const n = Math.min(600, Math.max(1, Math.round(win / (PW.interval * 1.5)))), w = win / n, out = new Array(n).fill(null);
-  for (const r of PW.rows){
+  // 一行覆盖 [ts - 秒数, ts]：日志里的一分钟会落进好几格，格子不会因为点稀而空着
+  for (const [r, sp] of rows){
     if (r[0] <= t0 || r[c.total] == null) continue;
-    const i = Math.min(n - 1, Math.floor((r[0] - t0) / w));
-    const b = out[i] || (out[i] = {n: 0, sum: {}});
-    b.n++;
-    for (const k in c) if (k !== 'ts') b.sum[k] = (b.sum[k] || 0) + (r[c[k]] || 0);
+    const i1 = Math.min(n - 1, Math.floor((r[0] - t0) / w)), i0 = Math.max(0, Math.min(i1, Math.floor((r[0] - sp - t0) / w) + 1));
+    for (let i = i0; i <= i1; i++){
+      const b = out[i] || (out[i] = {n: 0, sum: {}});
+      b.n++;
+      for (const k in c) if (k !== 'ts') b.sum[k] = (b.sum[k] || 0) + (r[c[k]] || 0);
+    }
   }
   return {t0, t1, n, pts: out.map((b, i) => b && Object.assign({ts: t0 + (i + .5) * w}, ...Object.keys(b.sum).map(k => ({[k]: b.sum[k] / b.n}))))};
 }
@@ -1300,10 +1363,9 @@ function pwSummary(){
     const ext = usb + uL + aL;
     return {base, load: Math.max(0, t - base - ext), ext};
   };
-  const winRows = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0), dtH = (PW.interval || 5) / 3600;
-  const segWh = {base: 0, load: 0, ext: 0};
-  for (const r of winRows){ const x = segRow(r); for (const k in segWh) segWh[k] += x[k] * dtH; }
-  const whTot = segWh.base + segWh.load + segWh.ext, winLab = {900: '15 分钟', 3600: '1 小时', 21600: '6 小时'}[PW.win] || span(PW.win);
+  const st = pwWinStat(PW.win), segWh = {base: 0, load: 0, ext: 0};
+  for (const {r, w} of (st ? st.rows : [])){ if (!(r[c.total] > 0)) continue; const x = segRow(r); for (const k in segWh) segWh[k] += x[k] * w / 3600; }
+  const whTot = segWh.base + segWh.load + segWh.ext, winLab = WINLAB[PW.win] || span(PW.win);
   // 三个色块只建一次，之后只改宽度，宽度变化有过渡动画
   if (!$('ovBar').children.length) $('ovBar').innerHTML = Object.keys(SEG).map(k => `<span data-k="${k}" style="width:0;background:${SEG[k][1]}"></span>`).join('');
   for (const el of $('ovBar').children){
@@ -1443,10 +1505,10 @@ $('pwTree').addEventListener('mouseleave', () => { PW.treeMouse = null; $('tip')
 // 涨跌够大（至少 0.8 W，且至少是之前的 15%）而且是前后 5 分钟里变化最大的那个，就算一次跳变
 function pwJumps(B){
   const c = PW.cols, mins = new Map();
-  for (const r of PW.rows){
+  for (const [r, sp] of mergedRows(PW.rows, MIN.p, MIN.pw, PW.interval || 5)){
     if (r[0] < B.t0 || r[c.total] == null) continue;
-    const m = Math.floor(r[0] / 60) * 60, a = mins.get(m) || mins.set(m, [0, 0]).get(m);
-    a[0] += r[c.total]; a[1]++;
+    const m = Math.floor((r[0] - sp / 2) / 60) * 60, a = mins.get(m) || mins.set(m, [0, 0]).get(m);
+    a[0] += r[c.total] * sp; a[1] += sp;
   }
   const keys = [...mins.keys()].sort((a, b) => a - b), avg = m => { const a = mins.get(m); return a ? a[0] / a[1] : null; };
   const cand = [];
@@ -1581,6 +1643,7 @@ document.querySelectorAll('details.mod').forEach(d => {
 window.addEventListener('resize', pwDraw);
 
 async function pwTick(){
+  await minTick();
   try {
     const since = PW.rows.length ? PW.rows[PW.rows.length - 1][0] : 0;
     const p = await (await fetch('/api/power?since=' + since)).json();

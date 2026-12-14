@@ -17,7 +17,6 @@ import apppower
 import attrib
 import dailylog
 import chips
-import persist
 import collector
 import power
 import thermal
@@ -274,6 +273,15 @@ class Handler(BaseHTTPRequestHandler):
                 since = 0.0
             body = json.dumps(power.payload(since)).encode()
             ctype = "application/json"
+        elif self.path.startswith("/api/minutes"):
+            # 每分钟日志里 since 之后的行（最近 7 天），给 15 分钟到 7 天的统计和曲线的较早部分用
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                since = float(q.get("since", ["0"])[0])
+            except ValueError:
+                since = 0.0
+            body = json.dumps(dailylog.minutes_payload(since), separators=(",", ":")).encode()
+            ctype = "application/json"
         elif self.path.startswith("/api/attrib"):
             # 功耗跳变归因：?b0=&b1=&a0=&a1=，基线和对比段的起止时间（Unix 秒）
             q = parse_qs(urlparse(self.path).query)
@@ -283,7 +291,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             p = power.payload()
-            body = json.dumps(attrib.compare(b0, b1, a0, a1, p["rows"], p["cols"])).encode()
+            rows = p["rows"]
+            # 内存里只有这次启动以来的 5 秒点；更早的用每分钟日志补上（末尾的权重列去掉）
+            first = rows[0][0] if rows else float("inf")
+            old = [r[:-1] for r in dailylog.minutes_payload(min(b0, a0) - 60)["p"] if r[0] < first]
+            body = json.dumps(attrib.compare(b0, b1, a0, a1, old + rows, p["cols"])).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/uarch"):
             body = json.dumps(uarch_payload()).encode()
@@ -337,14 +349,10 @@ if __name__ == "__main__":
     ap.add_argument("--interval", type=float, default=30.0)
     ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
-    # 重启前攒下的曲线和逐进程历史从 run/ 读回来，之后每分钟存一次，退出时再存一次
-    persist.register("thermal_history.json", thermal.history, thermal.lock, lambda r: r[0], thermal.HISTORY_SECONDS, thermal.COLS)
-    persist.register("power_history.json", power.history, power.lock, lambda r: r[0], power.HISTORY_SECONDS, power.COLS)
-    persist.register("cpu_history.json", attrib.cpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
-    persist.register("gpu_app_history.json", attrib.gpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
-    persist.start()
+    # 5 秒一个点的曲线只在内存里；重启后较早的部分从每分钟日志读（dailylog.MINUTES）。
+    # 退出时把没满一分钟的那段写进日志，重启前后的平均功率和用电量才对得上
     import atexit, signal
-    atexit.register(persist.save_all)
+    atexit.register(dailylog.flush)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # kill 的时候也走 atexit
     thermal.start(args.thermal_interval)
     power.start(args.thermal_interval)
