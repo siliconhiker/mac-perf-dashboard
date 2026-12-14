@@ -84,14 +84,7 @@ class Sampler:
     def _name(self, cid, pids):
         if cid in self.names:
             return self.names[cid]
-        paths = [(p, _path(p)) for p in sorted(pids)]
-        for _, path in paths:
-            own = collector._own_app(path)
-            if own:
-                break
-        else:
-            path = paths[0][1] if paths else ""
-            own = "· " + (os.path.basename(path) or "?")
+        own, _ = collector.coalition_name(pids, _path)
         self.names[cid] = own
         return own
 

@@ -223,10 +223,36 @@ def pid_path(pid):
     return _exec_path_from_args(pid)
 
 
+class _CoalitionInfo(ctypes.Structure):    # struct proc_pidcoalitioninfo
+    _fields_ = [("coalition_id", ctypes.c_uint64 * 2), ("reserved", ctypes.c_uint64 * 3)]
+
+
+PROC_PIDCOALITIONINFO = 20
+
+
 def pid_ppid(pid):
     info = _BsdInfo()
     n = _proc.proc_pidinfo(pid, 3, 0, ctypes.byref(info), ctypes.sizeof(info))
     return info.ppid if n == ctypes.sizeof(info) else 0
+
+
+def pid_cid(pid):
+    """进程所属的 resource coalition ID；读不到返回 None。"""
+    x = _CoalitionInfo()
+    return x.coalition_id[0] if _proc.proc_pidinfo(pid, PROC_PIDCOALITIONINFO, 0, ctypes.byref(x), ctypes.sizeof(x)) > 0 else None
+
+
+def coalition_name(pids, path_fn=None):
+    """与 coalition.py 共用的应用组命名规则：按 PID 升序找第一个 .app，否则取最小 PID 的可执行文件名。
+    返回 (组名, 代表路径)。"""
+    fn = path_fn or pid_path
+    paths = [(p, fn(p)) for p in sorted(pids)]
+    for _, path in paths:
+        own = _own_app(path)
+        if own:
+            return own, _own_path(path)
+    path = paths[0][1] if paths else ""
+    return "· " + (os.path.basename(path) or "?"), path
 
 
 # ---- 每核 CPU tick（Mach host_processor_info） ------------------------------
@@ -313,7 +339,8 @@ def _own_path(path):
 class Sampler:
     def __init__(self):
         self.prev = {}      # (pid, start) -> (rusage 计数 tuple)
-        self.meta = {}      # (pid, start) -> (path, ppid)
+        self.meta = {}      # (pid, start) -> (path, ppid, cid)
+        self.cid_names = {} # cid -> (组名, 代表路径)，coalition 活着就不重新算
         self.prev_t = None
         self.group_path = {}   # 组名 -> 代表路径，给 appinfo 查说明用
         self.prev_abs = 0   # 上次采样时的 mach_absolute_time，用来识别窗口内新启动的进程
@@ -330,17 +357,33 @@ class Sampler:
         now_abs = _libc.mach_absolute_time()
         pids = list_pids()
         cur, live_meta, foot = {}, {}, {}
+        by_cid, unreadable_cids = {}, set()
         unreadable = 0
         for pid in pids:
             ru = rusage(pid)
             if ru is None:
                 unreadable += 1
+                cid = pid_cid(pid)
+                if cid:
+                    by_cid.setdefault(cid, []).append(pid)
+                    unreadable_cids.add(cid)
                 continue
             key = (pid, ru.proc_start_abstime)   # 带启动时间，pid 复用也不会串
             cur[key] = tuple(getattr(ru, k) for k in self._KEYS)
             foot[key] = ru.phys_footprint
-            live_meta[key] = self.meta.get(key) or (pid_path(pid), pid_ppid(pid))
+            m = self.meta.get(key)
+            if m is None:
+                m = (pid_path(pid), pid_ppid(pid), pid_cid(pid))
+            live_meta[key] = m
+            if m[2]:
+                by_cid.setdefault(m[2], []).append(pid)
         self.meta = live_meta
+        for cid, cpids in by_cid.items():
+            if cid not in self.cid_names:
+                self.cid_names[cid] = coalition_name(cpids)
+        for cid in list(self.cid_names):
+            if cid not in by_cid:
+                del self.cid_names[cid]
         ticks = cpu_ticks()
         mem = memory()
 
@@ -348,7 +391,7 @@ class Sampler:
         if self.prev_t is not None:
             dt = now - self.prev_t
             self.fg = foreground_pids()
-            snap = self._diff(cur, foot, dt)
+            snap = self._diff(cur, foot, dt, unreadable_cids)
             snap["system"] = self._system(ticks, mem, dt, snap["apps"])
             snap["system"]["pids_total"] = len(pids)
             snap["system"]["pids_unreadable"] = unreadable
@@ -359,10 +402,15 @@ class Sampler:
         return snap
 
     def _group_of(self, key, by_pid):
+        cid = self.meta[key][2]
+        if cid and cid in self.cid_names:
+            cname, cpath = self.cid_names[cid]
+            self.group_path.setdefault(cname, cpath)
+            return cname
         seen = 0
         k = key
         while k is not None and seen < 12:
-            path, ppid = self.meta[k]
+            path, ppid = self.meta[k][:2]
             own = _own_app(path)
             if own:
                 self.group_path.setdefault(own, _own_path(path))
@@ -375,7 +423,7 @@ class Sampler:
         self.group_path.setdefault(name, path)
         return name
 
-    def _diff(self, cur, foot, dt):
+    def _diff(self, cur, foot, dt, unreadable_cids=()):
         by_pid = {k[0]: k for k in cur}
         apps = {}
         for key, c in cur.items():
@@ -391,22 +439,33 @@ class Sampler:
             g = self._group_of(key, by_pid)
             a = apps.setdefault(g, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0, "peak": 0,
                                                                   "wake_peak": 0, "wake_proc": "", "p_wake": 0.0,
-                                                                  "visible": False})
+                                                                  "visible": False, "has_unreadable": False, "subs": {}})
             # 组里有一个进程是前台 App（有 Dock 图标），这一组就算用户看得见的 App
             a["visible"] = a["visible"] or key[0] in getattr(self, "fg", ())
+            cid = self.meta[key][2]
+            if cid and cid in unreadable_cids:
+                a["has_unreadable"] = True
             a["peak"] = max(a["peak"], d["user_time"] + d["system_time"])
             # 内核不按核的类型分开记唤醒。这里按进程估算：它这段时间有多大比例的 CPU 时间花在 P 核上，
             # 就认为有多大比例的唤醒落在 P 核上。完全没上过 P 核的进程是准的（0），两种核都跑的是估算。
             ct = d["user_time"] + d["system_time"]
             pw = d["interrupt_wkups"] * (d["user_ptime"] + d["system_ptime"]) / ct if ct > 0 else 0.0
             a["p_wake"] += pw
+            path, ppid = self.meta[key][:2]
+            sub_name = os.path.basename(path) if path else ("僵尸进程（已退出未回收）" if ppid == 0 else "?")
             if pw > a["wake_peak"]:     # 组里在 P 核上唤醒最多的那个进程，页面上点名用
                 a["wake_peak"] = pw
-                a["wake_proc"] = os.path.basename(self.meta[key][0])
+                a["wake_proc"] = sub_name
             for k in self._KEYS:
                 a[k] += d[k]
             a["footprint"] += foot[key]
             a["nproc"] += 1
+            # 同时按子进程可执行名汇总，供页面在 App 主行下展开查看层次明细
+            sub = a["subs"].setdefault(sub_name, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0})
+            for k in self._KEYS:
+                sub[k] += d[k]
+            sub["footprint"] += foot[key]
+            sub["nproc"] += 1
 
         out = []
         # 整个用户（能读到的进程）在 P 核、E 核上的指令数和周期数，给 Overview 算两个簇的 IPC
@@ -424,10 +483,38 @@ class Sampler:
             pgwait_s = a["page_wait_time_mach"] * TICK_NS / 1e9
             ecyc = a["cycles"] - a["pcycles"]
             eins = a["instructions"] - a["pinstructions"]
-            out.append({
+            children = []
+            if len(a["subs"]) > 1:
+                for sname, s in a["subs"].items():
+                    scpu_s = (s["user_time"] + s["system_time"]) * TICK_NS / 1e9
+                    spcpu_s = (s["user_ptime"] + s["system_ptime"]) * TICK_NS / 1e9
+                    srun_s = s["runnable_time"] * TICK_NS / 1e9
+                    swait_s = max(0.0, srun_s - scpu_s)
+                    secyc = s["cycles"] - s["pcycles"]
+                    seins = s["instructions"] - s["pinstructions"]
+                    children.append({
+                        "name": sname,
+                        "nproc": s["nproc"],
+                        "cpu_pct": 100 * scpu_s / dt,
+                        "p_cpu_pct": 100 * spcpu_s / dt,
+                        "p_share": spcpu_s / scpu_s if scpu_s > 0 else None,
+                        "ipc": s["instructions"] / s["cycles"] if s["cycles"] > 1e6 else None,
+                        "ipc_p": s["pinstructions"] / s["pcycles"] if s["pcycles"] > 1e6 else None,
+                        "ipc_e": seins / secyc if secyc > 1e6 else None,
+                        "mem_gb": s["footprint"] / 2**30,
+                        "disk_mb_s": (s["diskio_bytesread"] + s["diskio_byteswritten"]) / 2**20 / dt,
+                        "sched_wait": swait_s / srun_s if srun_s > 1e-3 else 0.0,
+                        "wakeups_s": s["interrupt_wkups"] / dt,
+                        "idle_wakeups_s": s["pkg_idle_wkups"] / dt,
+                        "power_w": s["energy_nj"] / 1e9 / dt,
+                    })
+                children.sort(key=lambda r: (-r["cpu_pct"], -r["mem_gb"]))
+                children = children[:20]
+            row = {
                 "name": ALIASES.get(name, name),
                 "key": name, "path": self.group_path.get(name, ""),
                 "nproc": a["nproc"], "visible": a["visible"],
+                "has_unreadable": a["has_unreadable"],
                 "cpu_pct": 100 * cpu_s / dt,                  # 100 = 一个核跑满
                 "peak_proc_pct": 100 * a["peak"] * TICK_NS / 1e9 / dt,  # 最忙的那个进程
                 "p_share": pcpu_s / cpu_s if cpu_s > 0 else None,
@@ -449,7 +536,10 @@ class Sampler:
                 "wake_proc": a["wake_proc"], "wake_proc_s": a["wake_peak"] / dt,
                 "p_cpu_pct": 100 * pcpu_s / dt,
                 "mips": a["instructions"] / dt / 1e6,
-            })
+            }
+            if children:
+                row["children"] = children
+            out.append(row)
         out.sort(key=lambda r: -r["cpu_pct"])
         return {"apps": out}
 

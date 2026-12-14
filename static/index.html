@@ -19,6 +19,7 @@
   --p:#ea580c;--e:#0891b2;--idle:#94a3b8;--cpu:#16a34a;--stall:#dc2626;
   --mem:#7c3aed;--sched:#d97706;--mixed:#2563eb;--light:#64748b;--ssd:#be185d;
   --seg-base:#64748b;--seg-load:#ea580c;--seg-ext:#2563eb;--ane:#db2777;
+  --vis-app:#1d4ed8;--inv-app:#475569;--sys-app:#15803d;
   --m-app:#2563eb;--m-wired:#dc2626;--m-comp:#7c3aed;--m-cache:#16a34a;--m-free:#cbd5e1;
   --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);
   --mono:"Dash Mono",ui-monospace,"SF Mono",Menlo,monospace;
@@ -29,6 +30,7 @@
   --p:#fb923c;--e:#22d3ee;--idle:#64748b;--cpu:#22c55e;--stall:#f87171;
   --mem:#a78bfa;--sched:#fbbf24;--mixed:#60a5fa;--light:#94a3b8;--ssd:#f472b6;
   --seg-base:#64748b;--seg-load:#f97316;--seg-ext:#3b82f6;--ane:#f472b6;
+  --vis-app:#60a5fa;--inv-app:#94a3b8;--sys-app:#4ade80;
   --m-app:#3b82f6;--m-wired:#ef4444;--m-comp:#a78bfa;--m-cache:#22c55e;--m-free:#475569;
   --shadow:0 0 0 1px rgba(148,163,184,.06);
 }}
@@ -65,7 +67,17 @@ th{font-size:12px;color:var(--muted);font-weight:600;text-align:right;padding:6p
 th:first-child,td:first-child,th.l,td.l{text-align:left}
 td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
 tr:last-child td{border-bottom:0}
-.name{font-weight:600}.np{color:var(--muted);font-weight:400;font-size:12px;margin-left:5px}
+.name{font-weight:600}.name.vis{color:var(--vis-app)}.name.inv{color:var(--inv-app);font-weight:500}.name.sys{color:var(--sys-app);font-weight:500}.np{color:var(--muted);font-weight:400;font-size:12px;margin-left:5px}
+.app-leg{font-size:12px;margin-left:10px;color:var(--muted)}.app-leg b{font-weight:600}.app-leg .v{color:var(--vis-app)}.app-leg .i{color:var(--inv-app)}.app-leg .s{color:var(--sys-app)}
+.exp{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin:0 4px 0 -4px;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer;vertical-align:middle}
+.exp:hover{background:var(--track);color:var(--text)}
+.exp-sp{display:inline-block;width:18px;margin:0 4px 0 -4px;vertical-align:middle}
+tr.has-kids td:first-child{cursor:pointer}
+tr.child-row td{background:color-mix(in srgb,var(--track) 45%,transparent);padding-top:5px;padding-bottom:5px;font-size:12px;border-bottom-color:color-mix(in srgb,var(--line) 70%,transparent)}
+tr.child-row td:first-child{padding-left:20px}
+.tree-g{color:var(--muted);margin-right:5px;font-family:var(--mono);font-size:11px;opacity:.75}
+.cname{color:var(--text);font-weight:500}
+.cchip{display:inline-block;padding:0 6px;border-radius:8px;font-size:11px;color:var(--muted);background:var(--track)}
 .chip{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;color:#fff;text-shadow:0 0 1px rgba(0,0,0,.25)}
 @media (prefers-color-scheme:dark){.chip{color:#161614}}
 .bar{display:inline-flex;width:76px;height:9px;background:var(--track);border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:8px}
@@ -320,10 +332,10 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="app-leg" title="颜色区分：蓝色为有 Dock 图标的用户可见 App，灰色为当前用户的后台/菜单栏进程，绿色为系统账户底层服务（后两类在 Overview 中合称“用户不可见的”）"><b class="v">可见 App</b> / <b class="i">后台进程</b> / <b class="s">系统账户</b></span><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
-    <colgroup><col style="width:190px"><col style="width:84px"><col style="width:150px"><col style="width:90px"><col style="width:60px"><col style="width:70px"><col style="width:100px"><col style="width:80px"><col style="width:54px"><col style="width:80px"><col style="width:56px"><col style="width:54px"><col style="width:92px"><col></colgroup>
+    <colgroup><col style="width:215px"><col style="width:84px"><col style="width:150px"><col style="width:90px"><col style="width:60px"><col style="width:70px"><col style="width:100px"><col style="width:80px"><col style="width:54px"><col style="width:80px"><col style="width:56px"><col style="width:54px"><col style="width:92px"><col></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
       <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="ipc">IPC</th><th data-help="mem">内存</th><th data-help="disk">磁盘</th><th data-help="wait">排队</th><th data-help="wake">空闲唤醒/秒</th><th class="l" data-help="why">依据</th>
@@ -354,8 +366,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d);
 const hist = new Map();
 const appByName = new Map();
+const expandedApps = new Set();  // 已展开子进程明细的主 App 名称（刷新时保持展开状态）
+const expandedAllKids = new Set(); // 已点击“展开全部低活跃子进程”的主 App 名称
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
 const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.cpu_pct >= 1 ? a.sched_wait || 0 : 0, wake: a => a.idle_wakeups_s || 0, pcpu: a => a.p_cpu_pct};
+// 子进程在所属主 App 内部按当前排序维度排列（不参与顶层 App 排序）
+const CHILD_SORTS = {cpu: c => c.cpu_pct, power: c => c.power_w || 0, gpu: c => c.cpu_pct, energy: c => c.power_w || 0, mem: c => c.mem_gb || 0, wait: c => c.cpu_pct >= 0.5 ? c.sched_wait || 0 : 0, wake: c => c.idle_wakeups_s || 0, pcpu: c => c.p_cpu_pct || 0};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
 const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
   `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
@@ -496,9 +512,16 @@ function render(s){
     seen.add(a.name);
     const h = hist.get(a.name);
     const ps = a.p_share || 0, w = 100 * a.cpu_pct / scale;
+    const kids = a.children && a.children.length > 1 ? a.children : null;
+    const isOpen = kids && expandedApps.has(a.name);
     appByName.set(a.name, a);
-    return `<tr data-app="${esc(a.name)}">
-      <td><span class="name">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}<span class="np">${a.system ? '系统账户' : a.nproc + ' 进程'}</span></td>
+    const toggle = kids
+      ? `<button type="button" class="exp" data-toggle="${esc(a.name)}" aria-expanded="${isOpen}" title="${isOpen ? '收起子进程' : '展开 ' + kids.length + ' 类子进程（共 ' + a.nproc + ' 个进程）'}">${isOpen ? '▾' : '▸'}</button>`
+      : '<span class="exp-sp"></span>';
+    const ncls = a.system ? 'sys' : a.visible ? 'vis' : 'inv';
+    const nsub = !a.system && a.nproc > 1 ? `<span class="np">${a.nproc} 进程</span>` : '';
+    let html = `<tr data-app="${esc(a.name)}"${kids ? ' class="has-kids"' : ''}>
+      <td>${toggle}<span class="name ${ncls}">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}${nsub}</td>
       <td class="l"><span class="chip" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
@@ -512,6 +535,53 @@ function render(s){
       <td class="num">${a.sched_wait == null ? '<span class="dim">–</span>' : (100*a.sched_wait).toFixed(0) + '%'}</td>
       <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? a.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
       <td class="why">${esc(a.why)}</td></tr>`;
+    if (isOpen){
+      const cs = CHILD_SORTS[sortKey] || CHILD_SORTS.cpu;
+      const sortedKids = kids.slice().sort((x, y) => (cs(y) - cs(x)) || (y.cpu_pct - x.cpu_pct) || (y.mem_gb - x.mem_gb));
+      const showAll = expandedAllKids.has(a.name);
+      const activeKids = [], quietKids = [];
+      sortedKids.forEach((c, idx) => {
+        const active = idx < 4 || c.cpu_pct >= 0.2 || c.mem_gb >= 0.05 || (c.idle_wakeups_s || 0) >= 0.5 || (c.disk_mb_s || 0) >= 0.05;
+        (showAll || active ? activeKids : quietKids).push(c);
+      });
+      if (quietKids.length === 1) { activeKids.push(quietKids.pop()); }
+      const totalRows = activeKids.length + (quietKids.length ? 1 : 0);
+      html += activeKids.map((c, idx) => {
+        const cps = c.p_share || 0, cw = 100 * c.cpu_pct / scale;
+        const conn = idx === totalRows - 1 ? '└' : '├';
+        const parts = [];
+        if (a.cpu_pct >= 0.5 && c.cpu_pct >= 0.1) parts.push(`占主项 CPU ${Math.min(100, Math.round(100 * c.cpu_pct / a.cpu_pct))}%`);
+        if (a.mem_gb >= 0.05 && c.mem_gb >= 0.02) parts.push(`内存 ${Math.min(100, Math.round(100 * c.mem_gb / a.mem_gb))}%`);
+        const note = parts.length ? parts.join(' · ') : (c.nproc > 1 ? `共 ${c.nproc} 个子进程` : '子进程');
+        return `<tr class="child-row" data-parent="${esc(a.name)}">
+          <td title="${esc(c.name)}（${c.nproc} 个进程，归属 ${esc(a.name)}）"><span class="tree-g">${conn}</span><span class="cname">${esc(c.name)}</span>${c.nproc > 1 ? `<span class="np">×${c.nproc}</span>` : ''}</td>
+          <td class="l"><span class="cchip">子进程</span></td>
+          <td class="l"><span class="bar"><i style="width:${(cw*cps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(cw*(1-cps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${c.cpu_pct.toFixed(1)}%</span></td>
+          <td><span class="dim">–</span></td>
+          <td class="num" title="GPU 时间按应用组汇总在主行"><span class="dim">–</span></td>
+          <td class="num" title="ANE 能耗按应用组汇总在主行"><span class="dim">–</span></td>
+          <td class="num" title="功耗按应用组归入主行（内核模型记该子进程 CPU ${(c.power_w || 0).toFixed(3)} W）"><span class="dim">并入主项</span></td>
+          <td class="num"><span class="dim">–</span></td>
+          <td class="num" title="${c.ipc_p != null ? 'P 核 ' + c.ipc_p.toFixed(2) : 'P 核 –'} · ${c.ipc_e != null ? 'E 核 ' + c.ipc_e.toFixed(2) : 'E 核 –'}">${c.ipc != null ? c.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
+          <td class="num">${c.mem_gb.toFixed(2)} GB</td>
+          <td class="num">${diskCell(c)}</td>
+          <td class="num">${c.sched_wait == null ? '<span class="dim">–</span>' : (100*c.sched_wait).toFixed(0) + '%'}</td>
+          <td class="num" title="全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒">${c.idle_wakeups_s >= 0.5 ? c.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
+          <td class="why">${esc(note)}</td></tr>`;
+      }).join('');
+      if (quietKids.length){
+        const qCpu = quietKids.reduce((s, c) => s + c.cpu_pct, 0);
+        const qMem = quietKids.reduce((s, c) => s + c.mem_gb, 0);
+        const qN = quietKids.reduce((s, c) => s + c.nproc, 0);
+        html += `<tr class="child-row quiet-more" data-more-kids="${esc(a.name)}" style="cursor:pointer" title="点击展开其余 ${quietKids.length} 类低活跃子进程">
+          <td colspan="2"><span class="tree-g">└</span><span class="dim">其余 ${quietKids.length} 类低活跃子进程（${qN} 个）· 点击展开</span></td>
+          <td class="l"><span class="bar" style="visibility:hidden"></span><span class="num dim">${qCpu.toFixed(1)}%</span></td>
+          <td colspan="6"></td>
+          <td class="num dim">${qMem.toFixed(2)} GB</td>
+          <td colspan="4"></td></tr>`;
+      }
+    }
+    return html;
   }).join('');
   const ps = s.power_split;
   if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU 四路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}；${floorSrcText(ps.floor_src)}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
@@ -779,7 +849,7 @@ function showTip(name, x, y){
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
   tip.className = '';
   tip.innerHTML = `<h4>${esc(a.name)}</h4>
-    <div class="tp">${a.proc_name && a.proc_name !== a.name ? '进程名 ' + esc(a.proc_name) + ' · ' : ''}${a.nproc} 个进程合并显示</div>
+    <div class="tp">${a.system ? '系统账户进程' : a.visible ? '用户可见 App' : '当前用户后台进程'}${a.proc_name && a.proc_name !== a.name ? ' · 进程名 ' + esc(a.proc_name) : ''}${!a.system && a.nproc > 1 ? ' · ' + a.nproc + ' 个进程合并显示' : ''}</div>
     <p>${i.what ? esc(i.what) : '还没有查到说明，稍等几秒再看'}</p>
     <dl>${row('类别', i.category)}${row('版权方', i.vendor)}${row('包标识', i.bundle_id)}${row('位置', i.path)}${row('说明来源', i.source)}</dl>`;
   tip.style.display = 'block';
@@ -787,7 +857,24 @@ function showTip(name, x, y){
   tip.style.left = Math.min(x + 16, window.innerWidth - r.width - 12) + 'px';
   tip.style.top = (y + 18 + r.height > window.innerHeight ? Math.max(8, y - r.height - 12) : y + 18) + 'px';
 }
+$('rows').addEventListener('click', e => {
+  const more = e.target.closest('tr[data-more-kids]');
+  if (more){
+    expandedAllKids.add(more.dataset.moreKids);
+    if (lastSnap) render(lastSnap);
+    return;
+  }
+  const btn = e.target.closest('button.exp');
+  const tr = btn ? btn.closest('tr[data-app]') : (e.target.closest('td:first-child') && e.target.closest('tr.has-kids[data-app]'));
+  if (!tr) return;
+  const name = tr.dataset.app;
+  if (expandedApps.has(name)) { expandedApps.delete(name); expandedAllKids.delete(name); }
+  else expandedApps.add(name);
+  $('tip').style.display = 'none'; tipFor = null;
+  if (lastSnap) render(lastSnap);
+});
 $('rows').addEventListener('mousemove', e => {
+  if (e.target.closest('button.exp')) { $('tip').style.display = 'none'; tipFor = null; return; }
   const tr = e.target.closest('tr[data-app]');
   if (!tr || !e.target.closest('td:first-child')) { $('tip').style.display = 'none'; tipFor = null; return; }
   tipFor = tr.dataset.app;
@@ -802,7 +889,7 @@ const secs = () => Math.round(cfgInterval);
 // 芯片配置里页面用的数，比如 chipNum('ipcWidth', 'P')；没有配置时是 null，对应的句子就不写
 const chipNum = (...path) => path.reduce((o, k) => (o && typeof o === 'object' && k in o) ? o[k] : null, ((window.CHIP || {}).profile || {}).ui || null);
 const HELP = {
-  app: ['App', '同一个 App 的所有进程合并成一行，包括它的 Helper 进程和它启动的子进程。前面带“·”的是没有 App 包的后台进程。把鼠标停在某一行的名称上可以看它是什么。'],
+  app: ['App', '按 macOS 内核应用组（coalition）把同一个 App 及其 Helper、WebKit / XPC 子进程合并成一行，排序只按整个 App 的合计进行，与 Overview 保持一致。左侧有 ▸ 的行可以点开展开查看各子进程明细，单进程应用不标进程数。名称颜色区分类型：蓝色是有 Dock 图标的用户可见 App，灰色是当前用户的后台/菜单栏进程，绿色是系统账户底层服务。把鼠标停在主行名称上可以看它是什么。'],
   verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],

@@ -228,8 +228,11 @@ def loop(interval):
             for rank, app in enumerate(snap["apps"]):
                 key = app.pop("key")
                 path = app.pop("path")
+                clean_key = key.lstrip("· ")
+                if app["name"].startswith("· "):
+                    app["name"] = app["name"][2:]
                 attrib.display[key] = app["name"]
-                ck = (key.lstrip("· "), path)
+                ck = (clean_key, path)
                 if ck not in appinfo._cache:
                     # 只给排在前面、页面上会显示的行查说明。后面那些多是一闪而过的系统小进程，
                     # 每个新名字都要起一次 man，累计下来比采样本身还费 CPU
@@ -239,7 +242,7 @@ def loop(interval):
                 info = appinfo.describe(*ck)
                 app["info"] = info
                 # 行内显示名：我们自己起的别名优先，其次是包里的本地化名称
-                if app["name"] == key and info["display"]:
+                if app["name"] == clean_key and info["display"]:
                     app["name"] = info["display"]
                 if app["name"] != key and not key.startswith("· "):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上

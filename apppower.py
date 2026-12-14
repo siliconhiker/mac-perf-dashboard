@@ -136,7 +136,7 @@ def _recent(sec):
 
 def _system_row(name, c):
     """系统账户的应用组：做成和 App 一样的一行，页面不用另写一套。"""
-    return {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "nproc": None,
+    return {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "visible": c["visible"], "nproc": None,
             "cpu_pct": c["cpu_pct"], "p_share": None, "p_cpu_pct": 0.0, "mem_gb": c["mem_gb"],
             "sched_wait": None, "p_wakeups_s": 0.0, "wakeups_s": c["wakeups_s"], "power_w": c["cpu_model_w"],
             "ipc": c["ins"] / c["cyc"] if c["cyc"] > 1e6 else None,
@@ -193,8 +193,15 @@ def split(snap, interval):
     m_sum = sum(a.get("power_w") or 0.0 for a in apps)
     tot = 0.0
     for a in apps:
+        has_unreadable = a.pop("has_unreadable", False)
         c = coal.get(a["key"]) if coal else None
         if c:
+            if has_unreadable:
+                # 混合用户+系统进程的应用组（如 configd、loginwindow）：主进程读不到 rusage，用整组 coalition 补齐总 CPU/内存
+                if c["cpu_pct"] > a["cpu_pct"]:
+                    a["cpu_pct"] = c["cpu_pct"]
+                if c["mem_gb"] > a["mem_gb"]:
+                    a["mem_gb"] = c["mem_gb"]
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = c["cpu_model_w"], c["gpu_model_w"], c["ane_w"], c["gpu_pct"]
             k = dyn_cpu / den_cpu if den_cpu > 0 else 0.0     # CPU 和 ANE 共用这几路，按两者模型能耗之和分
             a["cpu_w"], a["ane_share_w"] = k * c["cpu_model_w"], k * c["ane_w"]
@@ -203,11 +210,10 @@ def split(snap, interval):
             # 唤醒只看空闲唤醒（把芯片从空闲叫醒的次数），按应用组算，系统进程也有；磁盘读写也按组
             a["idle_wakeups_s"], a["disk_r_mb_s"], a["disk_w_mb_s"] = c["idle_wakeups_s"], c["disk_r_mb_s"], c["disk_w_mb_s"]
             a["visible"] = c["visible"]
-        elif coal:  # 这个进程不是自己一组（比如终端里起的 python），它的能耗已经记在启动它的那个应用组里，不重复分
+        elif coal:  # 这个应用组刚在当前窗口内启动（coal 还没有上一拍基线），或未归入独立组：先不重复分摊功耗
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, gtime.get(a["key"], 0.0)
             a["cpu_w"] = a["gpu_w"] = 0.0
             a["power_total_w"] = a["power_share"] = a["energy_wh"] = None
-            a["in_group"] = True
             continue
         else:       # 读不到 coalition：CPU 用 rusage 的能耗比例，GPU 按占用时间
             g = gtime.get(a["key"], 0.0)
