@@ -276,7 +276,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="power">功耗</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
   <div class="tablewrap">
   <table id="appTable">
     <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:66px"><col style="width:74px"><col style="width:104px"><col style="width:84px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
@@ -311,7 +311,7 @@ const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d
 const hist = new Map();
 const appByName = new Map();
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
-const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
+const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.sched_wait || 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
 const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
   `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
