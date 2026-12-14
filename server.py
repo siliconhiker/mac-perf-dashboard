@@ -169,6 +169,41 @@ def read_pmu(interval):
     return out or None
 
 
+# 每个 App 的累计能耗（Wh），从看板启动或 App 第一次出现时开始累加，看板重启后清零
+energy_wh, energy_since = {}, time.time()
+
+
+def _recent_power(sec):
+    """功耗分解最近 sec 秒的平均：整机（PSTR）和 GPU 电源轨，W。"""
+    t1 = time.time()
+    ti, gi = power.COLS.index("total"), power.COLS.index("gpu")
+    with power.lock:
+        rows = [r for r in power.history if r[0] >= t1 - sec]
+    avg = lambda i: (sum(r[i] for r in rows if r[i] is not None) / max(1, sum(r[i] is not None for r in rows))) if rows else None
+    return avg(ti), avg(gi)
+
+
+def app_power(apps, interval):
+    """给每个 App 加上 GPU 占用、功耗和累计能耗。
+
+    功耗 = CPU 部分 + GPU 部分：
+    - CPU：内核给这个 App 的进程记的能耗（XNU 的 recount 记账，按芯片能耗模型，不是实测）
+    - GPU：实测的 GPU 电源轨功率，按各进程占 GPU 时间的比例分给它（GPU 空闲时的底数也一起分掉）
+    占整机 = 功耗 ÷ 同一时段整机 PSTR。累计能耗把每个采样周期的功耗乘以周期长度加起来。
+    """
+    gpu = attrib.recent_gpu(interval)
+    gsum = sum(gpu.values())
+    total_w, gpu_w = _recent_power(interval)
+    for a in apps:
+        g = gpu.get(a["key"], 0.0) + (gpu.get(a["name"], 0.0) if a["name"] != a["key"] else 0.0)
+        a["gpu_pct"] = g
+        a["gpu_w"] = gpu_w * g / gsum if gpu_w and gsum > 0 else 0.0
+        a["power_total_w"] = a["power_w"] + a["gpu_w"]
+        a["power_share"] = a["power_total_w"] / total_w if total_w else None
+        energy_wh[a["name"]] = energy_wh.get(a["name"], 0.0) + a["power_total_w"] * interval / 3600
+        a["energy_wh"] = energy_wh[a["name"]]
+
+
 def loop(interval):
     global latest
     sampler = collector.Sampler()
@@ -185,6 +220,7 @@ def loop(interval):
             snap["clamp"] = clamp
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
+            app_power(snap["apps"], interval)    # 在截断之前算，累计能耗才不漏掉排在后面的 App
             # 列表按 CPU 排好了。在 P 核上唤醒多的 App 的 CPU 占用不一定高，单独保留前 20 个，免得被截掉
             wakers = {id(a) for a in sorted(snap["apps"], key=lambda a: -a["p_wakeups_s"])[:20] if a["p_wakeups_s"] >= 0.5}
             kept = [a for a in snap["apps"] if a["cpu_pct"] >= 0.05 or a["mem_gb"] >= 0.1 or id(a) in wakers]
@@ -211,6 +247,7 @@ def loop(interval):
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
             snap["interval"] = interval
+            snap["energy_since"] = energy_since
             snap["verdicts"] = verdict_help()
             snap["ready"] = True
             with lock:

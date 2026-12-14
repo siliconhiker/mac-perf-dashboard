@@ -270,21 +270,21 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 </details>
 
 <details class="mod" id="mod-apps" open>
-  <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、内存、唤醒和判定</span></summary>
+  <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="power">功耗</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
   <div class="tablewrap">
   <table id="appTable">
-    <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:60px"><col style="width:60px"><col style="width:78px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
+    <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:66px"><col style="width:104px"><col style="width:84px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="ipcp">IPC P</th><th data-help="ipce">IPC E</th><th data-help="ghz">等效 GHz</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th data-help="wake">P 核唤醒/秒</th><th class="l" data-help="why">依据</th>
+      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th data-help="wake">P 核唤醒/秒</th><th class="l" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。IPC 来自内核给每个进程记的指令数与周期数，不需要 sudo；它只说明流水线效率，分不清停顿来自 cache、TLB 还是分支。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 CPU（内核按模型记的账）加 GPU（实测的 GPU 轨按占用分摊），不含屏幕、内存等整机部分；“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
 </section>
 </details>
 
@@ -307,7 +307,11 @@ const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d
 const hist = new Map();
 const appByName = new Map();
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
-const SORTS = {cpu: a => a.cpu_pct, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
+const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
+// 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
+const pwCell = a => a.power_total_w == null ? '<span class="dim">–</span>' :
+  `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
+const energyCell = wh => wh == null ? '<span class="dim">–</span>' : wh < 1 ? (1000 * wh).toFixed(0) + ' mWh' : wh.toFixed(2) + ' Wh';
 let sortKey = localStorage.getItem('sortKey'), lastSnap = null;
 if (!SORTS[sortKey]) sortKey = 'cpu';
 let period = 5000;
@@ -422,8 +426,9 @@ function render(s){
       <td class="l"><span class="chip" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
-      <td class="num">${f(a.ipc_p,2)}</td><td class="num">${f(a.ipc_e,2)}</td>
-      <td class="num">${f(a.ghz,2)}</td>
+      <td class="num">${a.gpu_pct >= 0.5 ? a.gpu_pct.toFixed(0) + '%' : '<span class="dim">–</span>'}</td>
+      <td class="num" title="CPU ${(a.power_w || 0).toFixed(2)} W（内核按模型记的账）+ GPU ${(a.gpu_w || 0).toFixed(2)} W（实测 GPU 轨按占用分摊）">${pwCell(a)}</td>
+      <td class="num">${energyCell(a.energy_wh)}</td>
       <td class="num">${a.mem_gb.toFixed(2)} GB</td>
       <td class="num">${(100*a.sched_wait).toFixed(0)}%</td>
       <td class="num wk" title="${a.wake_proc ? esc(a.wake_proc) + ' 最多，约 ' + a.wake_proc_s.toFixed(0) + ' 次/秒' : ''}">${a.p_wakeups_s >= 0.5 ? a.p_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}<small>共 ${a.wakeups_s.toFixed(0)}</small></td>
@@ -720,6 +725,9 @@ const HELP = {
   verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
+  gpu: ['GPU', '<p>这个 App 的进程占 GPU 时间的比例，最近一个采样周期的平均。来自 GPU 驱动给每个客户端记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
+  power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分 + GPU 部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p><b>CPU 部分</b>是内核给它的进程记的能耗：每次线程切换时，按跑了多少周期、在 P 核还是 E 核、什么频率，按芯片的能耗模型记一笔（XNU 内核的 recount 记账），不是实测。<b>GPU 部分</b>是实测的 GPU 电源轨功率，按各进程占 GPU 时间的比例分给它，GPU 空闲时的底数也一起分掉。</p><p>不含屏幕、内存、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少。</p>'],
+  energy: ['累计能耗', () => `<p>把这个 App 每个采样周期的功耗乘以周期长度加起来，从 ${(lastSnap && lastSnap.energy_since) ? new Date(lastSnap.energy_since * 1000).toLocaleString([], {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '看板启动'} 起算（看板启动时，或者 App 第一次出现时）。看板重启后清零。</p><p>参考：这台 MacBook Air 的电池满电约 54 Wh。</p>`],
   spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
   ipcp: ['IPC P', () => `在 P 核上每个时钟周期平均退休多少条指令 = P 核上的指令数 ÷ P 核上的周期数。${chipNum('ipcWidth', 'P') ? `这款芯片的 P 核最多每周期 ${chipNum('ipcWidth', 'P')} 条。` : ''}显示“–”表示这个采样窗口里它没上过 P 核。`],
   ipce: ['IPC E', () => `在 E 核上每个时钟周期平均退休多少条指令。${chipNum('ipcWidth', 'E') ? `这款芯片的 E 核最多每周期 ${chipNum('ipcWidth', 'E')} 条，所以` : 'E 核比 P 核窄，所以'}它和 IPC P 不能直接比大小。`],

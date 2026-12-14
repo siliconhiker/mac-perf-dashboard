@@ -106,6 +106,17 @@ def record_cpu(ts, apps, unattributed):
             cpu_hist.popleft()
 
 
+def recent_gpu(sec):
+    """最近 sec 秒里各进程占 GPU 时间的平均比例（%），按名字。"""
+    t1 = time.time()
+    with lock:
+        rows = [r for ts, r in gpu_hist if ts >= t1 - sec]
+    acc = collections.Counter()
+    for r in rows:
+        acc.update(r)
+    return {k: v / len(rows) for k, v in acc.items()} if rows else {}
+
+
 def _means(hist, t0, t1):
     rows = [r for ts, r in hist if t0 <= ts < t1]
     if not rows:
