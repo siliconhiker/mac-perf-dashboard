@@ -1,7 +1,7 @@
 """把实测的 P 核、E 核、CPU 缓存、GPU 电源轨功率分到各个 App（和系统进程）头上。
 
 每一路电源轨 = 底数 + 动态部分：
-- 五路：P 核、E 核、CPU 缓存（PP7b）、GPU、内存（PP2b + PP4b + PP9b）
+- 四路：P 核、E 核、CPU 缓存（PP7b）、GPU
 - 底数：这一簇不干活也在耗的电（漏电、时钟、保持电压），关掉哪个 App 都省不下来，单独成一行
 - 动态部分 = 实测功率 − 底数，按模型比例分：
   CPU（P 核 + E 核 + 缓存三路的动态部分合在一起）× 这个应用组的 CPU 模型能耗 ÷ 全部 CPU 模型能耗
@@ -31,11 +31,10 @@ import dailylog
 import power
 
 WINDOW = 1800
-FLOOR_DEFAULT = {"cpu_p": 0.03, "cpu_e": 0.03, "sram": 0.015, "gpu": 0.0, "dram": 0.06}  # 什么历史都没有时用（M5 空闲的量级）
-RAILS = ("cpu_p", "cpu_e", "sram", "gpu", "dram")
+FLOOR_DEFAULT = {"cpu_p": 0.03, "cpu_e": 0.03, "sram": 0.015, "gpu": 0.0}  # 什么历史都没有时用（M5 空闲的量级）
+RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
 # 日志里判断“这一簇闲”用的量：平均同时有几个核在跑；缓存跟着两个簇一起走；GPU 用忙碌比例
-BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",),
-           "dram": ("mem_rd", "mem_wr")}                 # 内存按读写带宽（GB/s）挑最闲的分钟，这两项在日志的 power 里
+BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",)}
 SYSTEM_ROWS = 8                                            # 表里最多列几个系统进程
 energy_wh, energy_since = {}, time.time()                  # 每个 App 的累计能耗，看板重启后清零
 _floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": "default"}
@@ -57,9 +56,8 @@ def _floors_from_log():
         return None
     out = {}
     for rail, xs in BUSY_OF.items():
-        src = "power" if rail == "dram" else "thermal"
-        pts = [(sum(r[src].get(x) or 0 for x in xs), r["power"][rail]) for r in rows
-               if r["power"].get(rail) is not None and all(r[src].get(x) is not None for x in xs)]
+        pts = [(sum(r["thermal"].get(x) or 0 for x in xs), r["power"][rail]) for r in rows
+               if r["power"].get(rail) is not None and all(r["thermal"].get(x) is not None for x in xs)]
         if len(pts) < 100:
             continue
         pts.sort()
@@ -69,7 +67,7 @@ def _floors_from_log():
 
 
 def _floors():
-    """五路的底数（W）。日志算的每小时更新，否则每分钟按最近 30 分钟更新。"""
+    """四路的底数（W）。日志算的每小时更新，否则每分钟按最近 30 分钟更新。"""
     now = time.time()
     age = now - _floor_cache["ts"]
     if age < 60 or (_floor_cache["src"] == "log" and age < 3600):
@@ -130,7 +128,6 @@ def split(snap, interval):
     gtime = attrib.recent_gpu(interval) if not coal else {}
     gsum = sum(gtime.values())
     m_sum = sum(a.get("power_w") or 0.0 for a in apps)
-    dyn_cg = dyn_cpu + dyn["gpu"]
     tot = 0.0
     for a in apps:
         c = coal.get(a["key"]) if coal else None
@@ -142,7 +139,7 @@ def split(snap, interval):
             a["gpu_w"] = dyn["gpu"] * c["gpu_model_w"] / den_gpu if den_gpu > 0 else 0.0
         elif coal:  # 这个进程不是自己一组（比如终端里起的 python），它的能耗已经记在启动它的那个应用组里，不重复分
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, gtime.get(a["key"], 0.0)
-            a["cpu_w"] = a["gpu_w"] = a["mem_w"] = 0.0
+            a["cpu_w"] = a["gpu_w"] = 0.0
             a["power_total_w"] = a["power_share"] = a["energy_wh"] = None
             a["in_group"] = True
             continue
@@ -152,10 +149,7 @@ def split(snap, interval):
             den = max(w["m_cpu"] or 0.0, m_sum)
             a["cpu_w"] = dyn_cpu * (a.get("power_w") or 0.0) / den if den > 0 else 0.0
             a["gpu_w"] = dyn["gpu"] * g / gsum if gsum > 0 else 0.0
-        # 内存：没有按进程的带宽计数，按这个应用组分到的 CPU + GPU（含 ANE）动态功耗的比例分。
-        # 干活多的组通常读写内存也多；GPU、ANE 每瓦用的带宽比 CPU 多，所以这只是近似。
-        a["mem_w"] = dyn["dram"] * (a["cpu_w"] + a["gpu_w"]) / dyn_cg if dyn_cg > 0 else 0.0
-        a["power_total_w"] = a["cpu_w"] + a["gpu_w"] + a["mem_w"]
+        a["power_total_w"] = a["cpu_w"] + a["gpu_w"]
         a["power_share"] = a["power_total_w"] / w["total"] if w["total"] else None
         energy_wh[a["name"]] = energy_wh.get(a["name"], 0.0) + a["power_total_w"] * interval / 3600
         a["energy_wh"] = energy_wh[a["name"]]
