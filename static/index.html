@@ -227,8 +227,8 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
-      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。括号里是占本机微基准实测最高 IPC 的比例（P 核 10.0，E 核 5.96，都是 nop 测试；见 docs/power.md）">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
-      <dt data-tip="E 簇平均频率 / IPC，口径同上">E 核 频率 / IPC</dt><dd class="num"><span id="ovEghz">–</span> / <span id="ovEipc">–</span></dd>
+      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。括号里是流水线宽度利用率：IPC ÷ 本机实测峰值 IPC（空指令 nop 测试，P 核 10.0、E 核 5.96，约等于每周期能发射、退休的指令数）。100% 是理论上限，真实代码达不到；纯整数加法的上限是 P 7.71、E 3.98，可作参考。P、E 分母不同，两个百分比不能互相比。见 docs/power.md">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
+      <dt data-tip="E 簇平均频率 / IPC，括号里的流水线宽度利用率口径同上（分母 5.96）">E 核 频率 / IPC</dt><dd class="num"><span id="ovEghz">–</span> / <span id="ovEipc">–</span></dd>
       <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
     </dl>
   </section>
@@ -423,7 +423,7 @@ function render(s){
   const ipc = sys.ipc || {};
   // 后面的百分比：占本机微基准实测最高 IPC 的比例（芯片配置的 peaks，来源见 docs/power.md）
   const pk = (typeof PW !== 'undefined' && prof('peaks')) || {};
-  const ipcTxt = (x, peak) => x == null ? '–' : x.toFixed(2) + (peak ? ` (${(100 * x / peak).toFixed(0)}%)` : '');
+  const ipcTxt = (x, peak) => x == null ? '–' : x.toFixed(2) + (peak ? ` (宽度 ${(100 * x / peak).toFixed(0)}%)` : '');
   $('ovPipc').textContent = ipcTxt(ipc.P, pk.ipcP);
   $('ovEipc').textContent = ipcTxt(ipc.E, pk.ipcE);
 
