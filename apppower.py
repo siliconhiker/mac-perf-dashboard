@@ -23,6 +23,7 @@ import glob
 import gzip
 import json
 import os
+import threading
 import time
 
 import attrib
@@ -38,6 +39,8 @@ RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
 BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",)}
 SYSTEM_ROWS = 8                                            # 表里最多列几个系统进程
 energy_wh, energy_since = {}, time.time()                  # 每个 App 的累计能耗，看板重启后清零
+# 每次 split 的逐 App 功耗，给 dailylog 每分钟取平均：(时间, {名字: (CPU W, GPU W, ANE W)}, {底数各路 W}, 未列出 W, 四路实测 W)
+hist, hist_lock = [], threading.Lock()
 _floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": "default"}
 _coal = coalition.Sampler()
 
@@ -168,6 +171,16 @@ def split(snap, interval):
         tot += a["power_total_w"]
     rails = sum(w[k] or 0.0 for k in RAILS)
     floor = sum(min(fl[k], w[k] or 0.0) for k in RAILS)
+    per = {}
+    for a in apps:
+        if a.get("power_total_w") is None:
+            continue
+        ane = a.get("ane_share_w") or 0.0
+        c, g, n = per.get(a["name"], (0.0, 0.0, 0.0))
+        per[a["name"]] = (c + a["cpu_w"] - ane, g + a["gpu_w"], n + ane)   # cpu_w 里含 ANE，这里拆开记
+    with hist_lock:
+        hist.append((time.time(), per, {k: min(fl[k], w[k] or 0.0) for k in RAILS}, max(0.0, rails - floor - tot), rails))
+        del hist[:-40]
     snap["power_split"] = {
         "rails_w": rails, "floor_w": floor, "floors": fl, "floor_src": _floor_cache["src"], "listed_w": tot,
         "other_w": max(0.0, rails - floor - tot),      # 没列出来的系统进程、内核、一闪而过的进程

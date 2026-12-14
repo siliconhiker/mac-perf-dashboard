@@ -10,6 +10,11 @@
   用 ps 读，所有账户的进程都有（WindowServer、内核、系统服务也在），只记 ≥ 0.5 的
 - sys：cpu 里哪些名字属于系统账户（不是当前用户的进程）
 - gpu：这一分钟各进程占 GPU 时间的比例（%），来自 attrib 的逐进程 GPU 时间
+- app_w：这一分钟各 App 分到的功耗 {名字: [CPU, GPU, ANE]}（W），和看板 App 表同一算法（apppower.split），
+  只记三项合计 ≥ 0.05 W 的。按应用组（coalition）合并，系统进程也在
+- app_base：同一算法里的底数 {cpu_p, cpu_e, sram, gpu, sum}（W），other 是四路扣掉底数和已列出 App 后剩下的
+  （没列出来的系统进程、内核、一闪而过的进程），small 是低于 0.05 W 没记进 app_w 的 App 合计，rails 是算法用的四路实测
+  （P 核、E 核、CPU 缓存、GPU，和 power 里同名列的窗口略有不同）。app_w 合计 + sum + small + other ≈ rails
 
 两行之间隔了很久（比如合盖睡眠），用前后两行的 batt.wh 相减就是这段时间掉的电。
 
@@ -123,6 +128,36 @@ def _gpu(t0, t1):
     return {k: round(v / len(rows), 1) for k, v in acc.most_common() if v / len(rows) >= 0.5} if rows else {}
 
 
+MIN_APP_W = 0.05
+
+
+def _apps(t0, t1):
+    """这一分钟 apppower.split 各次结果的平均。某次没出现的 App 当 0。"""
+    import apppower         # 放在这里导入：apppower 也导入了本模块
+    with apppower.hist_lock:
+        rows = [r for r in apppower.hist if t0 <= r[0] < t1]
+    if not rows:
+        return {}, {}
+    n = len(rows)
+    acc = collections.defaultdict(lambda: [0.0, 0.0, 0.0])
+    base, other, rails = collections.Counter(), 0.0, 0.0
+    for _, per, fl, oth, rl in rows:
+        for name, v in per.items():
+            for i in range(3):
+                acc[name][i] += v[i]
+        base.update(fl)
+        other += oth
+        rails += rl
+    apps = {k: [round(x / n, 3) for x in v] for k, v in sorted(acc.items(), key=lambda kv: -sum(kv[1])) if sum(v) / n >= MIN_APP_W}
+    b = {k: round(v / n, 3) for k, v in base.items()}
+    b["sum"] = round(sum(base.values()) / n, 3)
+    b["other"] = round(other / n, 3)
+    b["small"] = round(sum(sum(v) for v in acc.values()) / n - sum(sum(v) for v in apps.values()), 3)
+    b["rails"] = round(rails / n, 3)
+    b["n"] = n
+    return apps, b
+
+
 def _tidy(today):
     for p in glob.glob(os.path.join(DIR, "*.jsonl")):
         if os.path.basename(p)[:10] < today:
@@ -148,6 +183,7 @@ def _loop():
             cpu, sys_names = _cpu(dt)
             rec = {"ts": round(t), "dt": round(dt), "power": _power(t - 60, t), "thermal": _thermal(t - 60, t),
                    "batt": thermal.battery(), "cpu": cpu, "sys": sys_names, "gpu": _gpu(t - 60, t)}
+            rec["app_w"], rec["app_base"] = _apps(t - 60, t)
             today = datetime.date.today().isoformat()
             if today != day:
                 _tidy(today)
