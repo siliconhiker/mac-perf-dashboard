@@ -333,6 +333,12 @@ static double now(void) {
     return tv.tv_sec + tv.tv_usec / 1e6;
 }
 
+// 睡到时刻 t（gettimeofday 的秒）。采样按固定时刻排，不用“睡 interval 秒”，否则每轮读数花的时间会累加，点距越拉越长
+static void sleep_until(double t) {
+    double s = t - now();
+    if (s > 0) usleep((useconds_t)(s * 1e6));
+}
+
 static const char *cstr(CFStringRef s, char *buf, size_t n) {
     if (!s || !CFStringGetCString(s, buf, n, kCFStringEncodingUTF8)) buf[0] = 0;
     return buf;
@@ -407,17 +413,22 @@ int main(int argc, char **argv) {
     if (pmp_want) pmp_sub = IOReportCreateSubscription(NULL, pmp_want, &pmp_subbed, 0, NULL);
     CFDictionaryRef pmp_prev = pmp_sub ? IOReportCreateSamples(pmp_sub, pmp_subbed, NULL) : NULL;
     bw_init();
-    double t_prev = now();
+    double t_prev = now(), t_sched = t_prev;
     for (;;) {
-        // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均
-        double t_end = t_prev + interval, usb_sum = 0;
+        // SMC 的功率键是瞬时值，负载一抖就差出几瓦，所以周期内每秒读一次，报平均。
+        // 读的时刻按 t_sched 往后排（每秒一次，第 interval 秒报），这样 5 秒就是 5 秒；
+        // 以前每次睡满 1 秒再读，读数本身的耗时累加起来，实际每 5.5 秒才出一个点
+        double t_end = t_sched + interval, tick = t_sched, usb_sum = 0;
         int usb_n = 0;
         do {
-            usleep(1000000);
+            tick = tick + 1.0 < t_end ? tick + 1.0 : t_end;
+            sleep_until(tick);
             smc_accumulate();
             usb_sum += usb_out_watts();
             usb_n++;
-        } while (now() + 0.5 < t_end);
+        } while (tick < t_end);
+        t_sched = t_end;
+        if (now() - t_sched > interval) t_sched = now();     // 睡眠醒来或卡住过：从现在重新排，不补点
         if (getppid() == 1) break;      // 启动它的 server.py 已经退出
 
         double t = now();

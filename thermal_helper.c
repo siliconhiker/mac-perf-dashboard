@@ -186,10 +186,14 @@ int main(int argc, char **argv) {
     hid_gpu_init();
 
     CFDictionaryRef prev = sub ? IOReportCreateSamples(sub, subbed, NULL) : NULL;
-    double t_prev = now();
+    double t_prev = now(), t_sched = t_prev;
     setvbuf(stdout, NULL, _IOLBF, 0);
     for (;;) {
-        usleep((useconds_t)(interval * 1e6));
+        // 按固定时刻排，不累加每轮的耗时（以前睡满 interval 再读，实际每 5.1 秒一个点）
+        t_sched += interval;
+        double s = t_sched - now();
+        if (s > 0) usleep((useconds_t)(s * 1e6));
+        if (now() - t_sched > interval) t_sched = now();     // 睡眠醒来或卡住过：从现在重新排
         if (getppid() == 1) break;      // 启动它的 server.py 已经退出
 
         double t = now();

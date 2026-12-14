@@ -320,7 +320,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。间隔越短看得越细，后端开销也越大；跳变归因和每分钟日志里各 App 的 CPU、GPU 也用这一份。选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
     <colgroup><col style="width:190px"><col style="width:84px"><col style="width:150px"><col style="width:90px"><col style="width:60px"><col style="width:70px"><col style="width:100px"><col style="width:80px"><col style="width:54px"><col style="width:80px"><col style="width:56px"><col style="width:54px"><col style="width:92px"><col></colgroup>
@@ -478,7 +478,8 @@ function render(s){
   const seen = new Set();
   const fresh = s !== lastSnap;      // 只是换排序重画时，不往走势里重复记点
   lastSnap = s;
-  period = Math.max(1000, s.dt * 1000);
+  // 后端按固定时刻出新一份（见 server.py 的 loop）；页面最多每 5 秒问一次，有新的才重画，出来后几秒内就能看到
+  period = Math.max(1000, Math.min(5000, (s.interval || s.dt) * 1000));
   cfgInterval = s.interval || cfgInterval;
   $('sparkTh').textContent = '近 ' + secs() + ' 分钟';   // 60 个点 × 每点 N 秒 = N 分钟
   for (const a of s.apps){
@@ -848,8 +849,8 @@ function showHelp(th){
   sel.addEventListener('change', async () => {
     try {
       const d = await (await fetch('/api/interval?s=' + sel.value)).json();
-      cfgInterval = d.interval; period = Math.max(1000, d.interval * 1000);
-      $('status').textContent = `已改成每 ${d.interval} 秒采样，下一轮起生效`;
+      cfgInterval = d.interval; period = Math.max(1000, Math.min(5000, d.interval * 1000));
+      $('status').textContent = `已改成每 ${d.interval} 秒采样，${d.interval} 秒内出第一份`;
     } catch (e) {}
   });
 })();
@@ -867,7 +868,10 @@ document.addEventListener('mouseover', e => {
   const el = e.target.closest && e.target.closest('[data-tip]'), tip = $('tip');
   if (!el) return;
   tip.className = '';
-  tip.innerHTML = `<h4>${esc(el.textContent.trim())}</h4><p style="margin:0">${esc(el.dataset.tip)}</p>`;
+  // 标题用元素自己的文字；里面有下拉框的话只取当前选中的值（textContent 会把所有选项拼在一起）
+  const cl = el.cloneNode(true), sels = el.querySelectorAll('select');
+  cl.querySelectorAll('select').forEach((x, i) => x.replaceWith(sels[i].value));
+  tip.innerHTML = `<h4>${esc(cl.textContent.replace(/\s+/g, ' ').trim())}</h4><p style="margin:0">${esc(el.dataset.tip)}</p>`;
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect(), b = el.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(b.left, window.innerWidth - r.width - 12)) + 'px';
@@ -1762,7 +1766,10 @@ async function pwTick(){
 (async function pwLoop(){ await pwTick(); setTimeout(pwLoop, PW.interval * 1000); })();
 
 async function tick(){
-  try { render(await (await fetch('/api/snapshot')).json()); }
+  try {
+    const s = await (await fetch('/api/snapshot')).json();
+    if (!lastSnap || s.ts !== lastSnap.ts || s.ready !== lastSnap.ready) render(s);     // 和上次同一份就不重画，走势里也不重复记点
+  }
   catch (e) { $('status').textContent = '后端没有响应'; }
 }
 (async function loop(){ await tick(); setTimeout(loop, period); })();

@@ -171,7 +171,10 @@ def read_pmu(interval):
 
 SETTINGS_FILE = os.path.join(ROOT, "run", "settings.json")
 APP_INTERVAL = {"s": 30.0}          # App 表的采样间隔（秒），页面上可以改，存在 run/settings.json
-INTERVAL_CHOICES = (5, 10, 15, 30, 60, 120)
+# 都能整除 60：每分钟日志里各 App 的数是这一分钟里几次采样的平均，间隔整除 60 且对齐到整点后，
+# 每分钟正好 60/间隔 次，不会有哪一分钟一次都没有（原来的 120 秒会让一半的分钟空着）
+INTERVAL_CHOICES = (5, 10, 15, 30, 60)
+IV_CHANGED = threading.Event()      # 页面改了间隔：打断当前这一轮的等待，马上按新间隔排下一次
 
 
 def _save_settings():
@@ -189,18 +192,30 @@ def loop(interval):
     sampler.sample()
     first = True
     while True:
-        # 启动后的第一份数据只等 3 秒，免得页面空着等一整个窗口；之后按设定的间隔
-        interval = APP_INTERVAL["s"]        # 页面改了间隔，下一轮起生效
-        time.sleep(min(3.0, interval) if first else interval)
-        first = False
+        # 启动后的第一份数据只等 3 秒，免得页面空着等一整个窗口。之后按固定的时刻采：间隔的整数倍再错开半个间隔
+        # （30 秒就是每分钟的 :15、:45），不随每次采样花的时间往后漂，也离每分钟日志在整分写的那一刻最远。
+        # 页面改了间隔会 set IV_CHANGED，这里马上醒来按新间隔重新排
+        interval = APP_INTERVAL["s"]
+        if first:
+            time.sleep(min(3.0, interval))
+            first = False
+        else:
+            while True:
+                interval = APP_INTERVAL["s"]
+                half = interval / 2
+                nxt = (int((time.time() - half) // interval) + 1) * interval + half
+                if not IV_CHANGED.wait(max(0.0, nxt - time.time())):
+                    break
+                IV_CHANGED.clear()
         try:
             snap = sampler.sample()
+            dt = snap.get("dt") or interval      # 这一份实际覆盖的秒数（改间隔后的第一份会短一些），功耗分摊和累计能耗按它算
             pressure = snap["system"]["mem"]["pressure_level"]
             clamp = thermal.clamp()
             snap["clamp"] = clamp
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
-            apppower.split(snap, interval)       # 在截断之前算，累计能耗才不漏掉排在后面的 App
+            apppower.split(snap, dt)       # 在截断之前算，累计能耗才不漏掉排在后面的 App
             # 页面能按下面这些指标排序。每个指标都从全部 App 里取前 60，合在一起发给页面（按 CPU 的原顺序），
             # 这样不管选哪种排序，看到的都是全部 App 里这一项最高的，不会因为 CPU 低被提前截掉
             keep, shown = set(), set()       # shown：任一种排序下排进前 35、页面可能显示的行，只给这些查说明
@@ -230,7 +245,7 @@ def loop(interval):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
                 attrib.display[key] = app["name"]
             attrib.record(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
-            snap["pmu"] = read_pmu(interval)
+            snap["pmu"] = read_pmu(dt)
             snap["hw"] = collector.HW
             snap["interval"] = interval
             snap["verdicts"] = verdict_help()
@@ -301,6 +316,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 APP_INTERVAL["s"] = v
                 _save_settings()
+                IV_CHANGED.set()
             body = json.dumps({"interval": APP_INTERVAL["s"], "choices": INTERVAL_CHOICES}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/minutes"):
@@ -376,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--interval", type=float, default=None, help="App 表的采样间隔（秒）。不给就用页面上上次选的（run/settings.json），再没有就是 30")
+    ap.add_argument("--interval", type=float, default=None, help="App 表的采样间隔（秒），5、10、15、30、60 之一（别的数取不超过它的最近一档）。不给就用页面上上次选的（run/settings.json），再没有就是 30")
     ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
     # 5 秒一个点的曲线只在内存里；重启后较早的部分从每分钟日志读（dailylog.MINUTES）。
@@ -395,6 +411,8 @@ if __name__ == "__main__":
                 APP_INTERVAL["s"] = float(json.load(f).get("interval") or 30.0)
         except (OSError, ValueError):
             pass
+    if APP_INTERVAL["s"] not in INTERVAL_CHOICES:     # 旧设置里的 120、或命令行给了别的数：取不超过它的最近一档
+        APP_INTERVAL["s"] = float(max([c for c in INTERVAL_CHOICES if c <= APP_INTERVAL["s"]] or [INTERVAL_CHOICES[0]]))
     threading.Thread(target=loop, args=(APP_INTERVAL["s"],), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

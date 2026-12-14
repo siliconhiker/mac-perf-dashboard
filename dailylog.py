@@ -48,6 +48,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(ROOT, "run", "daily")
 KEEP_DAYS = 30
 MIN_CPU = 0.5
+LEGACY_SPACING = 5.5        # 2026-12-14 之前 power_helper 的实际点距（秒），见 minutes_payload
 MINUTES = collections.deque(maxlen=8 * 1440 + 60)      # 最近 7 天的每分钟记录（瘦身版），看板读
 min_lock = threading.Lock()
 SLIM = ("ts", "dt", "power", "thermal", "gpu", "app_cpu")
@@ -113,8 +114,14 @@ def _mean_rows(rows, cols, skip=("ts",)):
 def _power(t0, t1):
     with power.lock:
         rows = [r for r in power.history if t0 <= r[0] < t1]
+        prev = [r[0] for r in power.history if r[0] < t0][-1:]
     d = _mean_rows(rows, power.COLS)
     d["n"] = len(rows)
+    # 这一分钟醒着的秒数：每个点覆盖它和上一个点之间的那段，超过两个采样间隔的空档（睡眠）不算
+    iv = power.state.get("interval") or 5
+    ts = prev + [r[0] for r in rows]
+    gaps = [b - a for a, b in zip(ts, ts[1:])] + ([] if prev or not rows else [iv])
+    d["sec"] = round(min(t1 - t0, sum(g if g <= 2 * iv else iv for g in gaps)), 1)
     return d
 
 
@@ -221,7 +228,7 @@ def _load_recent(days=7):
 
 def minutes_payload(since=0.0):
     """MINUTES 里 since 之后的行，按 power.COLS、thermal.COLS 的列序排成数组，末尾加一列权重（这一分钟醒着的秒数）。
-    权重 = 这一分钟的功率采样个数 × 采样间隔（最多 60），醒来、睡下、重启那一分钟只算有数的那几秒。"""
+    权重 = 这一分钟醒着的秒数（power.sec），醒来、睡下、重启那一分钟只算有数的那几秒。"""
     iv = power.state.get("interval") or 5
     p_rows, t_rows = [], []
     with min_lock:
@@ -230,7 +237,13 @@ def minutes_payload(since=0.0):
         pw, th = r.get("power") or {}, r.get("thermal") or {}
         if pw.get("total") is None:
             continue
-        w = min(60.0, (pw.get("n") or 0) * iv) or min(60.0, r.get("dt") or 60)
+        # 权重：这一分钟醒着的秒数。2026-12-14 起记在 power.sec；更早的行只有点数，那时 power_helper 实际每 5.5 秒
+        # 出一个点（每秒读数的耗时累加），按 5.5 秒折算，否则整分钟只算出 55 秒，曲线上一分钟一个缝、醒着时长也少算一成
+        w = pw.get("sec")
+        if not w:
+            # 点距在 5.4–5.6 秒之间晃，一分钟有时 11 个点有时 10 个：差不到 2 个点就当整分钟都醒着
+            span, got = min(60.0, r.get("dt") or 60), (pw.get("n") or 0) * LEGACY_SPACING
+            w = span if got >= span - 2 * LEGACY_SPACING else got or span
         p_rows.append([r["ts"]] + [pw.get(k) for k in power.COLS[1:]] + [w])
         t_rows.append([r["ts"]] + [th.get(k) for k in thermal.COLS[1:]] + [w])
     return {"pcols": power.COLS, "tcols": thermal.COLS, "p": p_rows, "t": t_rows}
