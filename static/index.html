@@ -80,6 +80,7 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 .sortbar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
 .sortbar button{font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}
 .sortbar button.on{color:var(--text);background:var(--track);font-weight:600}
+.sortbar .ivsel{margin-left:auto}.sortbar select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 4px}
 .wk small{color:var(--muted);font-size:11px;margin-left:4px}
 #appTable td:first-child{overflow:hidden;text-overflow:ellipsis}
 #appTable .why{max-width:none}
@@ -309,7 +310,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。间隔越短看得越细，后端开销也越大；跳变归因和每分钟日志里各 App 的 CPU、GPU 也用这一份。选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
     <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:66px"><col style="width:74px"><col style="width:104px"><col style="width:84px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
@@ -809,6 +810,21 @@ function showHelp(th){
   tip.style.left = Math.max(8, Math.min(b.left, window.innerWidth - r.width - 12)) + 'px';
   tip.style.top = (b.bottom + 8 + r.height > window.innerHeight ? Math.max(8, b.top - r.height - 8) : b.bottom + 8) + 'px';
 }
+// App 采样间隔：从后端读当前值和可选值，改了马上生效（下一轮采样起），页面轮询也跟着改
+(async function(){
+  const sel = $('appIv');
+  try {
+    const d = await (await fetch('/api/interval')).json();
+    sel.innerHTML = d.choices.map(v => `<option value="${v}"${v === d.interval ? ' selected' : ''}>${v}</option>`).join('');
+  } catch (e) { sel.closest('.ivsel').hidden = true; return; }
+  sel.addEventListener('change', async () => {
+    try {
+      const d = await (await fetch('/api/interval?s=' + sel.value)).json();
+      cfgInterval = d.interval; period = Math.max(1000, d.interval * 1000);
+      $('status').textContent = `已改成每 ${d.interval} 秒采样，下一轮起生效`;
+    } catch (e) {}
+  });
+})();
 $('sortbar').querySelectorAll('button').forEach(b => {
   b.classList.toggle('on', b.dataset.sort === sortKey);
   b.onclick = () => {
@@ -1572,16 +1588,17 @@ async function pwCompare(b0, b1, a0, a1){
     `<div>${tbl(['功耗分解的各块（W）', '基线', '对比', '变化'], parts.map(p => `<tr><td><b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${p.col})"></b>${p.name}</td><td class="num">${p.b.toFixed(2)}</td><td class="num">${p.a.toFixed(2)}</td><td class="num ${cls(p.d)}">${fmt(p.d)}</td></tr>`).join(''))}</div>` +
     `<div>${tbl(['GPU 时间（App）', '基线', '对比', '变化'], procRows(d.gpu.items, d.gpu.n))}</div>` +
     `<div>${tbl(['CPU（App）', '基线', '对比', '变化'], procRows(d.cpu.items, d.cpu.n))}</div></div>` +
-    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个 App 干活的时间占比，读自内核给每个应用组记的累计 GPU 时间（和 App 表同一来源），每 5 秒一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
+    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个 App 干活的时间占比，就是 App 表的 GPU 列（内核给每个应用组记的累计 GPU 时间），和 CPU 一起按 App 表的采样间隔记一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
   $('pwAttribClose').onclick = e => { e.preventDefault(); PW.sel = null; box.hidden = true; pwDraw(); };
 }
 
-// 在曲线上按住鼠标拖出一段：松开后和它前面同样长的一段比（短于 1 分钟当作单击，不比较）
+// 在曲线上按住鼠标拖出一段：松开后和它前面同样长的一段比（短于 1 分钟不比较：几乎没动是单击，拖了一段就提示太短）
 (function(){
   const svg = $('pwChart');
   const tAt = ev => { const V = PW.view, box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * V.W / box.width; return V.B.t0 + Math.max(0, Math.min(1, (px - V.L) / V.pw)) * (V.B.t1 - V.B.t0); };
-  let start = null;
-  svg.addEventListener('mousedown', ev => { if (!PW.view) return; start = tAt(ev); ev.preventDefault(); });
+  let start = null, downPx = 0;
+  const V_px = ev => ev.clientX;
+  svg.addEventListener('mousedown', ev => { if (!PW.view) return; start = tAt(ev); downPx = V_px(ev); ev.preventDefault(); });
   window.addEventListener('mousemove', ev => {
     if (start == null) return;
     const V = PW.view, t = tAt(ev), r = document.getElementById('pwDrag');
@@ -1594,7 +1611,11 @@ async function pwCompare(b0, b1, a0, a1){
     const t = tAt(ev), a0 = Math.min(start, t), a1 = Math.max(start, t);
     start = null;
     const r = document.getElementById('pwDrag'); if (r) r.style.display = 'none';
-    if (a1 - a0 < 60) return;
+    if (a1 - a0 < 60){
+      // 很短的拖动当作单击，不提示；拖出了一段但不到 60 秒时提示：各 App 的数每个采样周期（默认 30 秒）才一个点，不够比
+      if (Math.abs(V_px(ev) - downPx) > 4){ const box = $('pwAttrib'); box.hidden = false; box.innerHTML = `<span class="dim">选的区间只有 ${Math.round(a1 - a0)} 秒，太短，归因不准：各 App 的 CPU、GPU 每 ${secs()} 秒才一个点。请拖出至少 60 秒。</span>`; }
+      return;
+    }
     pwCompare(a0 - (a1 - a0), a0, a0, a1);
   });
 })();

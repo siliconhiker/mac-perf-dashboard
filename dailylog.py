@@ -9,8 +9,8 @@
 - cpu：这一分钟各进程用掉的 CPU（单位：个核 × 100%，即 100 = 一个核跑满一分钟），按名字合并；
   用 ps 读，所有账户的进程都有（WindowServer、内核、系统服务也在），只记 ≥ 0.5 的
 - sys：cpu 里哪些名字属于系统账户（不是当前用户的进程）
-- gpu：这一分钟各 App 占 GPU 时间的比例（%），来自 attrib 每 5 秒读一次的 coalition GPU 时间，按 App 汇总，
-  名字和 App 表、app_w 一样（2026-12-14 之前是按进程的 IORegistry GPU 时间）
+- gpu：这一分钟各 App 占 GPU 时间的比例（%），就是 App 表 GPU 列（coalition 的 GPU 时间）在这一分钟的平均，
+  名字和 App 表、app_w 一样（2026-12-14 15:28 之前是按进程的 IORegistry GPU 时间）
 - app_w：这一分钟各 App 分到的功耗 {名字: [CPU, GPU, ANE]}（W），和看板 App 表同一算法（apppower.split），
   只记三项合计 ≥ 0.05 W 的。按应用组（coalition）合并，系统进程也在
 - app_base：同一算法里的底数 {cpu_p, cpu_e, sram, gpu, sum}（W），other 是四路扣掉底数和已列出 App 后剩下的

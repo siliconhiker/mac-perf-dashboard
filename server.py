@@ -169,6 +169,20 @@ def read_pmu(interval):
     return out or None
 
 
+SETTINGS_FILE = os.path.join(ROOT, "run", "settings.json")
+APP_INTERVAL = {"s": 30.0}          # App 表的采样间隔（秒），页面上可以改，存在 run/settings.json
+INTERVAL_CHOICES = (5, 10, 15, 30, 60, 120)
+
+
+def _save_settings():
+    try:
+        os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+        with open(SETTINGS_FILE, "w") as f:
+            json.dump({"interval": APP_INTERVAL["s"]}, f)
+    except OSError:
+        pass
+
+
 def loop(interval):
     global latest
     sampler = collector.Sampler()
@@ -176,6 +190,7 @@ def loop(interval):
     first = True
     while True:
         # 启动后的第一份数据只等 3 秒，免得页面空着等一整个窗口；之后按设定的间隔
+        interval = APP_INTERVAL["s"]        # 页面改了间隔，下一轮起生效
         time.sleep(min(3.0, interval) if first else interval)
         first = False
         try:
@@ -214,7 +229,7 @@ def loop(interval):
                 if app["name"] != key and not key.startswith("· "):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
                 attrib.display[key] = app["name"]
-            attrib.record_cpu(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
+            attrib.record(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
             snap["interval"] = interval
@@ -272,6 +287,21 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 since = 0.0
             body = json.dumps(power.payload(since)).encode()
+            ctype = "application/json"
+        elif self.path.startswith("/api/interval"):
+            # App 表的采样间隔：?s=秒 设置（只接受 INTERVAL_CHOICES 里的值），不带参数是查询
+            q = parse_qs(urlparse(self.path).query)
+            if "s" in q:
+                try:
+                    v = float(q["s"][0])
+                except ValueError:
+                    v = None
+                if v not in INTERVAL_CHOICES:
+                    self.send_error(400)
+                    return
+                APP_INTERVAL["s"] = v
+                _save_settings()
+            body = json.dumps({"interval": APP_INTERVAL["s"], "choices": INTERVAL_CHOICES}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/minutes"):
             # 每分钟日志里 since 之后的行（最近 7 天），给 15 分钟到 7 天的统计和曲线的较早部分用
@@ -346,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--interval", type=float, default=30.0)
+    ap.add_argument("--interval", type=float, default=None, help="App 表的采样间隔（秒）。不给就用页面上上次选的（run/settings.json），再没有就是 30")
     ap.add_argument("--thermal-interval", type=float, default=5.0, help="散热面板的采样间隔（秒）")
     args = ap.parse_args()
     # 5 秒一个点的曲线只在内存里；重启后较早的部分从每分钟日志读（dailylog.MINUTES）。
@@ -356,8 +386,15 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # kill 的时候也走 atexit
     thermal.start(args.thermal_interval)
     power.start(args.thermal_interval)
-    attrib.start(args.thermal_interval)         # 各 App 的 GPU 时间（coalition），和功耗用同一个间隔      # 和散热面板用同一个间隔，两张图的时间轴对得上
     dailylog.start()                            # 每分钟一行的日常用电日志，写到 run/daily/，保留 30 天
-    threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
+    if args.interval:
+        APP_INTERVAL["s"] = args.interval
+    else:
+        try:
+            with open(SETTINGS_FILE) as f:
+                APP_INTERVAL["s"] = float(json.load(f).get("interval") or 30.0)
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=loop, args=(APP_INTERVAL["s"],), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

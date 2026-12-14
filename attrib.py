@@ -3,10 +3,10 @@
 两份逐进程历史，都留在后端内存里（6 小时），页面关着也在记：
 
 - CPU：server.py 每个采样周期（默认 30 秒）把各 App 的 CPU 占用记一笔，口径和 App 表一样。
-- GPU：这里每 5 秒读一次内核给每个应用组（coalition）记的累计 GPU 时间，两次相减除以间隔，就是这个 App 占了 GPU
-  多少比例的时间。和 App 表的 GPU 列同一个来源、同一种按 App 汇总的办法，只是间隔更短。不需要 root。
+- GPU：和 CPU 一起，在同一个采样周期把 App 表 GPU 列的数（coalition 的 GPU 时间，按 App 汇总）记一笔。
   它是“GPU 在为这个 App 干活的时间”，不是功率：GPU 在低频下干一样多的活，时间会更长。
-  以前读的是 IORegistry 里每个 GPU 客户端（AGXDeviceUserClient）的时间，按进程算，和 App 表对不上，2026-12-14 换掉了。
+  2026-12-14 之前是单独每 5 秒读一次（先是 IORegistry 的 GPU 客户端，后来是 coalition）。跳变归因按几分钟的段比平均，
+  用不到 5 秒精度，所以并到 App 表这一份，只剩一种口径、一个采样器。
 
 compare() 给定两个时间窗（基线、对比段），返回各块功率、各 App 的 CPU、各进程的 GPU 时间在两段里的平均。
 """
@@ -17,7 +17,7 @@ import time
 
 HISTORY_SECONDS = 6 * 3600
 cpu_hist = collections.deque()      # (ts, {App 名: CPU %})
-gpu_hist = collections.deque()      # (ts, {App 的 key: GPU 时间 %})，显示时用 display 换成 App 表里的名字
+gpu_hist = collections.deque()      # (ts, {App 名: GPU 时间 %})，和 cpu_hist 同一个时刻、同一套名字
 lock = threading.Lock()
 display = {}                        # App 的 key -> App 表里显示的名字，server.py 每个采样周期更新
 
@@ -26,31 +26,13 @@ def name_of(key):
     return display.get(key) or key.lstrip("· ")
 
 
-def _gpu_loop(interval):
-    import coalition        # 放在这里导入：coalition 导入了 collector，免得启动时循环导入
-    sampler = coalition.Sampler()       # 自己一份，和 apppower 那份（30 秒）各算各的差
-    sampler.sample()
-    while True:
-        time.sleep(interval)
-        try:
-            res, dt = sampler.sample()
-            if not dt:
-                continue
-            row = {k: round(v["gpu_pct"], 2) for k, v in res.items() if v["gpu_pct"] >= 0.2}
-            with lock:
-                gpu_hist.append((time.time(), row))
-                while gpu_hist and gpu_hist[0][0] < time.time() - HISTORY_SECONDS:
-                    gpu_hist.popleft()
-        except Exception:
-            pass
-
-
-def start(interval):
-    threading.Thread(target=_gpu_loop, args=(interval,), daemon=True).start()
-
-
-def record_cpu(ts, apps, unattributed):
-    """server.py 每个采样周期调用一次。"""
+def record(ts, apps, unattributed):
+    """server.py 每个 App 采样周期（--interval，默认 30 秒）调用一次，CPU 和 GPU 时间都取 App 表这一份。"""
+    g = {a["name"]: round(a["gpu_pct"], 2) for a in apps if (a.get("gpu_pct") or 0) >= 0.2}
+    with lock:
+        gpu_hist.append((ts, g))
+        while gpu_hist and gpu_hist[0][0] < ts - HISTORY_SECONDS:
+            gpu_hist.popleft()
     row = {a["name"]: round(a["cpu_pct"], 2) for a in apps if a["cpu_pct"] >= 0.3}
     if unattributed is not None:
         row["未归到 App"] = round(unattributed, 2)
@@ -61,7 +43,7 @@ def record_cpu(ts, apps, unattributed):
 
 
 def recent_gpu(sec):
-    """最近 sec 秒里各 App 占 GPU 时间的平均比例（%），按 App 的 key。"""
+    """最近 sec 秒里各 App 占 GPU 时间的平均比例（%），按 App 名。"""
     t1 = time.time()
     with lock:
         rows = [r for ts, r in gpu_hist if ts >= t1 - sec]
@@ -113,7 +95,7 @@ def compare(b0, b1, a0, a1, power_rows, power_cols):
                 mb, nb = _log_means("app_cpu" if key == "cpu" else "gpu", b0, b1)
             if not na:
                 ma, na = _log_means("app_cpu" if key == "cpu" else "gpu", a0, a1)
-            if key == "gpu":            # GPU 记的是 key，换成和 CPU 一样的显示名
+            if key == "gpu":            # 日志里 15:28–今天改动前的几行记的是 key，换成显示名
                 mb = {name_of(k): v for k, v in mb.items()}
                 ma = {name_of(k): v for k, v in ma.items()}
             items = [[k, round(mb.get(k, 0), 2), round(ma.get(k, 0), 2)] for k in set(mb) | set(ma)]
