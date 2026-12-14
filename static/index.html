@@ -92,13 +92,14 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 #tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
 #tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
 /* 列宽固定：每次刷新内容都在变，自动布局会跟着内容重新分配列宽，表格就会忽宽忽窄 */
-/* 1280 宽的窗口不用左右滑：除 App 外各列定宽（合计约 760px），App 列拿剩下的；依据不占列，悬停判定标签看。
-   表头允许折行。窗口再窄依次隐藏 ANE、磁盘、IPC 三列；比 760px 还窄才横向滚动 */
+/* 1280 宽的窗口不用左右滑。每列都给定宽（App 210px，其余按表头不折行的宽度，合计约 1000px），
+   表格比这宽时多出的空间按比例分给所有列，不会全堆到 App 列中间留一大片空白。依据不占列，悬停判定标签看。
+   窗口再窄依次隐藏 ANE、磁盘、IPC 三列；比 760px 还窄才横向滚动 */
 #appTable{table-layout:fixed;width:100%;min-width:760px}
-#appTable th{white-space:normal;vertical-align:bottom;line-height:1.3}
-#appTable .w-vd{width:76px}#appTable .w-cpu{width:124px}#appTable .w-sp{width:64px}#appTable .w-gpu{width:44px}#appTable .w-ane{width:54px}
-#appTable .w-pw{width:80px}#appTable .w-en{width:58px}#appTable .w-ipc{width:44px}#appTable .w-mem{width:54px}#appTable .w-disk{width:46px}
-#appTable .w-wait{width:44px}#appTable .w-wk{width:58px}
+#appTable .w-app{width:210px}
+#appTable .w-vd{width:72px}#appTable .w-cpu{width:124px}#appTable .w-sp{width:78px}#appTable .w-gpu{width:46px}#appTable .w-ane{width:54px}
+#appTable .w-pw{width:84px}#appTable .w-en{width:68px}#appTable .w-ipc{width:46px}#appTable .w-mem{width:58px}#appTable .w-disk{width:48px}
+#appTable .w-wait{width:46px}#appTable .w-wk{width:86px}
 #appTable .bar{width:58px;margin-right:6px}
 #appTable .chip[data-tip]{cursor:help}
 @media (max-width:1180px){#appTable .c-ane{display:none}}
@@ -349,7 +350,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <div class="tablewrap">
   <table id="appTable">
     <thead><tr>
-      <th data-help="app">App</th><th class="l w-vd" data-help="verdict">判定</th><th class="l w-cpu" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
+      <th class="w-app" data-help="app">App</th><th class="l w-vd" data-help="verdict">判定</th><th class="l w-cpu" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
       <th class="w-sp" data-help="spark" id="sparkTh">近 30 分钟</th><th class="w-gpu" data-help="gpu">GPU</th><th class="w-ane c-ane" data-help="ane">ANE</th><th class="w-pw" data-help="power">功耗</th><th class="w-en" data-help="energy">累计能耗</th><th class="w-ipc c-ipc" data-help="ipc">IPC</th><th class="w-mem" data-help="mem">内存</th><th class="w-disk c-disk" data-help="disk">磁盘</th><th class="w-wait" data-help="wait">排队</th><th class="w-wk" data-help="wake">空闲唤醒/秒</th>
     </tr></thead>
     <tbody id="rows"></tbody>
