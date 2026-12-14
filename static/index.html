@@ -1224,6 +1224,20 @@ function pwSummary(){
   const segSum = {}; let cur = null;
   for (const r of baseRows){ if (r[3]) cur = r[3]; else segSum[cur] = (segSum[cur] || 0) + Math.max(0, r[1]); }
   const pct = w => (100 * w / total).toFixed(0) + '%';
+  // 累计用电量：右上角时间窗（PW.win）里每个点按同样的办法分成三段，乘以采样间隔加起来。睡眠时没有采样，只算醒着的时间
+  const segRow = r => {
+    const t = r[c.total], usb = r[c.usb] || 0, offR = r[c.off] || 0;
+    let aL = lossAc && r[c.ac] ? Math.max(0, lossAc.perWatt * (t - lossAc.freeBelowWatts)) : 0, uL = lossUsb && usb > 0.05 ? lossUsb : 0;
+    const sc = Math.min(1, Math.max(0, offR) / ((aL + uL) || 1)); aL *= sc; uL *= sc;
+    const fl = k => c[k] == null || r[c[k]] == null ? 0 : Math.min(FL[k] || 0, Math.max(0, r[c[k]]));
+    const base = Math.max(0, offR - aL - uL) + fl('rest') + (profHas('dram') ? fl('dram') : 0) + ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((a, k) => a + fl(k), 0);
+    const ext = usb + uL + aL;
+    return {base, load: Math.max(0, t - base - ext), ext};
+  };
+  const winRows = PW.rows.filter(r => r[0] > last[0] - PW.win && r[c.total] > 0), dtH = (PW.interval || 5) / 3600;
+  const segWh = {base: 0, load: 0, ext: 0};
+  for (const r of winRows){ const x = segRow(r); for (const k in segWh) segWh[k] += x[k] * dtH; }
+  const whTot = segWh.base + segWh.load + segWh.ext, winLab = {900: '15 分钟', 3600: '1 小时', 21600: '6 小时'}[PW.win] || span(PW.win);
   // 三个色块只建一次，之后只改宽度，宽度变化有过渡动画
   if (!$('ovBar').children.length) $('ovBar').innerHTML = Object.keys(SEG).map(k => `<span data-k="${k}" style="width:0;background:${SEG[k][1]}"></span>`).join('');
   for (const el of $('ovBar').children){
@@ -1232,7 +1246,8 @@ function pwSummary(){
     el.dataset.tip = `${SEG[k][0]} ${w.toFixed(2)} W，占整机 ${pct(w)}`;
   }
   $('ovBase').innerHTML = baseRows.map(([n, w, tip, k]) => k
-    ? `<dt class="kv-sec"><i style="background:${SEG[k][1]}"></i>${n}</dt><dd class="kv-sec num">${segSum[k].toFixed(2)} W <small>${pct(segSum[k])}</small></dd>`
+    ? `<dt class="kv-sec"><i style="background:${SEG[k][1]}"></i>${n}</dt><dd class="kv-sec num">${segSum[k].toFixed(2)} W <small>${pct(segSum[k])}</small>`
+      + (whTot > 0 ? `<br><small class="dim" data-tip="最近 ${winLab}（跟着下面功耗模块右上角的时间窗）里醒着时这一段用掉的电，以及占这段时间整机用电量的比例">近 ${winLab} ${segWh[k].toFixed(2)} Wh ${(100 * segWh[k] / whTot).toFixed(0)}%</small>` : '') + `</dd>`
     : `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${Math.max(0, w).toFixed(2)} W <small class="dim">${pct(Math.max(0, w))}</small></dd>`).join('');
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
   let cells = '';
@@ -1477,7 +1492,7 @@ $('pwWin').addEventListener('click', e => {
   if (!e.target.dataset.s) return;
   PW.win = TH.win = +e.target.dataset.s;       // 功耗和散热共用这一个时间窗
   $('pwWin').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target));
-  pwDraw(); pwOverview(); thDraw(); thSummary();
+  pwDraw(); pwSummary(); pwOverview(); thDraw(); thSummary();
 });
 // 四个大模块的折叠状态记在 localStorage；展开时把按宽度画的两张曲线重画一遍（折叠着的时候宽度是 0）
 document.querySelectorAll('details.mod').forEach(d => {
