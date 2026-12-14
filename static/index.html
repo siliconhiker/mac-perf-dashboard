@@ -288,7 +288,7 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
   </table>
   </div>
   <p class="note" id="appSplit"></p>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核（ANE 也在这一路）、E 核、CPU 缓存、GPU、内存五路实测功率减去底数后分给它的部分，所以已经包含它用 ANE 的电，大致是关掉它能省的电；不含屏幕、SSD、无线等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核、E 核、CPU 缓存、GPU、内存五路实测功率减去底数后分给它的部分，大致是关掉它能省的电；不含屏幕、SSD、无线等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
 </section>
 </details>
 
@@ -440,7 +440,7 @@ function render(s){
       <td class="why">${esc(a.why)}</td></tr>`;
   }).join('');
   const ps = s.power_split;
-  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU + 内存五路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}、内存 ${ps.floors.dram.toFixed(2)}；${ps.floor_src === 'log' ? '按最近 7 天日志' : '按最近 30 分钟'}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
+  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核 + E 核 + CPU 缓存 + GPU + 内存五路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}、内存 ${ps.floors.dram.toFixed(2)}；${ps.floor_src === 'log' ? '按最近 7 天日志' : '按最近 30 分钟'}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
   const live = new Set(s.apps.map(a => a.name));
   for (const k of hist.keys()) if (!live.has(k)) hist.delete(k);
   for (const k of ema.keys()) if (!live.has(k)) ema.delete(k);
@@ -733,7 +733,7 @@ const HELP = {
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
   gpu: ['GPU', '<p>这个 App 的进程占 GPU 时间的比例，最近一个采样周期的平均。来自 GPU 驱动给每个客户端记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
-  power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分（含 ANE）+ GPU 部分 + 内存部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p>P 核（ANE 和它共用这一路）、E 核、CPU 缓存、GPU、内存五路电源轨的实测功率，各自先减去“底数”（这一簇不干活也在耗的电，关掉哪个 App 都省不下来），剩下的动态部分这样分：<b>CPU</b>（P 核、E 核、缓存三路合在一起）和 <b>GPU</b> 都按模型能耗的比例分：这个应用组的模型能耗 ÷ 全部应用组的模型能耗。应用组是 XNU 内核的 resource coalition，一个 App 和它的辅助进程算一组，系统进程也读得到，不需要 root。模型能分清 P 核、E 核和频率高低，只用来定比例，瓦数以实测为准。<b>内存</b>没有按进程的带宽计数，按这个应用组分到的 CPU + GPU 动态功耗的比例分：干活多的组读写内存也多，但 GPU、ANE 每瓦用的内存带宽比 CPU 多，所以这一块是近似。所以这个数大致就是“关掉它能省多少电”。</p><p>底数优先从每分钟日志里算：最近 7 天里这一簇最闲的 10% 分钟的功率中位数，每小时更新；日志不够一天时取最近 30 分钟里这一路最低 5% 的读数。空闲的簇基本会断电，所以底数通常很小。表里还会列出最费电的几个系统进程（标“系统账户”）。表格下面列出底数、系统进程和全部 App 的合计，加起来等于五路实测之和。</p><p>不含屏幕、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少，以及内核按模型给它记的 CPU 能耗作对照（XNU 内核的 recount 记账，不是实测）。</p>'],
+  power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分 + GPU 部分 + 内存部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p>P 核、E 核、CPU 缓存、GPU、内存五路电源轨的实测功率，各自先减去“底数”（这一簇不干活也在耗的电，关掉哪个 App 都省不下来），剩下的动态部分这样分：<b>CPU</b>（P 核、E 核、缓存三路合在一起）和 <b>GPU</b> 都按模型能耗的比例分：这个应用组的模型能耗 ÷ 全部应用组的模型能耗。应用组是 XNU 内核的 resource coalition，一个 App 和它的辅助进程算一组，系统进程也读得到，不需要 root。模型能分清 P 核、E 核和频率高低，只用来定比例，瓦数以实测为准。<b>内存</b>没有按进程的带宽计数，按这个应用组分到的 CPU + GPU 动态功耗的比例分：干活多的组读写内存也多，但 GPU、ANE 每瓦用的内存带宽比 CPU 多，所以这一块是近似。所以这个数大致就是“关掉它能省多少电”。</p><p>底数优先从每分钟日志里算：最近 7 天里这一簇最闲的 10% 分钟的功率中位数，每小时更新；日志不够一天时取最近 30 分钟里这一路最低 5% 的读数。空闲的簇基本会断电，所以底数通常很小。表里还会列出最费电的几个系统进程（标“系统账户”）。表格下面列出底数、系统进程和全部 App 的合计，加起来等于五路实测之和。</p><p>不含屏幕、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少，以及内核按模型给它记的 CPU 能耗作对照（XNU 内核的 recount 记账，不是实测）。</p>'],
   ane: ['ANE', '<p>这个应用组在神经网络引擎（ANE）上的能耗，来自 XNU 内核的 resource coalition 记账，是模型值。</p><p>ANE 没有自己的电源轨，它和 P 核共用一路（PP0b）：同一个 Core ML 模型跑在 ANE 上时，这一路比跑在 GPU 上高约 6 W，而 P 核只多忙 0.3 个核。所以“功耗”列里已经按模型比例把 ANE 算进去了（悬停可看分到多少），这一列只是对照。</p>'],
   energy: ['累计能耗', () => `<p>把这个 App 每个采样周期的功耗乘以周期长度加起来，从 ${(lastSnap && lastSnap.power_split) ? new Date(lastSnap.power_split.energy_since * 1000).toLocaleString([], {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '看板启动'} 起算（看板启动时，或者 App 第一次出现时）。看板重启后清零。</p><p>参考：这台 MacBook Air 的电池满电约 54 Wh。</p>`],
   spark: ['走势', () => `<p>最近 60 次采样的 CPU 占用走势，每 ${secs()} 秒一个点，共 ${Math.round(secs())} 分钟。纵轴最少到 100%，超过时自动放大。</p>`],
