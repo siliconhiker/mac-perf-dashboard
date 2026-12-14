@@ -30,7 +30,34 @@ def verdict_help():
         ["低 IPC", "stall", f"够忙，但所在簇的 IPC 低（P 核 ≤ {IPC_LOW['P']}，E 核 ≤ {IPC_LOW['E']}）。疑似访存或前端停顿，要靠 PMU 确认"],
         ["混合", "mixed", "够忙，IPC 介于上面两者之间"],
         ["活跃", "mixed", "够忙，但这个采样窗口里周期数太少，IPC 算不准"],
+        ["系统账户的行", "idle", f"WindowServer 这类系统账户下的进程读不到逐个进程的明细，只按整个应用组（coalition）的数据判：空闲、压在 E 核（整组 CPU ≥ 70% 而 P 核周期占比 < 15%）、计算密集、低 IPC、混合。换页等待、排队等核、疑似访存受限、轻载缺数据，跳过；所以只要不空闲，就直接按 IPC 判"],
     ]
+
+
+def classify_group(g, clamp=None):
+    """系统账户的应用组：只有整组的 CPU 占用、指令数和周期数（分 P 核），没有逐个进程、逐个线程的明细。
+    能判的：空闲、压在 E 核、计算密集、低 IPC、混合；换页等待、排队等核、疑似访存受限、轻载缺数据，跳过。
+    P 核时间占比用 P 核周期 ÷ 总周期近似（P 核频率比 E 核高，这个比例会比时间占比略偏高）。"""
+    note = "；系统进程只按应用组数据判，没算换页等待、排队等核、疑似访存受限、轻载"
+    cpu = g["cpu_pct"]
+    if cpu < IDLE_CPU_PCT:
+        return ("空闲", "idle", f"整组 CPU 占用不到一个核的 {IDLE_CPU_PCT:.0f}%" + note)
+    p_share = g.get("p_share")
+    if p_share is not None and cpu >= 70 and p_share < 0.15:
+        why = ("系统停用了整个 P 簇，所有进程都一样" if clamp else "被 QoS 放在 E 核")
+        return ("压在 E 核", "sched", f"整组占 {cpu:.0f}% 个核，P 核周期只占 {100 * p_share:.0f}%，{why}" + note)
+    kind = "P" if (p_share or 0) >= 0.5 else "E"
+    ipc = g["ipc_p"] if kind == "P" else g["ipc_e"]
+    if ipc is None:
+        ipc = g.get("ipc")
+    if ipc is None:
+        return ("活跃", "mixed", "周期数太少，IPC 不可信" + note)
+    where = "" if p_share is None else f"P 核周期占 {100 * p_share:.0f}%"
+    if ipc >= IPC_HIGH[kind]:
+        return ("计算密集", "cpu", f"{kind} 核 IPC {ipc:.2f}，流水线在高效退休指令；{where}" + note)
+    if ipc <= IPC_LOW[kind]:
+        return ("低 IPC", "stall", f"{kind} 核 IPC {ipc:.2f}，疑似访存或前端停顿，待 PMU 确认；{where}" + note)
+    return ("混合", "mixed", f"{kind} 核 IPC {ipc:.2f}，介于两者之间；{where}" + note)
 
 
 def user_rules(app, mem_pressure, clamp=None):

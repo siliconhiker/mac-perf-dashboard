@@ -28,6 +28,7 @@ import time
 
 import attrib
 import chips
+import classify
 import collector
 import coalition
 import dailylog
@@ -186,16 +187,19 @@ def _recent(sec):
     return out
 
 
-def _system_row(name, c):
-    """系统账户的应用组：做成和 App 一样的一行，页面不用另写一套。"""
-    return {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "visible": c["visible"], "nproc": None,
+def _system_row(name, c, clamp=None):
+    """系统账户的应用组：做成和 App 一样的一行，页面不用另写一套。判定按应用组数据走 classify.classify_group。"""
+    row = {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "visible": c["visible"], "nproc": None,
             "cpu_pct": c["cpu_pct"], "p_share": None, "p_cpu_pct": 0.0, "mem_gb": c["mem_gb"],
             "sched_wait": None, "p_wakeups_s": 0.0, "wakeups_s": c["wakeups_s"], "power_w": c["cpu_model_w"],
             "ipc": c["ins"] / c["cyc"] if c["cyc"] > 1e6 else None,
             "ipc_p": c["pins"] / c["pcyc"] if c["pcyc"] > 1e6 else None,
             "ipc_e": (c["ins"] - c["pins"]) / (c["cyc"] - c["pcyc"]) if c["cyc"] - c["pcyc"] > 1e6 else None,
-            "ghz": None, "disk_mb_s": c["disk_r_mb_s"] + c["disk_w_mb_s"],
-            "verdict": "系统进程", "tone": "idle", "why": "系统账户下的进程，按应用组（coalition）读到的 CPU、GPU、ANE 能耗"}
+            "ghz": None, "disk_mb_s": c["disk_r_mb_s"] + c["disk_w_mb_s"]}
+    # P 核时间占比用 P 核周期 ÷ 总周期近似，只给判定用；表里的 p_share 仍是 None（页面按它画 P/E 条）
+    p_cyc = c["pcyc"] / c["cyc"] if c["cyc"] > 1e6 else None
+    row["verdict"], row["tone"], row["why"] = classify.classify_group(dict(row, p_share=p_cyc), clamp)
+    return row
 
 
 wake_hist = []      # (时间, {应用组名: 空闲唤醒/秒})，和 hist 共用 hist_lock
@@ -236,7 +240,7 @@ def split(snap, interval):
     keys = {a["key"] for a in apps}
     if coal:
         sysrows = sorted((n for n in coal if n not in keys), key=lambda n: -(coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"]))
-        apps += [_system_row(n, coal[n]) for n in sysrows[:SYSTEM_ROWS] if coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"] > 0.001]
+        apps += [_system_row(n, coal[n], snap.get("clamp")) for n in sysrows[:SYSTEM_ROWS] if coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"] > 0.001]
         apps.sort(key=lambda r: -r["cpu_pct"])      # 和 collector 一样按 CPU 排，后面截断前 60 行时系统进程行才不会被整批截掉
         den_cpu = max(sum(c["cpu_model_w"] for c in coal.values()), w["m_cpu"] or 0.0) + sum(c["ane_w"] for c in coal.values())
         den_gpu = max(sum(c["gpu_model_w"] for c in coal.values()), w["gpu_model"] or 0.0)
