@@ -778,7 +778,7 @@ const HELP = {
   verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
-  gpu: ['GPU', '<p>这个 App 的进程占 GPU 时间的比例，最近一个采样周期的平均。来自 GPU 驱动给每个客户端记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
+  gpu: ['GPU', '<p>这个 App（含它的辅助进程）占 GPU 时间的比例，最近一个采样周期的平均。来自内核给每个应用组（coalition）记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
   power: ['功耗', '<p>这个 App 最近一个采样周期的平均功率 = CPU 部分（含 ANE）+ GPU 部分，后面的百分比是它占同一时段整机功率（PSTR）的比例。</p><p>P 核（ANE 和它共用这一路）、E 核、CPU 缓存、GPU 四路电源轨的实测功率，各自先减去“底数”（这一簇不干活也在耗的电，关掉哪个 App 都省不下来），剩下的动态部分这样分：<b>CPU</b>（P 核、E 核、缓存三路合在一起）和 <b>GPU</b> 都按模型能耗的比例分：这个应用组的模型能耗 ÷ 全部应用组的模型能耗。应用组是 XNU 内核的 resource coalition，一个 App 和它的辅助进程算一组，系统进程也读得到，不需要 root。模型能分清 P 核、E 核和频率高低，只用来定比例，瓦数以实测为准。所以这个数大致就是“关掉它能省多少电”。</p><p>底数优先从每分钟日志里算：最近 7 天里这一簇最闲的 10% 分钟的功率中位数，每小时更新；日志不够一天时取最近 30 分钟里这一路最低 5% 的读数。空闲的簇基本会断电，所以底数通常很小。表里还会列出最费电的几个系统进程（标“系统账户”）。表格下面列出底数、系统进程和全部 App 的合计，三者加起来等于三路实测之和。</p><p>不含屏幕、内存、SSD、无线这些分不到 App 头上的部分，所以全部 App 加起来远小于整机。悬停在数字上可以看 CPU、GPU 各多少，以及内核按模型给它记的 CPU 能耗作对照（XNU 内核的 recount 记账，不是实测）。</p>'],
   ane: ['ANE', '<p>这个应用组在神经网络引擎（ANE）上的能耗，来自 XNU 内核的 resource coalition 记账，是模型值。</p><p>ANE 没有自己的电源轨，它和 P 核共用一路（PP0b）：同一个 Core ML 模型跑在 ANE 上时，这一路比跑在 GPU 上高约 6 W，而 P 核只多忙 0.3 个核。所以“功耗”列里已经按模型比例把 ANE 算进去了（悬停可看分到多少），这一列只是对照。</p>'],
   energy: ['累计能耗', () => `<p>把这个 App 每个采样周期的功耗乘以周期长度加起来，从 ${(lastSnap && lastSnap.power_split) ? new Date(lastSnap.power_split.energy_since * 1000).toLocaleString([], {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '看板启动'} 起算（看板启动时，或者 App 第一次出现时）。看板重启后清零。</p><p>参考：这台 MacBook Air 的电池满电约 54 Wh。</p>`],
@@ -1508,9 +1508,9 @@ async function pwCompare(b0, b1, a0, a1){
     : items.slice(0, 8).map(x => `<tr><td>${esc(x[0])}</td><td class="num">${n[0] ? x[1].toFixed(1) + '%' : na}</td><td class="num">${n[1] ? x[2].toFixed(1) + '%' : na}</td><td class="num ${n[0] && n[1] ? cls(x[2] - x[1]) : 'dim'}">${n[0] && n[1] ? fmt(x[2] - x[1]) : '–'}</td></tr>`).join('');
   box.innerHTML = `<h4>基线 ${hm(b0)}–${hm(b1)} 对比 ${hm(a0)}–${hm(a1)}</h4><p class="why">${why}</p><div class="cols3">` +
     `<div>${tbl(['功耗分解的各块（W）', '基线', '对比', '变化'], parts.map(p => `<tr><td><b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${p.col})"></b>${p.name}</td><td class="num">${p.b.toFixed(2)}</td><td class="num">${p.a.toFixed(2)}</td><td class="num ${cls(p.d)}">${fmt(p.d)}</td></tr>`).join(''))}</div>` +
-    `<div>${tbl(['GPU 时间（进程）', '基线', '对比', '变化'], procRows(d.gpu.items, d.gpu.n))}</div>` +
+    `<div>${tbl(['GPU 时间（App）', '基线', '对比', '变化'], procRows(d.gpu.items, d.gpu.n))}</div>` +
     `<div>${tbl(['CPU（App）', '基线', '对比', '变化'], procRows(d.cpu.items, d.cpu.n))}</div></div>` +
-    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个进程干活的时间占比，读自每个 GPU 客户端的累计 GPU 时间，每 5 秒一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
+    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个 App 干活的时间占比，读自内核给每个应用组记的累计 GPU 时间（和 App 表同一来源），每 5 秒一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
   $('pwAttribClose').onclick = e => { e.preventDefault(); PW.sel = null; box.hidden = true; pwDraw(); };
 }
 

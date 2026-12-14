@@ -199,6 +199,7 @@ def loop(interval):
             for rank, app in enumerate(snap["apps"]):
                 key = app.pop("key")
                 path = app.pop("path")
+                attrib.display[key] = app["name"]
                 ck = (key.lstrip("· "), path)
                 if ck not in appinfo._cache:
                     # 只给排在前面、页面上会显示的行查说明。后面那些多是一闪而过的系统小进程，
@@ -213,6 +214,7 @@ def loop(interval):
                     app["name"] = info["display"]
                 if app["name"] != key and not key.startswith("· "):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
+                attrib.display[key] = app["name"]
             attrib.record_cpu(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
             snap["pmu"] = read_pmu(interval)
             snap["hw"] = collector.HW
@@ -339,14 +341,14 @@ if __name__ == "__main__":
     persist.register("thermal_history.json", thermal.history, thermal.lock, lambda r: r[0], thermal.HISTORY_SECONDS, thermal.COLS)
     persist.register("power_history.json", power.history, power.lock, lambda r: r[0], power.HISTORY_SECONDS, power.COLS)
     persist.register("cpu_history.json", attrib.cpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
-    persist.register("gpu_history.json", attrib.gpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
+    persist.register("gpu_app_history.json", attrib.gpu_hist, attrib.lock, lambda r: r[0], attrib.HISTORY_SECONDS)
     persist.start()
     import atexit, signal
     atexit.register(persist.save_all)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))      # kill 的时候也走 atexit
     thermal.start(args.thermal_interval)
     power.start(args.thermal_interval)
-    attrib.start(args.thermal_interval)         # 逐进程的 GPU 时间，和功耗用同一个间隔      # 和散热面板用同一个间隔，两张图的时间轴对得上
+    attrib.start(args.thermal_interval)         # 各 App 的 GPU 时间（coalition），和功耗用同一个间隔      # 和散热面板用同一个间隔，两张图的时间轴对得上
     dailylog.start()                            # 每分钟一行的日常用电日志，写到 run/daily/，保留 30 天
     threading.Thread(target=loop, args=(args.interval,), daemon=True).start()
     print(f"看板: http://127.0.0.1:{args.port}  （Ctrl-C 退出）")
