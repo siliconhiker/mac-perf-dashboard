@@ -27,6 +27,7 @@ import threading
 import time
 
 import attrib
+import collector
 import coalition
 import dailylog
 import power
@@ -120,8 +121,38 @@ def _system_row(name, c):
     """系统账户的应用组：做成和 App 一样的一行，页面不用另写一套。"""
     return {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "nproc": None,
             "cpu_pct": c["cpu_pct"], "p_share": None, "p_cpu_pct": 0.0, "mem_gb": c["mem_gb"],
-            "sched_wait": None, "p_wakeups_s": 0.0, "wakeups_s": 0.0, "power_w": c["cpu_model_w"],
+            "sched_wait": None, "p_wakeups_s": 0.0, "wakeups_s": c["wakeups_s"], "power_w": c["cpu_model_w"],
+            "ipc": c["ins"] / c["cyc"] if c["cyc"] > 1e6 else None,
+            "ipc_p": c["pins"] / c["pcyc"] if c["pcyc"] > 1e6 else None,
+            "ipc_e": (c["ins"] - c["pins"]) / (c["cyc"] - c["pcyc"]) if c["cyc"] - c["pcyc"] > 1e6 else None,
+            "ghz": None, "disk_mb_s": c["disk_r_mb_s"] + c["disk_w_mb_s"],
             "verdict": "系统进程", "tone": "idle", "why": "系统账户下的进程，按应用组（coalition）读到的 CPU、GPU、ANE 能耗"}
+
+
+wake_hist = []      # (时间, {应用组名: 空闲唤醒/秒})，和 hist 共用 hist_lock
+
+
+def groups_summary(coal, cpu_total):
+    """按应用组把全机分成用户看得见的 App 和其余两份：各自的 CPU 占用、P / E 簇 IPC、空闲唤醒，和 CPU 占用最多的那一组。
+    全部应用组的 CPU 加起来约等于各核实际总占用（实测 156.6% 对 160.0%），差的那一点是内核和中断，算进“不可见”。"""
+    out = {"gpu_pct": sum(c["gpu_pct"] for c in coal.values()), "ane_w": sum(c["ane_w"] for c in coal.values()),
+           "cpu_groups": sum(c["cpu_pct"] for c in coal.values()), "cpu_total": cpu_total}
+    for side, vis in (("vis", True), ("inv", False)):
+        cs = {n: c for n, c in coal.items() if c["visible"] == vis}
+        s = {k: sum(c[k] for c in cs.values()) for k in ("cpu_pct", "ins", "cyc", "pins", "pcyc", "idle_wakeups_s")}
+        top = max(cs, key=lambda n: cs[n]["cpu_pct"], default=None)
+        out[side] = {
+            "n": len(cs),
+            "cpu_pct": s["cpu_pct"],    # “不可见”那份的总占用在下面改成 全机 − 可见，把没进任何组的内核、中断也算进去
+            "ipc_p": s["pins"] / s["pcyc"] if s["pcyc"] > 1e7 else None,
+            "ipc_e": (s["ins"] - s["pins"]) / (s["cyc"] - s["pcyc"]) if s["cyc"] - s["pcyc"] > 1e7 else None,
+            "idle_wakeups_s": s["idle_wakeups_s"],
+            "top": None if top is None else {"key": top, "name": attrib.name_of(top),
+                                             "cpu_pct": cs[top]["cpu_pct"], "gpu_pct": cs[top]["gpu_pct"], "ane_w": cs[top]["ane_w"]},
+        }
+    out["inv"]["cpu_groups_pct"] = out["inv"]["cpu_pct"]
+    out["inv"]["cpu_pct"] = max(out["inv"]["cpu_pct"], cpu_total - out["vis"]["cpu_pct"])
+    return out
 
 
 def split(snap, interval):
@@ -152,6 +183,9 @@ def split(snap, interval):
             a["cpu_w"], a["ane_share_w"] = k * c["cpu_model_w"], k * c["ane_w"]
             a["cpu_w"] += a["ane_share_w"]
             a["gpu_w"] = dyn["gpu"] * c["gpu_model_w"] / den_gpu if den_gpu > 0 else 0.0
+            # 唤醒只看空闲唤醒（把芯片从空闲叫醒的次数），按应用组算，系统进程也有；磁盘读写也按组
+            a["idle_wakeups_s"], a["disk_r_mb_s"], a["disk_w_mb_s"] = c["idle_wakeups_s"], c["disk_r_mb_s"], c["disk_w_mb_s"]
+            a["visible"] = c["visible"]
         elif coal:  # 这个进程不是自己一组（比如终端里起的 python），它的能耗已经记在启动它的那个应用组里，不重复分
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, gtime.get(a["key"], 0.0)
             a["cpu_w"] = a["gpu_w"] = 0.0
@@ -181,6 +215,11 @@ def split(snap, interval):
     with hist_lock:
         hist.append((time.time(), per, {k: min(fl[k], w[k] or 0.0) for k in RAILS}, max(0.0, rails - floor - tot), rails))
         del hist[:-40]
+        if coal:    # 每分钟日志的 app_wake 用：各应用组的空闲唤醒/秒，和全部应用组的合计
+            wake_hist.append((time.time(), {k: c["idle_wakeups_s"] for k, c in coal.items()}))
+            del wake_hist[:-40]
+    if coal:
+        snap["system"]["groups"] = groups_summary(coal, snap["system"].get("cpu_total_pct") or 0.0)
     snap["power_split"] = {
         "rails_w": rails, "floor_w": floor, "floors": fl, "floor_src": _floor_cache["src"], "listed_w": tot,
         "other_w": max(0.0, rails - floor - tot),      # 没列出来的系统进程、内核、一闪而过的进程

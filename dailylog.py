@@ -18,6 +18,8 @@
   （P 核、E 核、CPU 缓存、GPU，和 power 里同名列的窗口略有不同）。app_w 合计 + sum + small + other ≈ rails
 
 - app_cpu：这一分钟各 App 的 CPU 占用（%），口径和名字和 App 表一样（attrib 的 cpu_hist 取平均），只记 ≥ 0.5 的
+- app_wake：这一分钟各 App 的空闲唤醒/秒（把芯片从空闲叫醒的次数，应用组 coalition 的 platform_idle_wakeups），
+  系统进程也在，只记 ≥ 1 次/秒的；_total 是全部应用组的合计（2026-12-14 起才有）
 
 两行之间隔了很久（比如合盖睡眠），用前后两行的 batt.wh 相减就是这段时间掉的电。
 
@@ -166,6 +168,22 @@ def _apps(t0, t1):
     return apps, b
 
 
+def _app_wake(t0, t1):
+    """这一分钟各 App（应用组）的空闲唤醒/秒（把芯片从空闲叫醒的次数），系统进程也在；只记 ≥ 1 次/秒的，_total 是全部应用组合计。"""
+    import apppower
+    with apppower.hist_lock:
+        rows = [r for ts, r in apppower.wake_hist if t0 <= ts < t1]
+    if not rows:
+        return {}
+    acc = collections.Counter()
+    for r in rows:
+        acc.update(r)
+    n = len(rows)
+    out = {attrib.name_of(k): round(v / n, 1) for k, v in acc.most_common() if v / n >= 1}
+    out["_total"] = round(sum(acc.values()) / n, 1)
+    return out
+
+
 def _app_cpu(t0, t1):
     with attrib.lock:
         rows = [r for ts, r in attrib.cpu_hist if t0 <= ts < t1]
@@ -247,6 +265,7 @@ def _write(t):
                "batt": thermal.battery(), "cpu": cpu, "sys": sys_names, "gpu": _gpu(t0, t)}
         rec["app_w"], rec["app_base"] = _apps(t0, t)
         rec["app_cpu"] = _app_cpu(t0, t)
+        rec["app_wake"] = _app_wake(t0, t)
         _state["last"] = t
         if not rec["power"].get("n"):
             return          # 这段时间一个功率点都没有（刚启动），不写空行

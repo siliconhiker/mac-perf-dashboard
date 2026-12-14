@@ -78,7 +78,7 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 #tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
 #tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
 /* 列宽固定：每次刷新内容都在变，自动布局会跟着内容重新分配列宽，表格就会忽宽忽窄 */
-#appTable{table-layout:fixed;min-width:1162px}
+#appTable{table-layout:fixed;min-width:1380px}   /* 依据那一列至少留 220px，窄屏横向滚动 */
 .sortbar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
 .sortbar button{font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}
 .sortbar button.on{color:var(--text);background:var(--track);font-weight:600}
@@ -231,10 +231,10 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
       <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
-      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程）占总 CPU 占用的比例。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
-      <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户的进程、内核、活不到一个采样窗口的瞬时进程。下一行是能叫出名字的里面 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例；内核等叫不出名字的那部分写在悬停提示里">用户不可见的</dt><dd class="num" id="cpuInv">–</dd><dd class="ovtop" id="cpuInvTop"></dd>
-      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。频率后面的百分比是占这个簇最高频率的比例。IPC 括号里是流水线宽度利用率：IPC ÷ 本机实测峰值 IPC（空指令 nop 测试，P 核 10.0、E 核 5.96，约等于每周期能发射、退休的指令数）。100% 是理论上限，真实代码达不到；纯整数加法的上限是 P 7.71、E 3.98，可作参考。P、E 分母不同，两个百分比不能互相比。见 docs/power.md">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
-      <dt data-tip="E 簇平均频率 / IPC，括号里的流水线宽度利用率口径同上（分母 5.96）">E 核 频率 / IPC</dt><dd class="num"><span id="ovEghz">–</span> / <span id="ovEipc">–</span></dd>
+      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程，按应用组 coalition 算）占总 CPU 占用的比例；后面是这些 App 合起来在 P 核、E 核上的 IPC（每个周期执行的指令数，指令数之和 ÷ 周期数之和）。悬停数值看 IPC 占本机实测峰值（P 10.0、E 5.96，见 docs/power.md）的比例和空闲唤醒次数。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
+      <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户和系统账户的进程（按应用组读，不需要 root），以及没进任何应用组的内核和中断。后面是这些进程合起来的 P 核、E 核 IPC（内核和中断的计数器读不到，不在里面）。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户不可见的</dt><dd class="num" id="cpuInv">–</dd><dd class="ovtop" id="cpuInvTop"></dd>
+      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）。后面的百分比是占这个簇最高频率的比例">P 核 频率</dt><dd class="num"><span id="ovPghz">–</span></dd>
+      <dt data-tip="E 簇平均频率，口径同上">E 核 频率</dt><dd class="num"><span id="ovEghz">–</span></dd>
     </dl>
   </section>
   <section class="card">
@@ -319,13 +319,13 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">P 核唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。间隔越短看得越细，后端开销也越大；跳变归因和每分钟日志里各 App 的 CPU、GPU 也用这一份。选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
+  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="ivsel" data-tip="App 表多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。间隔越短看得越细，后端开销也越大；跳变归因和每分钟日志里各 App 的 CPU、GPU 也用这一份。选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
-    <colgroup><col style="width:210px"><col style="width:84px"><col style="width:158px"><col style="width:96px"><col style="width:66px"><col style="width:74px"><col style="width:104px"><col style="width:84px"><col style="width:84px"><col style="width:54px"><col style="width:92px"><col></colgroup>
+    <colgroup><col style="width:190px"><col style="width:84px"><col style="width:150px"><col style="width:90px"><col style="width:60px"><col style="width:70px"><col style="width:100px"><col style="width:80px"><col style="width:54px"><col style="width:80px"><col style="width:56px"><col style="width:54px"><col style="width:92px"><col></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="mem">内存</th><th data-help="wait">排队</th><th data-help="wake">P 核唤醒/秒</th><th class="l" data-help="why">依据</th>
+      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="ipc">IPC</th><th data-help="mem">内存</th><th data-help="disk">磁盘</th><th data-help="wait">排队</th><th data-help="wake">空闲唤醒/秒</th><th class="l" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -354,7 +354,7 @@ const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d
 const hist = new Map();
 const appByName = new Map();
 const ema = new Map();   // 平滑后的排序指标，只用来决定行的先后，避免每次刷新都换位
-const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.cpu_pct >= 1 ? a.sched_wait || 0 : 0, wake: a => a.p_wakeups_s, pcpu: a => a.p_cpu_pct};
+const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => a.gpu_pct || 0, energy: a => a.energy_wh || 0, mem: a => a.mem_gb || 0, wait: a => a.cpu_pct >= 1 ? a.sched_wait || 0 : 0, wake: a => a.idle_wakeups_s || 0, pcpu: a => a.p_cpu_pct};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
 const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
   `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
@@ -430,29 +430,27 @@ function render(s){
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
   $('cpuBig').textContent = `${(sys.cpu_total_pct / 100).toFixed(1)} 个核`;
   $('cpuBigSub').textContent = `在忙，共 ${hw.n_cpu} 个`;
-  // CPU 占用分两份：用户看得见的 App，和其余全部（后台 App、守护进程、内核、其他用户、瞬时进程）
-  const tot = sys.cpu_total_pct || 0, vis = s.apps.filter(a => a.visible), inv = s.apps.filter(a => !a.visible);
-  const visPct = vis.reduce((x, a) => x + a.cpu_pct, 0), invPct = Math.max(0, tot - visPct);
-  const share = x => tot > 0 ? (100 * x / tot).toFixed(0) + '%' : '–';
-  const top = l => l.length ? l.reduce((m, a) => a.cpu_pct > m.cpu_pct ? a : m) : null;
-  const tv = top(vis), ti = top(inv);
-  $('cpuVis').textContent = share(visPct);
-  $('cpuInv').textContent = share(invPct);
-  // top1 占全机的比例：CPU 按总占用；GPU 按所有 App 的 GPU 时间之和；ANE 按所有 App 分到的 ANE 功率之和
-  const sum = k => s.apps.reduce((x, a) => x + (a[k] || 0), 0), gSum = sum('gpu_pct'), aSum = sum('ane_w');
-  const pc = (x, t, min) => t > min ? (100 * (x || 0) / t).toFixed(0) + '%' : '–';
-  const topLine = a => !a ? '' : `<span class="nm">${esc(a.name)}</span><span class="num">CPU ${pc(a.cpu_pct, tot, 0)} · GPU ${pc(a.gpu_pct, gSum, 0.5)} · ANE ${pc(a.ane_w, aSum, 0.005)}</span>`;
-  const topTip = a => !a ? '' : `${a.name}：CPU ${a.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%）· GPU 时间 ${(a.gpu_pct || 0).toFixed(1)}%（所有 App 合计 ${gSum.toFixed(1)}%）· ANE ${(1000 * (a.ane_w || 0)).toFixed(0)} mW（所有 App 合计 ${(1000 * aSum).toFixed(0)} mW）`;
-  $('cpuVisTop').innerHTML = topLine(tv); $('cpuVisTop').title = topTip(tv);
-  $('cpuInvTop').innerHTML = topLine(ti); $('cpuInvTop').title = topTip(ti);
-  $('cpuVis').title = `${visPct.toFixed(0)}%（${vis.length} 个 App）` + (tv ? `；最多的是 ${tv.name}，${tv.cpu_pct.toFixed(0)}%` : '');
-  $('cpuInv').title = `${invPct.toFixed(0)}%，其中叫不出名字的（其他用户、内核、瞬时进程）${sys.cpu_unattributed_pct.toFixed(0)}%` + (ti ? `；能叫出名字的里最多的是 ${ti.name}，${ti.cpu_pct.toFixed(0)}%` : '');
-  const ipc = sys.ipc || {};
-  // 后面的百分比：占本机微基准实测最高 IPC 的比例（芯片配置的 peaks，来源见 docs/power.md）
+  // CPU 占用分两份：用户看得见的 App，和其余全部。按应用组（coalition）算，系统进程也在（apppower.groups_summary）；
+  // 后端没给（读不到 coalition）时退回逐进程的口径
+  const G = sys.groups, tot = sys.cpu_total_pct || 0;
   const pk = (typeof PW !== 'undefined' && prof('peaks')) || {};
-  const ipcTxt = (x, peak) => x == null ? '–' : x.toFixed(2) + (peak ? ` (${(100 * x / peak).toFixed(0)}%)` : '');
-  $('ovPipc').textContent = ipcTxt(ipc.P, pk.ipcP);
-  $('ovEipc').textContent = ipcTxt(ipc.E, pk.ipcE);
+  const ipcV = (x, peak) => x == null ? '–' : x.toFixed(2);
+  const ipcT = (x, peak, k) => x == null ? `${k} 核：这段时间几乎没跑` : `${k} 核 IPC ${x.toFixed(2)}` + (peak ? `，占本机实测峰值 ${peak} 的 ${(100 * x / peak).toFixed(0)}%` : '');
+  const share = x => tot > 0 ? (100 * x / tot).toFixed(0) + '%' : '–';
+  const pc = (x, t, min) => t > min ? (100 * (x || 0) / t).toFixed(0) + '%' : '–';
+  const side = (k, label) => {
+    const g = G ? G[k] : null;
+    const val = $(k === 'vis' ? 'cpuVis' : 'cpuInv'), topEl = $(k === 'vis' ? 'cpuVisTop' : 'cpuInvTop');
+    if (!g){ val.textContent = '–'; topEl.innerHTML = ''; return; }
+    val.innerHTML = `${share(g.cpu_pct)} <small class="dim">· IPC P ${ipcV(g.ipc_p)} / E ${ipcV(g.ipc_e)}</small>`;
+    val.title = `${label}：CPU ${g.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%，${g.n} 个应用组）` +
+      (k === 'inv' ? `，其中进了应用组的 ${g.cpu_groups_pct.toFixed(0)}%，其余是内核和中断` : '') +
+      `；${ipcT(g.ipc_p, pk.ipcP, 'P')}；${ipcT(g.ipc_e, pk.ipcE, 'E')}；空闲唤醒 ${g.idle_wakeups_s.toFixed(0)} 次/秒`;
+    const t = g.top;
+    topEl.innerHTML = !t ? '' : `<span class="nm">${esc(t.name)}</span><span class="num">CPU ${pc(t.cpu_pct, tot, 0)} · GPU ${pc(t.gpu_pct, G.gpu_pct, 0.5)} · ANE ${pc(t.ane_w, G.ane_w, 0.005)}</span>`;
+    topEl.title = !t ? '' : `${t.name}：CPU ${t.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%）· GPU 时间 ${t.gpu_pct.toFixed(1)}%（全部应用组合计 ${G.gpu_pct.toFixed(1)}%）· ANE ${(1000 * t.ane_w).toFixed(0)} mW（全部应用组合计 ${(1000 * G.ane_w).toFixed(0)} mW）`;
+  };
+  side('vis', '用户可见的 App'); side('inv', '用户不可见的');
 
   const pr = PRESS[m.pressure_level] || ['未知','--idle'];
   $('memPress').innerHTML = `<span style="color:var(${pr[1]})">内存压力${pr[0]}</span>`;
@@ -506,9 +504,11 @@ function render(s){
       <td class="num">${a.ane_w >= 0.0005 ? (1000 * a.ane_w).toFixed(0) + ' mW' : '<span class="dim">–</span>'}</td>
       <td class="num" title="CPU ${(a.cpu_w || 0).toFixed(3)} W${a.ane_share_w > 0.0005 ? '（其中 ANE ' + a.ane_share_w.toFixed(3) + ' W）' : ''} + GPU ${(a.gpu_w || 0).toFixed(3)} W（实测减底数，按模型能耗比例分）；对照：模型给它记的 CPU ${(a.cpu_model_w || 0).toFixed(3)} W、GPU ${a.gpu_model_w != null ? a.gpu_model_w.toFixed(3) + ' W' : '–'}">${pwCell(a)}</td>
       <td class="num">${energyCell(a.energy_wh)}</td>
+      <td class="num" title="${a.ipc_p != null ? 'P 核 ' + a.ipc_p.toFixed(2) : 'P 核 –'} · ${a.ipc_e != null ? 'E 核 ' + a.ipc_e.toFixed(2) : 'E 核 –'}">${a.ipc != null ? a.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
       <td class="num">${a.mem_gb.toFixed(2)} GB</td>
+      <td class="num" title="${a.disk_r_mb_s != null ? '读 ' + a.disk_r_mb_s.toFixed(2) + ' MB/s · 写 ' + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
       <td class="num">${a.sched_wait == null ? '<span class="dim">–</span>' : (100*a.sched_wait).toFixed(0) + '%'}</td>
-      <td class="num wk" title="${a.wake_proc ? esc(a.wake_proc) + ' 最多，约 ' + a.wake_proc_s.toFixed(0) + ' 次/秒' : ''}">${a.p_wakeups_s >= 0.5 ? a.p_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}<small>共 ${a.wakeups_s.toFixed(0)}</small></td>
+      <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? a.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
       <td class="why">${esc(a.why)}</td></tr>`;
   }).join('');
   const ps = s.power_split;
@@ -819,9 +819,11 @@ const HELP = {
     const read = pMax && eMin ? `接近 ${pMax.toFixed(1)} 说明它主要在全速的 P 核上跑；接近 ${eMin.toFixed(1)} 说明它被放在低频的 E 核上慢跑。` : '';
     return `<p>这个 App 在运行的那些时刻，核的平均时钟频率 = 周期数 ÷ 占用的 CPU 时间。</p><p>P 核和 E 核是合在一起算的，按各自花的时间加权。${eg}</p><p>直观理解：它反映系统给这个 App 多快的时钟。${read}它和 App 自己写得好不好无关，是调度和调频的结果。</p><p>调频是整簇一起调的，同一个簇里的核共用一个时钟和电压。所以几个只跑在 E 核上的 App 显示同一个数是正常的，那就是 E 簇当时所在的档位${eMin ? `，最低档是 ${eMin.toFixed(2)}` : ''}。</p><p>轻的负载留在 E 核也是正常的：P 簇没活干时整簇断电，把它叫醒要付出唤醒延迟和漏电，调度器只在线程的 QoS 够高、或者 E 核忙不过来时才这样做。</p>`;
   }],
+  ipc: ['IPC', '<p>每个周期执行的指令数（指令数 ÷ 周期数），P 核和 E 核合在一起；悬停看分开的。</p><p>当前用户的 App 用逐进程的计数器；系统账户的进程按应用组（coalition）读，不需要 root。</p><p>IPC 不能跨簇直接比：同样的代码 P 核 IPC 通常是 E 核的 1–3 倍。</p>'],
+  disk: ['磁盘', '<p>这个 App 每秒读写磁盘的量（MB/s），悬停看读、写分开的。按应用组（coalition）记，包括组里已经退出的进程，系统进程也有。</p>'],
   mem: ['内存', 'App 所有进程的物理内存占用之和（phys_footprint），和活动监视器“内存”一栏口径相同。包含被压缩的部分，不包含和别的进程共享的系统库。'],
   wait: ['排队', () => `<p>线程已经准备好可以运行、却还没被操作系统调度到核上的时间占比 =（可运行时间 − 实际在核上的时间）÷ 可运行时间。</p><p>它只算“想跑但没轮到”，不算线程自己在睡眠、等网络、等磁盘、等锁的时间。</p><p>占用很低的 App 这个数常常偏高，因为它每次醒来只跑一小会儿，等待被唤醒到某个核上的那点延迟占了很大比例。所以要结合 CPU 占用一起看：占用高同时排队也高，才说明核不够用。</p><p>如果几乎所有 App 的排队都在 90% 以上，问题在整机：要么可运行的线程远多于核数（终端里 <code>uptime</code> 的负载均值远大于 ${((lastSnap || {}).hw || {}).n_cpu || '核数'}），要么系统把 P 簇停用了，这时表格上方会有一条提示。</p>`],
-  wake: ['P 核唤醒/秒', () => `<p>估算这个 App 每秒有多少次唤醒落在 P 核上，是 ${secs()} 秒窗口里的平均值。后面小字“共”是它在所有核上的唤醒总数。</p><p>为什么看这个：P 簇没活干时整簇断电，每把它叫起来一次都要付上电和重新入睡的开销，比叫醒 E 核贵得多。唤醒总数很高但这一列是“–”的 App，只是在不停地叫醒 E 核。</p><p><b>这是估算，不是直接读数。</b>内核只给每个进程记唤醒总数（<code>interrupt_wkups</code>），不按核的类型分开。这里按进程算：它这段时间的 CPU 时间有多大比例花在 P 核上，就认为有多大比例的唤醒落在 P 核上，再把 App 的各个进程加起来。完全没上过 P 核的进程是准的；P、E 两种核都跑的进程，如果它在 P 核上每次跑得久、在 E 核上每次跑得短，这个数会偏大。要精确的数只能用 root 抓调度事件。</p><p>把鼠标停在数字上可以看 App 里是哪个进程最多。</p>`],
+  wake: ['空闲唤醒/秒', () => `<p>这个 App 每秒把芯片从空闲状态叫醒多少次，是 ${secs()} 秒窗口里的平均值。按应用组（coalition）的 platform_idle_wakeups 记，系统进程也有，不需要 root。</p><p>为什么只看这一种：芯片空着时会进入低功耗状态，每被叫醒一次都要付上电、恢复时钟和重新入睡的开销。核本来就在忙时的唤醒几乎不额外花电，所以耗电看空闲唤醒。悬停数值能看到全部唤醒次数和估算落在 P 核上的次数。</p>`],
   why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
 };
 function showHelp(th){
@@ -1022,6 +1024,10 @@ function pwCol30(k){
   try { if (!PW.rows.length || PW.cols[k] == null) return null; } catch (e) { return null; }
   const c = PW.cols[k], last = PW.rows[PW.rows.length - 1], xs = PW.rows.filter(r => r[0] > last[0] - 30).map(r => r[c]).filter(x => x != null);
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+}
+function diskCell(a){
+  const v = a.disk_r_mb_s != null ? a.disk_r_mb_s + a.disk_w_mb_s : a.disk_mb_s;
+  return v == null || v < 0.05 ? '<span class="dim">–</span>' : v.toFixed(v < 10 ? 1 : 0);
 }
 function pwRecent(sec){
   if (sec >= 300){ const st = pwWinStat(sec); return st ? st.avg : null; }

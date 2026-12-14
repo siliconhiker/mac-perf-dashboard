@@ -265,7 +265,7 @@ def index_page():
 SORT_KEYS = [lambda a: a["cpu_pct"], lambda a: a.get("gpu_pct"), lambda a: a.get("power_total_w"),
              lambda a: a.get("energy_wh"), lambda a: a["mem_gb"], lambda a: a.get("sched_wait") if a["cpu_pct"] >= 1 else 0,   # 几乎没跑的进程排队比例没意义
             
-             lambda a: a["p_wakeups_s"], lambda a: a.get("p_cpu_pct")]
+             lambda a: a.get("idle_wakeups_s") or 0, lambda a: a.get("p_cpu_pct")]   # 唤醒按空闲唤醒排
 
 
 class Handler(BaseHTTPRequestHandler):

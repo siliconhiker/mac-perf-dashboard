@@ -19,14 +19,18 @@
 | --- | --- | --- |
 | 每进程周期数、指令数、P 核上的周期/指令、能耗、可运行时间、缺页等待 | `proc_pid_rusage(RUSAGE_INFO_V6)` | 自己的进程无需 sudo |
 | 每进程唤醒次数（表里的“P 核唤醒/秒”和小字的总数） | 同上的 `interrupt_wkups`，是所有核上的唤醒总数；内核不按核的类型分开记。“P 核唤醒”是估算：逐进程用 唤醒总数 × P 核时间占比，再按 App 相加，没有 root 没法和调度事件对比。另一个字段 `pkg_idle_wkups` 是 `interrupt_wkups` 的子集，实测累计值和 `top -stats idlew` 逐进程完全相等 | 自己的进程无需 sudo |
+| 每个应用组的空闲唤醒、全部唤醒、指令数和周期数（P 核单独一份）、磁盘读写字节 | `coalition_info_resource_usage`：`platform_idle_wakeups`、`interrupt_wakeups`、`cpu_instructions` / `cpu_cycles` / `cpu_pinstructions` / `cpu_pcycles`、`bytesread` / `byteswritten`。组里已经退出的进程也算在账上 | 无需 sudo，系统账户的进程也读得到 |
 | 每核占用 | Mach `host_processor_info` | 无需 sudo |
 | 内存压力、压缩器、换页 | `vm_stat`、`kern.memorystatus_vm_pressure_level` | 无需 sudo |
 | 每核 PMU 事件（前后端停顿、L1D/L2/TLB miss、误预测） | 私有框架 kperf + kperfdata | root |
 
-## 功耗、ANE 两列
+## 功耗、ANE、IPC、磁盘、空闲唤醒几列
 
 | 列 | 是什么 | 怎么算 |
 | --- | --- | --- |
+| IPC | 每个周期执行的指令数，P 核和 E 核合在一起，悬停看分开的 | 当前用户的 App 用逐进程的 `rusage` 计数器；系统账户的进程行用应用组的计数器 |
+| 磁盘 | 每秒读写磁盘的量（MB/s），悬停看读、写分开的 | 应用组的 `bytesread` / `byteswritten`，含组里已退出的进程；没自成一组的进程（并入上级的）不单独记 |
+| 空闲唤醒/秒 | 每秒把芯片从空闲状态叫醒多少次。原来这一列是“P 核唤醒/秒”（估算），2026-12-14 改成空闲唤醒：核本来就在忙时的唤醒几乎不额外花电，耗电看的是把芯片叫醒的那些。悬停看全部唤醒次数和估算的 P 核唤醒 | 应用组的 `platform_idle_wakeups`，系统进程也有；排序按钮“空闲唤醒”按它排 |
 | 功耗 | 这个 App（含它的辅助进程）最近一个采样周期分到的平均功率，W；后面的百分比是占同一时段整机功率（`PSTR`）的比例。悬停可看 CPU、GPU、ANE 各分到多少 | P 核、E 核、CPU 缓存、GPU 四路电源轨的**实测**功率，各自先减去底数（这一路什么都不干也在耗的电，关掉哪个 App 都省不下来，取自每分钟日志里最闲的那些分钟）。剩下的动态部分：CPU 三路合在一起，按各应用组的 CPU 模型能耗 + ANE 模型能耗的比例分；GPU 按各组的 GPU 模型能耗的比例分。模型能耗来自内核给每个应用组（resource coalition）记的账，`coalition_info_resource_usage`，不需要 root，系统进程也读得到 |
 | ANE | 这个应用组在 Neural Engine 上的模型能耗，W | 同上的 coalition 记账（`ane_energy_nj`），是芯片的模型值，不是实测。ANE 没有自己的电源轨，和 P 核共用一路（M5 上是 `PP0b`），所以“功耗”列里已经按模型比例把 ANE 分进去了，这一列只是对照 |
 
@@ -47,18 +51,20 @@
 - `ri_pcycles / ri_cycles` 能区分 P/E 核：默认 QoS 的空转循环 P 核占比 1.00、4.35 GHz；`taskpolicy -b` 后占比 0.00、1.66 GHz。
 - 本机的事件库是 `/usr/share/kpep/cpu_100000c_2_1d5a87e8.plist`，共 136 个事件，包含 `ARM_STALL_FRONTEND/BACKEND`、`L1D_CACHE_MISS_LD`、`PL2_CACHE_MISS_LD`、`L1D_TLB_MISS`、`BRANCH_MISPRED_NONSPEC`，10 个事件能同时放进计数器（`--check` 通过）。
 - 逻辑核 0–5 是 E 核，6–9 是 P 核：`taskpolicy -b` 的空转循环点亮 0–5，默认 QoS 点亮 6–9。
-- 约 30% 的进程 `rusage` 读不到，全部属于其他用户（root 211 个，其余是 `_windowserver` 这类系统账号）；自己名下的 846 个全部可读。它们的 CPU 连同内核、活不过一个采样窗口的进程，算在 Overview 的“用户不可见的”里，悬停能看到这部分单独是多少。
+- 约 30% 的进程 `rusage` 读不到，全部属于其他用户（root 211 个，其余是 `_windowserver` 这类系统账号）；自己名下的 846 个全部可读。但按应用组（coalition）可以读到它们：全机所有应用组的 CPU 加起来是各核实际总占用的约 97%（实测 156.6% 对 160.0%），剩下的是内核和中断。所以 Overview 的拆分、App 表的系统进程行都按应用组读。
 
-Overview“每核占用”卡片把总 CPU 占用分成两份：
+Overview“每核占用”卡片按应用组把总 CPU 占用分成两份（`apppower.groups_summary`）：
 
-- **用户可见的 App**：有 Dock 图标、能切到前台的 App，连同它们的子进程。判断用 `lsappinfo list`：type 是 `Foreground` 的进程所在的那一组（不需要 root，读一次约 50 ms，每次采样读一次）。
-- **用户不可见的**：其余全部，包括菜单栏小工具（`UIElement`）、后台服务和守护进程（`BackgroundOnly`）、其他用户的进程、内核、瞬时进程。
+- **用户可见的 App**：组里有前台 App 进程的应用组，也就是有 Dock 图标、能切到前台的 App 连同它的子进程。前台 App 用 `lsappinfo list` 判断：type 是 `Foreground` 的进程（不需要 root，读一次约 50 ms，每次采样读一次）。
+- **用户不可见的**：其余全部应用组，包括菜单栏小工具（`UIElement`）、后台服务和守护进程（`BackgroundOnly`）、系统账户的进程；再加上没进任何应用组的内核和中断（全机总占用减去可见那份）。
 
-每行下面再写一行“最多：”，是这一份里 CPU 占用最多的那个（“不可见”只在叫得出名字的组里挑），以及它占全机的比例：
+占比后面是这一份的 **IPC**，P 核、E 核分开：这一份里所有应用组的指令数之和 ÷ 周期数之和（先加再除，不是平均各组的 IPC）。内核和中断的计数器读不到，不在里面。悬停看 IPC 占本机实测峰值（P 10.0、E 5.96）的比例和这一份的空闲唤醒次数。原来 P 核、E 核频率那两行后面的 IPC 去掉了，IPC 只在这里。
+
+每行下面再写一行“最多：”，是这一份里 CPU 占用最多的应用组，以及它占全机的比例：
 
 - CPU：它的 CPU 占用 ÷ 总 CPU 占用；
-- GPU：它的 GPU 时间 ÷ 所有 App 的 GPU 时间之和；
-- ANE：它分到的 ANE 功率 ÷ 所有 App 分到的 ANE 功率之和。
+- GPU：它的 GPU 时间 ÷ 全部应用组的 GPU 时间之和；
+- ANE：它的 ANE 模型功率 ÷ 全部应用组的 ANE 模型功率之和。
 
 GPU、ANE 几乎没在用时（所有 App 合计 GPU 时间不到 0.5%，或 ANE 不到 5 mW）显示“–”，免得一点点噪声算出 100%。
 - 上次采样之后才启动的进程，累计值整份计入本窗口，所以 git、rg 这类短命子进程会算到父 App 头上；在两次采样之间启动又退出的进程仍然看不到。

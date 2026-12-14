@@ -44,7 +44,10 @@ class _PCI(ctypes.Structure):           # struct proc_pidcoalitioninfo
 
 PROC_PIDCOALITIONINFO = 20
 KEEP = ("energy", "gpu_energy_nj", "ane_energy_nj", "gpu_time", "cpu_time", "energy_billed_to_me",
-        "energy_billed_to_others", "gpu_energy_nj_billed_to_me", "gpu_energy_nj_billed_to_others")
+        "energy_billed_to_others", "gpu_energy_nj_billed_to_me", "gpu_energy_nj_billed_to_others",
+        # 2026-12-14 起也用：空闲唤醒（把芯片从空闲叫醒的次数）、指令数和周期数（P 核单独一份）、磁盘读写字节
+        "platform_idle_wakeups", "interrupt_wakeups", "cpu_instructions", "cpu_cycles", "cpu_pinstructions", "cpu_pcycles",
+        "bytesread", "byteswritten")
 OK = hasattr(_sys, "coalition_info_resource_usage")
 _tb = collector.TICK_NS if hasattr(collector, "TICK_NS") else 1.0
 
@@ -94,6 +97,7 @@ class Sampler:
 
     def sample(self):
         """返回 ({组名: {量: 每秒的值}}, 间隔秒数)；第一次调用只记起点，返回 ({}, None)。
+        visible：组里有前台 App 的进程（collector.LAST_FG，lsappinfo 里 type="Foreground"），也就是用户看得见的 App。
         是不是系统进程由调用方判断：collector 只读得到当前用户的进程，组名不在它的 App 列表里的就是系统账户的。"""
         if not OK:
             return {}, None
@@ -117,7 +121,8 @@ class Sampler:
                 if p is None:
                     continue
                 name = self._name(c, groups[c])
-                d = out.setdefault(name, dict.fromkeys(KEEP, 0.0))
+                d = out.setdefault(name, dict.fromkeys(KEEP, 0.0) | {"visible": False})
+                d["visible"] = d["visible"] or any(p in collector.LAST_FG for p in groups[c])
                 for k in KEEP:
                     d[k] += max(0, v[k] - p[k]) / dt
                 d["mem"] = d.get("mem", 0) + foot[c]
@@ -133,5 +138,10 @@ class Sampler:
                 "gpu_pct": d["gpu_time"] / 1e7, "cpu_pct": d["cpu_time"] * _tb / 1e7, "mem_gb": d.get("mem", 0) / 2**30,
                 "cpu_billed_to_me_w": d["energy_billed_to_me"] / 1e9, "cpu_billed_to_others_w": d["energy_billed_to_others"] / 1e9,
                 "gpu_billed_to_me_w": d["gpu_energy_nj_billed_to_me"] / 1e9, "gpu_billed_to_others_w": d["gpu_energy_nj_billed_to_others"] / 1e9,
+                "idle_wakeups_s": d["platform_idle_wakeups"], "wakeups_s": d["interrupt_wakeups"],
+                # 每秒的指令数、周期数原样留着，汇总时要先加再除，不能平均各组的 IPC
+                "ins": d["cpu_instructions"], "cyc": d["cpu_cycles"], "pins": d["cpu_pinstructions"], "pcyc": d["cpu_pcycles"],
+                "disk_r_mb_s": d["bytesread"] / 2**20, "disk_w_mb_s": d["byteswritten"] / 2**20,
+                "visible": d["visible"],
             }
         return res, dt

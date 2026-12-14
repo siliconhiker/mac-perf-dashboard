@@ -177,11 +177,16 @@ HW.update(_dvfs())
 def foreground_pids():
     """有 Dock 图标、能切到前台的 App 的进程号（lsappinfo 里 type="Foreground"）。
     菜单栏小工具是 UIElement、后台服务是 BackgroundOnly，都不算。读一次约 50 ms，不需要 root。"""
+    global LAST_FG
     try:
         out = subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return set()
-    return {int(m) for m in re.findall(r'pid = (\d+) [^\n]*type="Foreground"', out)}
+    LAST_FG = {int(m) for m in re.findall(r'pid = (\d+) [^\n]*type="Foreground"', out)}
+    return LAST_FG
+
+
+LAST_FG = set()     # 最近一次读到的前台 App 进程号，coalition.py 也用它判断哪些应用组用户看得见
 
 
 def list_pids():
