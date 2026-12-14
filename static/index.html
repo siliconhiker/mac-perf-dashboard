@@ -92,9 +92,18 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 #tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
 #tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
 /* 列宽固定：每次刷新内容都在变，自动布局会跟着内容重新分配列宽，表格就会忽宽忽窄 */
-#appTable{table-layout:fixed;width:100%}   /* 不横向滚动：前 13 列合计约 1010px，其余给“依据”；依据最多 3 行，全文在悬停里 */
-#appTable .why .why3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-height:4.5em;line-height:1.5}
-@media (max-width:1200px){#appTable .c-why,#appTable th.why-th,#appTable td.why{display:none}}   /* 太窄时不显示依据列，悬停判定标签看 */
+/* 1280 宽的窗口不用左右滑：除 App 外各列定宽（合计约 760px），App 列拿剩下的；依据不占列，悬停判定标签看。
+   表头允许折行。窗口再窄依次隐藏 ANE、磁盘、IPC 三列；比 760px 还窄才横向滚动 */
+#appTable{table-layout:fixed;width:100%;min-width:760px}
+#appTable th{white-space:normal;vertical-align:bottom;line-height:1.3}
+#appTable .w-vd{width:76px}#appTable .w-cpu{width:124px}#appTable .w-sp{width:64px}#appTable .w-gpu{width:44px}#appTable .w-ane{width:54px}
+#appTable .w-pw{width:80px}#appTable .w-en{width:58px}#appTable .w-ipc{width:44px}#appTable .w-mem{width:54px}#appTable .w-disk{width:46px}
+#appTable .w-wait{width:44px}#appTable .w-wk{width:58px}
+#appTable .bar{width:58px;margin-right:6px}
+#appTable .chip[data-tip]{cursor:help}
+@media (max-width:1180px){#appTable .c-ane{display:none}}
+@media (max-width:1080px){#appTable .c-disk{display:none}}
+@media (max-width:980px){#appTable .c-ipc{display:none}}
 .sortbar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
 .sortbar button{font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}
 .sortbar button.on{color:var(--text);background:var(--track);font-weight:600}
@@ -339,10 +348,9 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="app-leg" title="颜色区分：蓝色为有 Dock 图标的用户可见 App，灰色为当前用户的后台/菜单栏进程，绿色为系统账户底层服务（后两类在 Overview 中合称“用户不可见的”）"><b class="v">可见 App</b> / <b class="i">后台进程</b> / <b class="s">系统账户</b></span><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
-    <colgroup><col style="width:180px"><col style="width:72px"><col style="width:128px"><col style="width:76px"><col style="width:46px"><col style="width:56px"><col style="width:90px"><col style="width:74px"><col style="width:46px"><col style="width:72px"><col style="width:46px"><col style="width:46px"><col style="width:76px"><col class="c-why"></colgroup>
     <thead><tr>
-      <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="ipc">IPC</th><th data-help="mem">内存</th><th data-help="disk">磁盘</th><th data-help="wait">排队</th><th data-help="wake">空闲唤醒/秒</th><th class="l why-th" data-help="why">依据</th>
+      <th data-help="app">App</th><th class="l w-vd" data-help="verdict">判定</th><th class="l w-cpu" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
+      <th class="w-sp" data-help="spark" id="sparkTh">近 30 分钟</th><th class="w-gpu" data-help="gpu">GPU</th><th class="w-ane c-ane" data-help="ane">ANE</th><th class="w-pw" data-help="power">功耗</th><th class="w-en" data-help="energy">累计能耗</th><th class="w-ipc c-ipc" data-help="ipc">IPC</th><th class="w-mem" data-help="mem">内存</th><th class="w-disk c-disk" data-help="disk">磁盘</th><th class="w-wait" data-help="wait">排队</th><th class="w-wk" data-help="wake">空闲唤醒/秒</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -378,8 +386,11 @@ const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => 
 const CHILD_SORTS = {cpu: c => c.cpu_pct, power: c => c.power_w || 0, gpu: c => c.cpu_pct, energy: c => c.power_w || 0, mem: c => c.mem_gb || 0, wait: c => c.cpu_pct >= 0.5 ? c.sched_wait || 0 : 0, wake: c => c.idle_wakeups_s || 0, pcpu: c => c.p_cpu_pct || 0};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
 const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
-  `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + ' mW' : a.power_total_w.toFixed(2) + ' W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
-const energyCell = wh => wh == null ? '<span class="dim">–</span>' : wh < 1 ? (1000 * wh).toFixed(0) + ' mWh' : wh.toFixed(2) + ' Wh';
+  `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + 'mW' : a.power_total_w.toFixed(2) + 'W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
+// App 表的数字用紧凑格式：数和单位之间不留空格，内存写 M / G，唤醒过千写 k；完整值在悬停里
+const energyCell = wh => wh == null ? '<span class="dim">–</span>' : wh < 1 ? (1000 * wh).toFixed(0) + 'mWh' : wh.toFixed(wh < 10 ? 2 : 1) + 'Wh';
+const memCell = gb => `<span title="${gb.toFixed(2)} GB">${gb < 1 ? Math.round(1024 * gb) + 'M' : gb.toFixed(gb < 10 ? 2 : 1) + 'G'}</span>`;
+const wakeCell = v => v >= 999.5 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0);
 let sortKey = localStorage.getItem('sortKey'), lastSnap = null;
 if (!SORTS[sortKey]) sortKey = 'cpu';
 let period = 5000;
@@ -387,7 +398,7 @@ const TONE = {idle:'--idle', cpu:'--cpu', stall:'--stall', mem:'--mem', sched:'-
 const PRESS = {1:['正常','--cpu'], 2:['警告','--sched'], 4:['危急','--stall']};
 
 function spark(arr){
-  const w = 80, h = 20, max = Math.max(100, ...arr);
+  const w = 52, h = 18, max = Math.max(100, ...arr);
   const pts = arr.map((v, i) => `${(i * w / 59).toFixed(1)},${(h - 1 - v / max * (h - 2)).toFixed(1)}`).join(' ');
   return `<svg class="sp" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--text)" stroke-width="1.2" opacity=".65"/></svg>`;
 }
@@ -526,19 +537,18 @@ function render(s){
     const nsub = !a.system && a.nproc > 1 ? `<span class="np">${a.nproc} 进程</span>` : '';
     let html = `<tr data-app="${esc(a.name)}"${kids ? ' class="has-kids"' : ''}>
       <td>${toggle}<span class="name ${ncls}">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}${nsub}</td>
-      <td class="l"><span class="chip" title="${esc(a.why)}" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
+      <td class="l"><span class="chip" data-tip="${esc(a.why)}" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
       <td class="num">${a.gpu_pct >= 0.5 ? a.gpu_pct.toFixed(0) + '%' : '<span class="dim">–</span>'}</td>
-      <td class="num">${a.ane_w >= 0.0005 ? (1000 * a.ane_w).toFixed(0) + ' mW' : '<span class="dim">–</span>'}</td>
+      <td class="num c-ane">${a.ane_w >= 0.0005 ? (1000 * a.ane_w).toFixed(0) + 'mW' : '<span class="dim">–</span>'}</td>
       <td class="num" title="CPU ${(a.cpu_w || 0).toFixed(3)} W${a.ane_share_w > 0.0005 ? '（其中 ANE ' + a.ane_share_w.toFixed(3) + ' W）' : ''} + GPU ${(a.gpu_w || 0).toFixed(3)} W（实测减底数，按模型能耗比例分）；对照：模型给它记的 CPU ${(a.cpu_model_w || 0).toFixed(3)} W、GPU ${a.gpu_model_w != null ? a.gpu_model_w.toFixed(3) + ' W' : '–'}">${pwCell(a)}</td>
       <td class="num">${energyCell(a.energy_wh)}</td>
-      <td class="num" title="${a.ipc_p != null ? 'P 核 ' + a.ipc_p.toFixed(2) : 'P 核 –'} · ${a.ipc_e != null ? 'E 核 ' + a.ipc_e.toFixed(2) : 'E 核 –'}">${a.ipc != null ? a.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
-      <td class="num">${a.mem_gb.toFixed(2)} GB</td>
-      <td class="num" title="${a.disk_r_mb_s != null ? '读 ' + a.disk_r_mb_s.toFixed(2) + ' MB/s · 写 ' + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
+      <td class="num c-ipc" title="${a.ipc_p != null ? 'P 核 ' + a.ipc_p.toFixed(2) : 'P 核 –'} · ${a.ipc_e != null ? 'E 核 ' + a.ipc_e.toFixed(2) : 'E 核 –'}">${a.ipc != null ? a.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
+      <td class="num">${memCell(a.mem_gb)}</td>
+      <td class="num c-disk" title="${a.disk_r_mb_s != null ? '读 ' + a.disk_r_mb_s.toFixed(2) + ' MB/s · 写 ' + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
       <td class="num">${a.sched_wait == null ? '<span class="dim">–</span>' : (100*a.sched_wait).toFixed(0) + '%'}</td>
-      <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? a.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
-      <td class="why"><div class="why3" title="${esc(a.why)}">${esc(a.why)}</div></td></tr>`;
+      <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? wakeCell(a.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
     if (isOpen){
       const cs = CHILD_SORTS[sortKey] || CHILD_SORTS.cpu;
       const sortedKids = kids.slice().sort((x, y) => (cs(y) - cs(x)) || (y.cpu_pct - x.cpu_pct) || (y.mem_gb - x.mem_gb));
@@ -559,19 +569,18 @@ function render(s){
         const note = parts.length ? parts.join(' · ') : (c.nproc > 1 ? `共 ${c.nproc} 个子进程` : '子进程');
         return `<tr class="child-row" data-parent="${esc(a.name)}">
           <td title="${esc(c.name)}（${c.nproc} 个进程，归属 ${esc(a.name)}）"><span class="tree-g">${conn}</span><span class="cname">${esc(c.name)}</span>${c.nproc > 1 ? `<span class="np">×${c.nproc}</span>` : ''}</td>
-          <td class="l"><span class="cchip">子进程</span></td>
+          <td class="l"><span class="cchip" data-tip="${esc(note)}">子进程</span></td>
           <td class="l"><span class="bar"><i style="width:${(cw*cps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(cw*(1-cps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${c.cpu_pct.toFixed(1)}%</span></td>
           <td><span class="dim">–</span></td>
           <td class="num" title="GPU 时间按应用组汇总在主行"><span class="dim">–</span></td>
-          <td class="num" title="ANE 能耗按应用组汇总在主行"><span class="dim">–</span></td>
+          <td class="num c-ane" title="ANE 能耗按应用组汇总在主行"><span class="dim">–</span></td>
           <td class="num" title="功耗按应用组归入主行（内核模型记该子进程 CPU ${(c.power_w || 0).toFixed(3)} W）"><span class="dim">并入主项</span></td>
           <td class="num"><span class="dim">–</span></td>
-          <td class="num" title="${c.ipc_p != null ? 'P 核 ' + c.ipc_p.toFixed(2) : 'P 核 –'} · ${c.ipc_e != null ? 'E 核 ' + c.ipc_e.toFixed(2) : 'E 核 –'}">${c.ipc != null ? c.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
-          <td class="num">${c.mem_gb.toFixed(2)} GB</td>
-          <td class="num">${diskCell(c)}</td>
+          <td class="num c-ipc" title="${c.ipc_p != null ? 'P 核 ' + c.ipc_p.toFixed(2) : 'P 核 –'} · ${c.ipc_e != null ? 'E 核 ' + c.ipc_e.toFixed(2) : 'E 核 –'}">${c.ipc != null ? c.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
+          <td class="num">${memCell(c.mem_gb)}</td>
+          <td class="num c-disk">${diskCell(c)}</td>
           <td class="num">${c.sched_wait == null ? '<span class="dim">–</span>' : (100*c.sched_wait).toFixed(0) + '%'}</td>
-          <td class="num" title="全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒">${c.idle_wakeups_s >= 0.5 ? c.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
-          <td class="why"><div class="why3" title="${esc(note)}">${esc(note)}</div></td></tr>`;
+          <td class="num" title="全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒">${c.idle_wakeups_s >= 0.5 ? wakeCell(c.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
       }).join('');
       if (quietKids.length){
         const qCpu = quietKids.reduce((s, c) => s + c.cpu_pct, 0);
@@ -580,9 +589,9 @@ function render(s){
         html += `<tr class="child-row quiet-more" data-more-kids="${esc(a.name)}" style="cursor:pointer" title="点击展开其余 ${quietKids.length} 类低活跃子进程">
           <td colspan="2"><span class="tree-g">└</span><span class="dim">其余 ${quietKids.length} 类低活跃子进程（${qN} 个）· 点击展开</span></td>
           <td class="l"><span class="bar" style="visibility:hidden"></span><span class="num dim">${qCpu.toFixed(1)}%</span></td>
-          <td colspan="6"></td>
-          <td class="num dim">${qMem.toFixed(2)} GB</td>
-          <td colspan="4"></td></tr>`;
+          <td></td><td></td><td class="c-ane"></td><td></td><td></td><td class="c-ipc"></td>
+          <td class="num dim">${memCell(qMem)}</td>
+          <td class="c-disk"></td><td></td><td></td></tr>`;
       }
     }
     return html;
@@ -878,6 +887,7 @@ $('rows').addEventListener('click', e => {
   if (lastSnap) render(lastSnap);
 });
 $('rows').addEventListener('mousemove', e => {
+  if (e.target.closest('[data-tip]')) { tipFor = null; return; }   // 判定标签：浮窗由下面 data-tip 的通用处理显示“依据”
   if (e.target.closest('button.exp')) { $('tip').style.display = 'none'; tipFor = null; return; }
   const tr = e.target.closest('tr[data-app]');
   if (!tr || !e.target.closest('td:first-child')) { $('tip').style.display = 'none'; tipFor = null; return; }
@@ -894,7 +904,7 @@ const secs = () => Math.round(cfgInterval);
 const chipNum = (...path) => path.reduce((o, k) => (o && typeof o === 'object' && k in o) ? o[k] : null, ((window.CHIP || {}).profile || {}).ui || null);
 const HELP = {
   app: ['App', '按 macOS 内核应用组（coalition）把同一个 App 及其 Helper、WebKit / XPC 子进程合并成一行，排序只按整个 App 的合计进行，与 Overview 保持一致。左侧有 ▸ 的行可以点开展开查看各子进程明细，单进程应用不标进程数。名称颜色区分类型：蓝色是有 Dock 图标的用户可见 App，灰色是当前用户的后台/菜单栏进程，绿色是系统账户底层服务。把鼠标停在主行名称上可以看它是什么。'],
-  verdict: ['判定', () => '<p>按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
+  verdict: ['判定', () => '<p>鼠标移到每行的判定标签上，看这一行为什么得到这个判定（带当时的具体数值）。按下面的顺序从上往下判，命中第一条就停。阈值都在 <code>classify.py</code> 里，可以改。</p><ul>' +
     verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[0])}</span>${esc(v[2])}</li>`).join('') + '</ul>'],
   cpu: ['CPU', () => `<p>这个采样窗口（${secs()} 秒）里 App 占用的 CPU 时间除以窗口长度，是这段时间的平均值，短于窗口的突发会被摊薄。100% 表示跑满一个核，所以多线程的 App 可以超过 100%。条里橙色是在 P 核上花的时间，青色是在 E 核上花的时间。</p>`],
   gpu: ['GPU', '<p>这个 App（含它的辅助进程）占 GPU 时间的比例，最近一个采样周期的平均。来自内核给每个应用组（coalition）记的累计 GPU 时间，不需要 root。</p><p>它是“GPU 在替它干活的时间”，不是功率：GPU 在低频下干同样多的活，时间会更长。几个 App 的比例加起来可以超过 GPU 的忙碌比例，因为 GPU 能同时替多个 App 干活。</p>'],
