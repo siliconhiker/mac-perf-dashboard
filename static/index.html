@@ -255,7 +255,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
     <div class="stackbar battbar" id="battBar" data-tip="电池电量"><span style="width:0"></span></div>
     <div class="battlab"><span id="battPct">–</span><span id="battLeft"></span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt data-tip="最近 15、30、60 分钟的平均整机功率（PSTR）。睡眠期间没有采样，只算醒着的时间">平均功率 15/30/60 分</dt><dd class="num" id="ovAvg">–</dd>
+      <dt data-tip="页面顶部“时间窗”选的时间段里的平均整机功率（PSTR），= 用电量 ÷ 醒着的时长。睡眠期间没有采样，只算醒着的时间">平均功率（<span class="winlab">近 1 小时</span>）</dt><dd class="num" id="ovAvg">–</dd>
       <dt data-tip="页面顶部“时间窗”选的时间段里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量（<span id="ovWinLab" class="winlab">近 1 小时</span>）</dt><dd class="num" id="ovEnergy">–</dd>
       <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
@@ -1013,9 +1013,7 @@ function pwOverview(){
   const st = pwWinStat(PW.win);
   if (!st) return;
   const avgW = st.avg, awake = st.awake;
-  // 平均功率固定给 15 / 30 / 60 分钟三个窗，和右上角选的时间窗无关
-  const avgOf = sec => { const x = pwWinStat(sec); return x ? x.avg.toFixed(1) : '–'; };
-  $('ovAvg').textContent = [900, 1800, 3600].map(avgOf).join(' / ') + ' W';
+  $('ovAvg').textContent = avgW.toFixed(1) + ' W';
   setWinLabs();
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
