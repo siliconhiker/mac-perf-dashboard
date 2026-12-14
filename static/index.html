@@ -18,7 +18,7 @@
   --primary:#1e40af;--ring:#3b82f6;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;
   --p:#ea580c;--e:#0891b2;--idle:#94a3b8;--cpu:#16a34a;--stall:#dc2626;
   --mem:#7c3aed;--sched:#d97706;--mixed:#2563eb;--light:#64748b;--ssd:#be185d;
-  --seg-base:#64748b;--seg-load:#ea580c;--seg-ext:#2563eb;
+  --seg-base:#64748b;--seg-load:#ea580c;--seg-ext:#2563eb;--ane:#db2777;
   --m-app:#2563eb;--m-wired:#dc2626;--m-comp:#7c3aed;--m-cache:#16a34a;--m-free:#cbd5e1;
   --shadow:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);
   --mono:"Dash Mono",ui-monospace,"SF Mono",Menlo,monospace;
@@ -28,7 +28,7 @@
   --primary:#22c55e;--ring:#22c55e;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;
   --p:#fb923c;--e:#22d3ee;--idle:#64748b;--cpu:#22c55e;--stall:#f87171;
   --mem:#a78bfa;--sched:#fbbf24;--mixed:#60a5fa;--light:#94a3b8;--ssd:#f472b6;
-  --seg-base:#64748b;--seg-load:#f97316;--seg-ext:#3b82f6;
+  --seg-base:#64748b;--seg-load:#f97316;--seg-ext:#3b82f6;--ane:#f472b6;
   --m-app:#3b82f6;--m-wired:#ef4444;--m-comp:#a78bfa;--m-cache:#22c55e;--m-free:#475569;
   --shadow:0 0 0 1px rgba(148,163,184,.06);
 }}
@@ -48,7 +48,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .core i{display:block;width:100%;transition:height .4s}
 .corelab{display:flex;gap:5px;margin-top:4px;font-size:11px;color:var(--muted);text-align:center}
 .corelab span{flex:1}
-.core.gpu,.corelab .gpu{margin-left:10px}
+.core.gpu,.corelab .gpu{margin-left:10px}.core.ane,.corelab .ane{margin-left:4px}.ovgrid{grid-template-columns:1.35fr 1fr 1fr}@media (max-width:1000px){.ovgrid{grid-template-columns:1fr}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
 .kv dt{color:var(--muted);min-width:5em}
 .kv dt.kv-sec,.kv dd.kv-sec{margin-top:6px;font-size:12px;font-weight:600}.kv dt.kv-sec i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:0}.ovbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);margin:4px 0 6px}.ovbar span{height:100%;transition:width .6s ease}.ovbase-h{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:600}.kv dd{margin:0;text-align:right;white-space:nowrap}
@@ -217,9 +217,9 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
 
 <details class="mod" id="mod-overview" open>
   <summary><span class="modt">1 · Overview</span><span class="sub">计算核心占用，内存、磁盘、网络，功耗、温度与续航</span></summary>
-<div class="grid">
+<div class="grid ovgrid">
   <section class="card">
-    <h2>每核占用 · GPU</h2>
+    <h2>每核占用 · GPU · ANE</h2>
     <div class="bigline"><span class="big num" id="cpuBig">–</span><span class="bigsub" id="cpuBigSub"></span></div>
     <div class="cores" id="cores"></div>
     <div class="corelab" id="corelab"></div>
@@ -227,7 +227,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
       <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
-      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。括号里是流水线宽度利用率：IPC ÷ 本机实测峰值 IPC（空指令 nop 测试，P 核 10.0、E 核 5.96，约等于每周期能发射、退休的指令数）。100% 是理论上限，真实代码达不到；纯整数加法的上限是 P 7.71、E 3.98，可作参考。P、E 分母不同，两个百分比不能互相比。见 docs/power.md">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
+      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。频率后面的百分比是占这个簇最高频率的比例。IPC 括号里是流水线宽度利用率：IPC ÷ 本机实测峰值 IPC（空指令 nop 测试，P 核 10.0、E 核 5.96，约等于每周期能发射、退休的指令数）。100% 是理论上限，真实代码达不到；纯整数加法的上限是 P 7.71、E 3.98，可作参考。P、E 分母不同，两个百分比不能互相比。见 docs/power.md">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
       <dt data-tip="E 簇平均频率 / IPC，括号里的流水线宽度利用率口径同上（分母 5.96）">E 核 频率 / IPC</dt><dd class="num"><span id="ovEghz">–</span> / <span id="ovEipc">–</span></dd>
       <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
     </dl>
@@ -398,7 +398,7 @@ function gpuShow(){
   bar.firstChild.style.height = (100 * (g.use || 0)).toFixed(1) + '%';
   $('gpuUse').textContent = g.use == null ? '–' : `${(100 * g.use).toFixed(0)}%`;
 }
-let lastInterval = null;
+let lastInterval = null, aneRatio = 0, aneTitle = 'ANE';   // ANE 柱子的高度由功耗数据算，核的柱子每次重画时沿用
 
 function render(s){
   lastInterval = s.interval || s.dt || lastInterval;
@@ -413,8 +413,9 @@ function render(s){
 
   // 最后一根是 GPU，柱高是按最高频率折算的使用率，由 gpuShow() 填，散热数据每 5 秒到一次也会刷新它
   $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('') +
-    `<div class="core gpu" id="gpuBar"><i style="height:0;background:var(--mem)"></i></div>`;
-  $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span>';
+    `<div class="core gpu" id="gpuBar"><i style="height:0;background:var(--mem)"></i></div>` +
+    `<div class="core gpu ane" id="aneBar" title="${aneTitle}"><i style="height:${(100 * aneRatio).toFixed(1)}%;background:var(--ane)"></i></div>`;
+  $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span><span class="gpu ane">ANE</span>';
   gpuShow();
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
   $('cpuBig').textContent = `${(sys.cpu_total_pct / 100).toFixed(1)} 个核`;
@@ -423,7 +424,7 @@ function render(s){
   const ipc = sys.ipc || {};
   // 后面的百分比：占本机微基准实测最高 IPC 的比例（芯片配置的 peaks，来源见 docs/power.md）
   const pk = (typeof PW !== 'undefined' && prof('peaks')) || {};
-  const ipcTxt = (x, peak) => x == null ? '–' : x.toFixed(2) + (peak ? ` (宽度 ${(100 * x / peak).toFixed(0)}%)` : '');
+  const ipcTxt = (x, peak) => x == null ? '–' : x.toFixed(2) + (peak ? ` (${(100 * x / peak).toFixed(0)}%)` : '');
   $('ovPipc').textContent = ipcTxt(ipc.P, pk.ipcP);
   $('ovEipc').textContent = ipcTxt(ipc.E, pk.ipcE);
 
@@ -984,8 +985,10 @@ function thSummary(){
   }
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
-  $('ovPghz').textContent = v('p_ghz') != null ? f(v('p_ghz'), 2) + ' GHz' : '–';
-  $('ovEghz').textContent = v('e_ghz') != null ? f(v('e_ghz'), 2) + ' GHz' : '–';
+  // GHz 后面的百分比：占这个簇硬件最高频率的比例
+  const ghzTxt = (g, mx) => g == null ? '–' : f(g, 2) + ' GHz' + (mx ? ` (${(100 * g / mx).toFixed(0)}%)` : '');
+  $('ovPghz').textContent = ghzTxt(v('p_ghz'), TH.hw && TH.hw.p_max_ghz);
+  $('ovEghz').textContent = ghzTxt(v('e_ghz'), TH.hw && TH.hw.e_max_ghz);
   pwOverview();
 
   // 每个等级：占了多少时间，以及 P 簇基本占满（平均至少四分之三的核在跑）时的频率。等级升高后这一栏变小，就是被限频的直接证据。
@@ -1256,6 +1259,11 @@ function pwSummary(){
                            (lastSnap && lastSnap.power_split && lastSnap.power_split.floors) || {});
   const ane = vp('m_ane');
   const aneMax = (prof('peaks') || {}).aneModelW;
+  // ANE 柱子：高度 = 模型功率 ÷ 满载功率（和 GPU 柱子一样放在核的柱子右边，颜色不同）
+  const aneEl = document.getElementById('aneBar');
+  aneRatio = ane != null && aneMax ? Math.min(1, ane / aneMax) : 0;
+  aneTitle = 'ANE 功率占满载（模型）: ' + (ane == null ? '没有读数' : (100 * aneRatio).toFixed(0) + '%');
+  if (aneEl){ aneEl.firstChild.style.height = (100 * aneRatio).toFixed(1) + '%'; aneEl.title = aneTitle; }
   $('ovAne').textContent = ane == null ? '–' : (ane < 0.995 ? (1000 * ane).toFixed(0) + ' mW' : ane.toFixed(2) + ' W') +
     (aneMax ? ` (功率占满载 ${(100 * ane / aneMax).toFixed(0)}%)` : '');
   const flPart = k => Math.min(FL[k] || 0, Math.max(0, v(k)));
