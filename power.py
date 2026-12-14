@@ -182,7 +182,7 @@ def _profile():
     if not chips.PROFILE:
         return None
     keep = ("id", "name", "verifiedOn", "keys", "blocks", "notes", "ui", "acInputLoss", "usbBoostLossWatts",
-            "restBaseWatts", "totalUncertaintyWatts")
+            "restBaseWatts", "totalUncertaintyWatts", "peaks")
     return {k: chips.PROFILE[k] for k in keep if k in chips.PROFILE}
 
 

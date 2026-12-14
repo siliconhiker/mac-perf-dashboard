@@ -1,5 +1,6 @@
 {
  "batteryRatedWh": 53.8,
+ "peaks": {"ipcP": 10.0, "ipcE": 5.96, "aneModelW": 6.85, "_source": "IPC：本机微基准 chips/m5/bench/uarch.json 里各测试的最高值（nop）；ANE：2026-12-14 Core ML 跑满 ANE 时 CLPC 模型值的中位数。见 docs/power.md“每核卡片的百分比”"},
  "schema": 1,
  "id": "m5",
  "name": "Apple M5",
