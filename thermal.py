@@ -257,7 +257,10 @@ def battery():
         v = {"percent": b.get("CurrentCapacity"),
              "wh": mah * mv / 1e6 if mah and mv else None,
              "external": bool(b.get("ExternalConnected")), "charging": bool(b.get("IsCharging")),
-             "os_minutes": ttl if ttl and 0 < ttl < 3600 else None}  # 系统自己的估计。65535 表示没有，刚唤醒时也会给出六万多分钟这样的数
+             "os_minutes": ttl if ttl and 0 < ttl < 3600 else None,
+             # 健康度：系统设置“最大容量”用的那个百分比；另给满充容量和设计容量，方便自己算
+             "health": b.get("MaxCapacity"), "cycles": b.get("CycleCount"), "cycles_design": b.get("DesignCycleCount9C"),
+             "full_mah": bd.get("FullChargeCapacity") or b.get("AppleRawMaxCapacity"), "design_mah": design}  # 系统自己的估计。65535 表示没有，刚唤醒时也会给出六万多分钟这样的数
     except Exception:
         pass
     _batt.update(ts=time.time(), v=v)

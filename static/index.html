@@ -260,9 +260,11 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
       <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
       <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
       <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
-      <dt data-tip="P 核、E 核附近管芯传感器的最高值（SMC 的 Tp*、Te*），最近 30 秒平均">温度 P 核 / E 核</dt><dd class="num" id="ovTcpu">–</dd>
-      <dt data-tip="GPU、Neural Engine 附近管芯传感器的最高值（SMC 的 Tg*、Ta*，2026-12-14 用 GPU、ANE 负载对出来的：哪组升温最多就是哪块），最近 30 秒平均">温度 GPU / ANE</dt><dd class="num" id="ovTacc">–</dd>
-      <dt data-tip="电池（SMC 的 TB*T）和掌托（Ts0P/Ts1P）的温度，最近 30 秒平均">温度 电池 / 掌托</dt><dd class="num" id="ovTbody">–</dd>
+      <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 附近传感器的最高温（Tg*，2026-12-14 用 GPU 负载对出来的），最近 30 秒平均">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
+      <dt data-tip="SMC 的 TB0T–TB2T 中最高的那个，最近 30 秒平均">电池温度</dt><dd class="num" id="ovTbatt">–</dd>
+      <dt data-tip="内建屏幕的亮度（0–100%），最近 30 秒平均">屏幕亮度</dt><dd class="num" id="ovBright">–</dd>
+      <dt data-tip="从 USB-C 口给外设供的电（SMC 读数），最近 30 秒平均。不含给外设升压的损耗">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
+      <dt data-tip="电池管理芯片报的最大容量百分比（和系统设置“电池健康”里的一样）和充电循环次数">电池健康 / 循环</dt><dd class="num" id="ovHealth">–</dd>
     </dl>
   </section>
 </div>
@@ -997,6 +999,12 @@ function mergedRows(rows5, minRows, wi, iv){
   for (const r of rows5) out.push([r, iv]);
   return out;
 }
+// 功耗那份数据里某一列最近 30 秒的平均（亮度、USB-C 供电这些不在热数据里）
+function pwCol30(k){
+  try { if (!PW.rows.length || PW.cols[k] == null) return null; } catch (e) { return null; }
+  const c = PW.cols[k], last = PW.rows[PW.rows.length - 1], xs = PW.rows.filter(r => r[0] > last[0] - 30).map(r => r[c]).filter(x => x != null);
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+}
 function pwRecent(sec){
   if (sec >= 300){ const st = pwWinStat(sec); return st ? st.avg : null; }
   try { if (!PW.rows.length || PW.cols.total == null) return null; } catch (e) { return null; }   // PW 在后面才声明
@@ -1061,10 +1069,15 @@ function thSummary(){
   }
   $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
-  const t2 = (a, b, d) => (v(a) == null ? '–' : f(v(a), d)) + ' / ' + (v(b) == null ? '–' : f(v(b), d)) + ' ℃';
-  $('ovTcpu').textContent = t2('t_p', 't_e', 1);
-  $('ovTacc').textContent = t2('t_gpu', 't_ane', 1);
-  $('ovTbody').textContent = t2('t_batt', 't_palm', 1);
+  const tt = k => v(k) == null ? '–' : f(v(k), 1);
+  $('ovTcg').textContent = tt('t_p') + ' / ' + tt('t_gpu') + ' ℃';
+  $('ovTbatt').textContent = tt('t_batt') + ' ℃';
+  const pw = pwCol30('bright'), usb = pwCol30('usb');
+  $('ovBright').textContent = pw == null ? '–' : Math.round(100 * pw) + '%';
+  $('ovUsb').textContent = usb == null ? '–' : usb.toFixed(2) + ' W';
+  const B = TH.battery || {};
+  $('ovHealth').textContent = B.health == null ? '–' : `${B.health}% / ${B.cycles ?? '–'} 次`;
+  $('ovHealth').title = B.full_mah && B.design_mah ? `满充容量 ${B.full_mah} mAh，设计容量 ${B.design_mah} mAh（${(100 * B.full_mah / B.design_mah).toFixed(1)}%）` + (B.cycles_design ? `；设计循环寿命 ${B.cycles_design} 次` : '') : '';
   // GHz 后面的百分比：占这个簇硬件最高频率的比例
   const ghzTxt = (g, mx) => g == null ? '–' : f(g, 2) + ' GHz' + (mx ? ` (${(100 * g / mx).toFixed(0)}%)` : '');
   $('ovPghz').textContent = ghzTxt(v('p_ghz'), TH.hw && TH.hw.p_max_ghz);
