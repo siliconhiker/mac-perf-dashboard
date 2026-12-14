@@ -30,15 +30,16 @@ def verdict_help():
         ["低 IPC", "stall", f"够忙，但所在簇的 IPC 低（P 核 ≤ {IPC_LOW['P']}，E 核 ≤ {IPC_LOW['E']}）。疑似访存或前端停顿，要靠 PMU 确认"],
         ["混合", "mixed", "够忙，IPC 介于上面两者之间"],
         ["活跃", "mixed", "够忙，但这个采样窗口里周期数太少，IPC 算不准"],
-        ["系统账户的行", "idle", f"WindowServer 这类系统账户下的进程读不到逐个进程的明细，只按整个应用组（coalition）的数据判：空闲、压在 E 核（整组 CPU ≥ 70% 而 P 核周期占比 < 15%）、计算密集、低 IPC、混合。换页等待、排队等核、疑似访存受限、轻载缺数据，跳过；所以只要不空闲，就直接按 IPC 判"],
+        ["系统账户的行", "idle", f"WindowServer 这类系统账户下的进程读不到逐个进程的明细，只按整个应用组（coalition）的数据判：空闲、压在 E 核（整组 CPU ≥ 70% 而 P 核周期占比 < 15%）、轻载（整组 CPU 不到 {BUSY_PROC_PCT:.0f}%，按整组算，不是最忙的单个进程）、计算密集、低 IPC、混合。换页等待、排队等核、疑似访存受限缺逐个进程的数据，跳过"],
     ]
 
 
 def classify_group(g, clamp=None):
     """系统账户的应用组：只有整组的 CPU 占用、指令数和周期数（分 P 核），没有逐个进程、逐个线程的明细。
-    能判的：空闲、压在 E 核、计算密集、低 IPC、混合；换页等待、排队等核、疑似访存受限、轻载缺数据，跳过。
+    能判的：空闲、压在 E 核、轻载（按整组 CPU，不到 BUSY_PROC_PCT 就算）、计算密集、低 IPC、混合；
+    换页等待、排队等核、疑似访存受限缺数据，跳过。
     P 核时间占比用 P 核周期 ÷ 总周期近似（P 核频率比 E 核高，这个比例会比时间占比略偏高）。"""
-    note = "；系统进程只按应用组数据判，没算换页等待、排队等核、疑似访存受限、轻载"
+    note = "；系统进程只按应用组数据判，没算换页等待、排队等核、疑似访存受限"
     cpu = g["cpu_pct"]
     if cpu < IDLE_CPU_PCT:
         return ("空闲", "idle", f"整组 CPU 占用不到一个核的 {IDLE_CPU_PCT:.0f}%" + note)
@@ -53,6 +54,10 @@ def classify_group(g, clamp=None):
     if ipc is None:
         return ("活跃", "mixed", "周期数太少，IPC 不可信" + note)
     where = "" if p_share is None else f"P 核周期占 {100 * p_share:.0f}%"
+    # 轻载：App 看的是最忙的那个进程，系统进程没有逐个进程的数，按整组的 CPU 占用算
+    if cpu < BUSY_PROC_PCT:
+        return ("轻载", "light", f"整组 CPU 占用 {cpu:.1f}%，不到一个核的 {BUSY_PROC_PCT:.0f}%（按整组算，不是最忙的单个进程），"
+                f"谈不上瓶颈；{kind} 核 IPC {ipc:.2f}，{where}" + note)
     if ipc >= IPC_HIGH[kind]:
         return ("计算密集", "cpu", f"{kind} 核 IPC {ipc:.2f}，流水线在高效退休指令；{where}" + note)
     if ipc <= IPC_LOW[kind]:
