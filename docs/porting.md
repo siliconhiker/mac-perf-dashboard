@@ -78,6 +78,7 @@ chips/m5/
 | `restBaseWatts` | “主轨其余”里不随负载变的基础开销 | 说明里不拆 |
 | `totalUncertaintyWatts` | 整机读数的不确定度 | 不写 |
 | `batteryRatedWh` | 电池的额定能量（Wh），和设计容量（mAh）一起换算出标称电压，算剩余 Wh | 用电池的实时电压，电量高时会高估约一成 |
+| `floorDefaults` | 看板刚启动、数据还不到 5 分钟时用的底数（W）：`cpu_p`、`cpu_e`、`sram`、`gpu`、`rest`、`dram`，取这款芯片屏幕亮着、空闲时的量级 | 按 0 算，头几分钟全部算成随负载 |
 | `peaks.ipcP`、`peaks.ipcE`、`peaks.aneModelW` | 每核卡片悬停里 IPC 占峰值的分母（本机微基准的最高 IPC）、ANE 柱子和“ANE 功率”占比的分母（跑满 ANE 时的模型功率） | 不显示这几个百分比，ANE 柱子为空 |
 | `branchPenalty` | 一次分支误预测损失的周期数，Top-Down 用 | 不折算“误预测”那一份 |
 | `ui.coreNames`、`ui.ipcWidth`、`ui.memBandwidthGBs` | 核的名字、每周期最多几条指令、内存带宽上限 | 相应的文字不写 |

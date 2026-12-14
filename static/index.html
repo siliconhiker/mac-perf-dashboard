@@ -36,6 +36,7 @@
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;padding:20px 16px 40px;-webkit-font-smoothing:antialiased}
 main{max-width:1400px;margin:0 auto}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:14px;position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 0}
+#winNote{color:var(--bad);font-weight:600}
 .winctl{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
 h1{font-size:19px;margin:0;font-weight:650}
 .sub{color:var(--muted);font-size:13px}
@@ -216,7 +217,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <h1>Mac 负载看板</h1>
   <span class="sub" id="hw"></span>
   <span class="sub" id="status">等待第一份采样…</span>
-  <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span></span>
+  <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span><span id="winNote" class="warn" style="display:none"></span></span>
 </header>
 
 <details class="mod" id="mod-overview" open>
@@ -271,7 +272,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   </section>
 </div>
 <section class="card ovpw">
-  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，来自每分钟日志里屏幕亮着、机器最闲的那些分钟；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
+  <h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，日志够 10 小时后取最近 7 天里机器最闲的那些分钟，不够时取最近 30 分钟的第 5 百分位，刚启动不到 5 分钟时用芯片配置里的默认值（悬停“计算”“内存”等行看当前用的是哪一种）；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2>
   <div class="pwbar" id="ovBar"></div>
   <div class="segcols" id="ovBase"></div>
 </section>
@@ -331,7 +332,7 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   </table>
   </div>
   <p class="note" id="appSplit"></p>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核（ANE 也在这一路）、E 核、CPU 缓存、GPU 四路实测功率减去底数后，按各应用组的模型能耗比例分给它的部分，所以已经包含它用 ANE 的电，大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“P 核唤醒”或“P 核占用”。</p>
+  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核（ANE 也在这一路）、E 核、CPU 缓存、GPU 四路实测功率减去底数后，按各应用组的模型能耗比例分给它的部分，所以已经包含它用 ANE 的电，大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“空闲唤醒”或“P 核占用”。</p>
 </section>
 </details>
 
@@ -512,7 +513,7 @@ function render(s){
       <td class="why">${esc(a.why)}</td></tr>`;
   }).join('');
   const ps = s.power_split;
-  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU 四路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}；${ps.floor_src === 'log' ? '按最近 7 天日志' : '按最近 30 分钟'}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
+  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU 四路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}；${floorSrcText(ps.floor_src)}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
   const live = new Set(s.apps.map(a => a.name));
   for (const k of hist.keys()) if (!live.has(k)) hist.delete(k);
   for (const k of ema.keys()) if (!live.has(k)) ema.delete(k);
@@ -983,6 +984,27 @@ async function minTick(){
     while (MIN.t.length && MIN.t[0][0] < cut) MIN.t.shift();
   } catch (e) {}
 }
+// 底数从哪来（apppower.py 的 floor_src）
+function floorSrcText(src){
+  return {log: '按最近 7 天日志里最闲的分钟',
+          recent: '按最近 30 分钟的第 5 百分位（日志还不到 10 小时）',
+          default: '用芯片配置里的默认值（刚启动，数据还不到 5 分钟）',
+          zero: '按 0 算（刚启动，数据还不到 5 分钟，这款芯片的配置里没有默认值）'}[src] || '还没算出来';
+}
+// 时间窗里实际有数据的时长（从最早一行数据算起，不扣睡眠），不到时间窗一半时在页头提示
+function winNote(){
+  const el = document.getElementById('winNote');
+  if (!el) return;
+  const rs = pwStatRows();
+  let msg = '';
+  if (rs.length){
+    const end = rs[rs.length - 1].r[0], first = rs[0].r[0] - rs[0].w;
+    const have = end - Math.max(first, end - PW.win);
+    if (have < PW.win / 2) msg = '数据只有 ' + (have >= 3600 ? (have / 3600).toFixed(1) + ' 小时' : Math.max(1, Math.round(have / 60)) + ' 分钟');
+  }
+  el.textContent = msg; el.style.display = msg ? '' : 'none';
+  el.title = msg ? '看板的每分钟日志从这时才开始有（或是更早的已超过 7 天），所以这个时间窗里的统计和曲线只覆盖这一段' : '';
+}
 // 统计用（平均功率、醒着时长、用电量、三段的 Wh）：只用一份按分钟的序列——日志里已经写下的每一分钟，
 // 加上最后一行日志之后、还没满一分钟的 5 秒点合成的一行。这样不管看板重启没有，同一个时间窗算出来的数都一样
 function pwStatRows(){
@@ -1041,6 +1063,7 @@ function pwOverview(){
   let rs;
   try { if (!PW.rows.length || PW.cols.total == null) return; } catch (e) { return; }     // PW 在后面才声明
   const c = PW.cols, last = PW.rows[PW.rows.length - 1];
+  winNote();
   const st = pwWinStat(PW.win);
   if (!st) return;
   const avgW = st.avg, awake = st.awake;
@@ -1377,9 +1400,9 @@ function pwSummary(){
   ], {sub: `${totalKey}，最近 30 秒平均${ac ? '，接着电源' : ''}`});
   // Overview 卡片里的“功率拆解”：同一组数，分成三段，加起来等于整机。
   // 底数：这个亮度下什么都不干也要的电；随负载：超过底数的部分，关掉 App 能省的就在这里；外部：给外设供电和电源输入损耗。
-  // 各项的底数来自看板的每分钟日志（apppower.py：最近 7 天里最闲 10% 分钟的中位数；内存和主轨其余只看亮屏的分钟）
-  const FL = Object.assign({cpu_p: 0.03, cpu_e: 0.03, sram: 0.015, gpu: 0, rest: 1.34, dram: 0.07},
-                           (lastSnap && lastSnap.power_split && lastSnap.power_split.floors) || {});
+  // 各项的底数由后端算（apppower.py 的 _floors：日志够时按最近 7 天，不够时按最近 30 分钟，刚启动时用芯片配置里的默认值）
+  const FL = (lastSnap && lastSnap.power_split && lastSnap.power_split.floors) || {};
+  const flSrc = floorSrcText(lastSnap && lastSnap.power_split && lastSnap.power_split.floor_src);
   const ane = vp('m_ane');
   const aneMax = (prof('peaks') || {}).aneModelW;
   // ANE 柱子：高度 = 模型功率 ÷ 满载功率（和 GPU 柱子一样放在核的柱子右边，颜色不同）
@@ -1397,9 +1420,9 @@ function pwSummary(){
   const sec = (k, t) => [t, null, null, k];
   const baseRows = [
     sec('base', '底数（这个亮度下不干活也要的电）'),
-    ['计算', cpuFloor, 'CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。M5 空闲的簇基本断电，所以很小'],
-    profHas('dram') && ['内存', dramFloor, '三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新），来自日志'],
-    ['SSD、无线、转换', restFloor, '主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数，来自日志'],
+    ['计算', cpuFloor, 'CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。M5 空闲的簇基本断电，所以很小。底数' + flSrc],
+    profHas('dram') && ['内存', dramFloor, '三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新）。底数' + flSrc],
+    ['SSD、无线、转换', restFloor, '主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数。底数' + flSrc],
     ['屏幕等', off, '整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光。只随亮度变，不随负载变，这里给当前值'],
     sec('load', '随负载（关掉 App 能省的在这里）'),
     ['计算', compute - cpuFloor, 'CPU、GPU、ANE 等各路芯片电源轨超过底数的部分。App 干活时主要涨这一块；下面 App 表的“功耗”就是把它分给各个 App'],

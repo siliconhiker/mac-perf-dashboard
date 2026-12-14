@@ -27,14 +27,18 @@ import threading
 import time
 
 import attrib
+import chips
 import collector
 import coalition
 import dailylog
 import power
 
 WINDOW = 1800
-FLOOR_DEFAULT = {"cpu_p": 0.03, "cpu_e": 0.03, "sram": 0.015, "gpu": 0.0,
-                 "rest": 1.34, "dram": 0.07}   # 后两项只给概览卡片的“功率拆解”用，不参与 App 分摊  # 什么历史都没有时用（M5 空闲的量级）
+# 刚启动、最近 30 分钟的数据还不够 5 分钟时用的底数：芯片配置里的 floorDefaults（这款芯片空闲时的量级）。
+# 配置里没有就按 0 算（全部算成随负载），不拿别的芯片的数凑
+_FD = chips.get("floorDefaults", default=None) or {}
+FLOOR_DEFAULT = {k: float(_FD.get(k, 0.0)) for k in ("cpu_p", "cpu_e", "sram", "gpu", "rest", "dram")}
+FLOOR_DEFAULT_SRC = "default" if _FD else "zero"   # 后两项只给概览卡片的“功率拆解”用，不参与 App 分摊  # 什么历史都没有时用（M5 空闲的量级）
 RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
 # 日志里判断“这一簇闲”用的量：平均同时有几个核在跑；缓存跟着两个簇一起走；GPU 用忙碌比例
 BUSY_OF = {"cpu_p": ("p_cores",), "cpu_e": ("e_cores",), "sram": ("p_cores", "e_cores"), "gpu": ("gpu_busy",)}
@@ -42,7 +46,7 @@ SYSTEM_ROWS = 8                                            # 表里最多列几�
 energy_wh, energy_since = {}, time.time()                  # 每个 App 的累计能耗，看板重启后清零
 # 每次 split 的逐 App 功耗，给 dailylog 每分钟取平均：(时间, {App 的 key: (CPU W, GPU W, ANE W)}, {底数各路 W}, 未列出 W, 四路实测 W)
 hist, hist_lock = [], threading.Lock()
-_floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": "default"}
+_floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": FLOOR_DEFAULT_SRC}
 _coal = coalition.Sampler()
 
 
@@ -83,12 +87,15 @@ def _floors_from_log():
 
 
 def _floors():
-    """四路的底数（W）。日志算的每小时更新，否则每分钟按最近 30 分钟更新。"""
+    """各路的底数（W）。来源分三种（_floor_cache["src"]）：
+    log：日志够 600 分钟，按最近 7 天算，每小时更新；
+    recent：日志不够，每分钟按最近 30 分钟的第 5 百分位更新（至少要 60 个 5 秒点，即约 5 分钟）；
+    default / zero：连 5 分钟都不够，用芯片配置里的默认值，配置里没有就是 0。"""
     now = time.time()
     age = now - _floor_cache["ts"]
     if age < 60 or (_floor_cache["src"] == "log" and age < 3600):
         return _floor_cache["v"]
-    out, src = dict(_floor_cache["v"]), "recent"
+    out, src = dict(_floor_cache["v"]), _floor_cache["src"]
     log = _floors_from_log()
     if log:
         out.update(log)
@@ -101,6 +108,16 @@ def _floors():
             vs = sorted(r[i] for r in prows if r[i] is not None)
             if len(vs) >= 60:
                 out[rail] = vs[len(vs) // 20]
+                src = "recent"
+        # 内存和主轨其余：和日志的算法一样只看屏幕亮着的点（屏幕那一块 > 1.5 W），屏幕关着时这两项低很多
+        i_off = power.COLS.index("off")
+        on = [r for r in prows if (r[i_off] or 0) > 1.5]
+        for k in ("rest", "dram"):
+            i = power.COLS.index(k)
+            vs = sorted(r[i] for r in on if r[i] is not None)
+            if len(vs) >= 60:
+                out[k] = vs[len(vs) // 20]
+                src = "recent"
     _floor_cache.update(ts=now, v=out, src=src)
     return out
 
