@@ -6,6 +6,7 @@
 import ctypes
 import ctypes.util
 import os
+import re
 import subprocess
 import time
 
@@ -173,6 +174,16 @@ HW.update(_dvfs())
 
 # ---- 进程枚举 -------------------------------------------------------------
 
+def foreground_pids():
+    """有 Dock 图标、能切到前台的 App 的进程号（lsappinfo 里 type="Foreground"）。
+    菜单栏小工具是 UIElement、后台服务是 BackgroundOnly，都不算。读一次约 50 ms，不需要 root。"""
+    try:
+        out = subprocess.run(["lsappinfo", "list"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return set()
+    return {int(m) for m in re.findall(r'pid = (\d+) [^\n]*type="Foreground"', out)}
+
+
 def list_pids():
     n = _proc.proc_listallpids(None, 0)
     buf = (ctypes.c_int * (n + 64))()
@@ -331,6 +342,7 @@ class Sampler:
         snap = None
         if self.prev_t is not None:
             dt = now - self.prev_t
+            self.fg = foreground_pids()
             snap = self._diff(cur, foot, dt)
             snap["system"] = self._system(ticks, mem, dt, snap["apps"])
             snap["system"]["pids_total"] = len(pids)
@@ -373,7 +385,10 @@ class Sampler:
                 d = dict.fromkeys(self._KEYS, 0)
             g = self._group_of(key, by_pid)
             a = apps.setdefault(g, dict.fromkeys(self._KEYS, 0) | {"footprint": 0, "nproc": 0, "peak": 0,
-                                                                  "wake_peak": 0, "wake_proc": "", "p_wake": 0.0})
+                                                                  "wake_peak": 0, "wake_proc": "", "p_wake": 0.0,
+                                                                  "visible": False})
+            # 组里有一个进程是前台 App（有 Dock 图标），这一组就算用户看得见的 App
+            a["visible"] = a["visible"] or key[0] in getattr(self, "fg", ())
             a["peak"] = max(a["peak"], d["user_time"] + d["system_time"])
             # 内核不按核的类型分开记唤醒。这里按进程估算：它这段时间有多大比例的 CPU 时间花在 P 核上，
             # 就认为有多大比例的唤醒落在 P 核上。完全没上过 P 核的进程是准的（0），两种核都跑的是估算。
@@ -407,7 +422,7 @@ class Sampler:
             out.append({
                 "name": ALIASES.get(name, name),
                 "key": name, "path": self.group_path.get(name, ""),
-                "nproc": a["nproc"],
+                "nproc": a["nproc"], "visible": a["visible"],
                 "cpu_pct": 100 * cpu_s / dt,                  # 100 = 一个核跑满
                 "peak_proc_pct": 100 * a["peak"] * TICK_NS / 1e9 / dt,  # 最忙的那个进程
                 "p_share": pcpu_s / cpu_s if cpu_s > 0 else None,

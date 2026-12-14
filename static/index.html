@@ -52,6 +52,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .core.gpu,.corelab .gpu{margin-left:10px}.core.ane,.corelab .ane{margin-left:4px}.ovgrid{grid-template-columns:1.35fr 1fr 1fr}@media (max-width:1000px){.ovgrid{grid-template-columns:1fr}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
 .kv dt{color:var(--muted);min-width:5em}
+.kv dd.ovtop{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .kv dt.kv-sec,.kv dd.kv-sec{margin-top:6px;font-size:12px;font-weight:600}.kv dt.kv-sec i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:0}.ovbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);margin:4px 0 6px}.ovbar span{height:100%;transition:width .6s ease}.ovbase-h{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:600}.kv dd{margin:0;text-align:right;white-space:nowrap}
 .stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
 .stack i{display:block;height:100%}
@@ -229,10 +230,11 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
     <dl class="kv" style="margin-top:10px">
       <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
       <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
-      <dt>未归到 App（其他用户的进程、内核、瞬时进程）</dt><dd class="num" id="cpuUn"></dd>
+      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
+      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程）占总 CPU 占用的比例，后面是其中占用最多的一个">用户可见的 App</dt><dd class="num ovtop" id="cpuVis">–</dd>
+      <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户的进程、内核、活不到一个采样窗口的瞬时进程。后面是能叫出名字的里面占用最多的一个；内核等叫不出名字的那部分写在悬停提示里">用户不可见的</dt><dd class="num ovtop" id="cpuInv">–</dd>
       <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）/ IPC（每个周期执行的指令数，当前用户所有进程在 P 核上的合计，系统进程的计数器读不到）。频率后面的百分比是占这个簇最高频率的比例。IPC 括号里是流水线宽度利用率：IPC ÷ 本机实测峰值 IPC（空指令 nop 测试，P 核 10.0、E 核 5.96，约等于每周期能发射、退休的指令数）。100% 是理论上限，真实代码达不到；纯整数加法的上限是 P 7.71、E 3.98，可作参考。P、E 分母不同，两个百分比不能互相比。见 docs/power.md">P 核 频率 / IPC</dt><dd class="num"><span id="ovPghz">–</span> / <span id="ovPipc">–</span></dd>
       <dt data-tip="E 簇平均频率 / IPC，括号里的流水线宽度利用率口径同上（分母 5.96）">E 核 频率 / IPC</dt><dd class="num"><span id="ovEghz">–</span> / <span id="ovEipc">–</span></dd>
-      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时模型功率（6.85 W）的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
     </dl>
   </section>
   <section class="card">
@@ -428,7 +430,16 @@ function render(s){
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
   $('cpuBig').textContent = `${(sys.cpu_total_pct / 100).toFixed(1)} 个核`;
   $('cpuBigSub').textContent = `在忙，共 ${hw.n_cpu} 个`;
-  $('cpuUn').textContent = `${sys.cpu_unattributed_pct.toFixed(0)}%`;
+  // CPU 占用分两份：用户看得见的 App，和其余全部（后台 App、守护进程、内核、其他用户、瞬时进程）
+  const tot = sys.cpu_total_pct || 0, vis = s.apps.filter(a => a.visible), inv = s.apps.filter(a => !a.visible);
+  const visPct = vis.reduce((x, a) => x + a.cpu_pct, 0), invPct = Math.max(0, tot - visPct);
+  const share = x => tot > 0 ? (100 * x / tot).toFixed(0) + '%' : '–';
+  const top = l => l.length ? l.reduce((m, a) => a.cpu_pct > m.cpu_pct ? a : m) : null;
+  const tv = top(vis), ti = top(inv);
+  $('cpuVis').innerHTML = share(visPct) + (tv ? ` <small class="dim">· ${esc(tv.name)}</small>` : '');
+  $('cpuInv').innerHTML = share(invPct) + (ti ? ` <small class="dim">· ${esc(ti.name)}</small>` : '');
+  $('cpuVis').title = `${visPct.toFixed(0)}%（${vis.length} 个 App）` + (tv ? `；最多的是 ${tv.name}，${tv.cpu_pct.toFixed(0)}%` : '');
+  $('cpuInv').title = `${invPct.toFixed(0)}%，其中叫不出名字的（其他用户、内核、瞬时进程）${sys.cpu_unattributed_pct.toFixed(0)}%` + (ti ? `；能叫出名字的里最多的是 ${ti.name}，${ti.cpu_pct.toFixed(0)}%` : '');
   const ipc = sys.ipc || {};
   // 后面的百分比：占本机微基准实测最高 IPC 的比例（芯片配置的 peaks，来源见 docs/power.md）
   const pk = (typeof PW !== 'undefined' && prof('peaks')) || {};

@@ -47,7 +47,14 @@
 - `ri_pcycles / ri_cycles` 能区分 P/E 核：默认 QoS 的空转循环 P 核占比 1.00、4.35 GHz；`taskpolicy -b` 后占比 0.00、1.66 GHz。
 - 本机的事件库是 `/usr/share/kpep/cpu_100000c_2_1d5a87e8.plist`，共 136 个事件，包含 `ARM_STALL_FRONTEND/BACKEND`、`L1D_CACHE_MISS_LD`、`PL2_CACHE_MISS_LD`、`L1D_TLB_MISS`、`BRANCH_MISPRED_NONSPEC`，10 个事件能同时放进计数器（`--check` 通过）。
 - 逻辑核 0–5 是 E 核，6–9 是 P 核：`taskpolicy -b` 的空转循环点亮 0–5，默认 QoS 点亮 6–9。
-- 约 30% 的进程 `rusage` 读不到，全部属于其他用户（root 211 个，其余是 `_windowserver` 这类系统账号）；自己名下的 846 个全部可读。它们的 CPU 连同内核、活不过一个采样窗口的进程，一起显示为“未归到 App”。
+- 约 30% 的进程 `rusage` 读不到，全部属于其他用户（root 211 个，其余是 `_windowserver` 这类系统账号）；自己名下的 846 个全部可读。它们的 CPU 连同内核、活不过一个采样窗口的进程，算在 Overview 的“用户不可见的”里，悬停能看到这部分单独是多少。
+
+Overview“每核占用”卡片把总 CPU 占用分成两份：
+
+- **用户可见的 App**：有 Dock 图标、能切到前台的 App，连同它们的子进程。判断用 `lsappinfo list`：type 是 `Foreground` 的进程所在的那一组（不需要 root，读一次约 50 ms，每次采样读一次）。
+- **用户不可见的**：其余全部，包括菜单栏小工具（`UIElement`）、后台服务和守护进程（`BackgroundOnly`）、其他用户的进程、内核、瞬时进程。
+
+两行后面各写出占用最多的那一个；“不可见”那一行只在叫得出名字的组里挑。
 - 上次采样之后才启动的进程，累计值整份计入本窗口，所以 git、rg 这类短命子进程会算到父 App 头上；在两次采样之间启动又退出的进程仍然看不到。
 
 - `pmu_helper` 的 root 路径已由用户 sudo 运行通过（2026-11-30）：10 个事件在 10 个核上都有读数。P 簇 IPC 约 2.0、E 簇约 1.1，和逻辑核 6–9 是 P 核的判断一致。
