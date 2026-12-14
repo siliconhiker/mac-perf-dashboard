@@ -92,7 +92,9 @@ th[data-help]{cursor:help}th[data-help]:hover{color:var(--text)}
 #tip p{margin:0 0 8px;line-height:1.5}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}
 #tip dt{color:var(--muted)}#tip dd{margin:0;word-break:break-all}
 /* 列宽固定：每次刷新内容都在变，自动布局会跟着内容重新分配列宽，表格就会忽宽忽窄 */
-#appTable{table-layout:fixed;min-width:1380px}   /* 依据那一列至少留 220px，窄屏横向滚动 */
+#appTable{table-layout:fixed;width:100%}   /* 不横向滚动：前 13 列合计约 1010px，其余给“依据”；依据最多 3 行，全文在悬停里 */
+#appTable .why .why3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-height:4.5em;line-height:1.5}
+@media (max-width:1200px){#appTable .c-why,#appTable th.why-th,#appTable td.why{display:none}}   /* 太窄时不显示依据列，悬停判定标签看 */
 .sortbar{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
 .sortbar button{font:inherit;color:var(--muted);background:none;border:1px solid var(--line);border-radius:6px;padding:2px 10px;cursor:pointer}
 .sortbar button.on{color:var(--text);background:var(--track);font-weight:600}
@@ -337,10 +339,10 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
   <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="app-leg" title="颜色区分：蓝色为有 Dock 图标的用户可见 App，灰色为当前用户的后台/菜单栏进程，绿色为系统账户底层服务（后两类在 Overview 中合称“用户不可见的”）"><b class="v">可见 App</b> / <b class="i">后台进程</b> / <b class="s">系统账户</b></span><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
   <div class="tablewrap">
   <table id="appTable">
-    <colgroup><col style="width:215px"><col style="width:84px"><col style="width:150px"><col style="width:90px"><col style="width:60px"><col style="width:70px"><col style="width:100px"><col style="width:80px"><col style="width:54px"><col style="width:80px"><col style="width:56px"><col style="width:54px"><col style="width:92px"><col></colgroup>
+    <colgroup><col style="width:180px"><col style="width:72px"><col style="width:128px"><col style="width:76px"><col style="width:46px"><col style="width:56px"><col style="width:90px"><col style="width:74px"><col style="width:46px"><col style="width:72px"><col style="width:46px"><col style="width:46px"><col style="width:76px"><col class="c-why"></colgroup>
     <thead><tr>
       <th data-help="app">App</th><th class="l" data-help="verdict">判定</th><th class="l" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="ipc">IPC</th><th data-help="mem">内存</th><th data-help="disk">磁盘</th><th data-help="wait">排队</th><th data-help="wake">空闲唤醒/秒</th><th class="l" data-help="why">依据</th>
+      <th data-help="spark" id="sparkTh">近 30 分钟</th><th data-help="gpu">GPU</th><th data-help="ane">ANE</th><th data-help="power">功耗</th><th data-help="energy">累计能耗</th><th data-help="ipc">IPC</th><th data-help="mem">内存</th><th data-help="disk">磁盘</th><th data-help="wait">排队</th><th data-help="wake">空闲唤醒/秒</th><th class="l why-th" data-help="why">依据</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -524,7 +526,7 @@ function render(s){
     const nsub = !a.system && a.nproc > 1 ? `<span class="np">${a.nproc} 进程</span>` : '';
     let html = `<tr data-app="${esc(a.name)}"${kids ? ' class="has-kids"' : ''}>
       <td>${toggle}<span class="name ${ncls}">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}${nsub}</td>
-      <td class="l"><span class="chip" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
+      <td class="l"><span class="chip" title="${esc(a.why)}" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
       <td class="num">${a.gpu_pct >= 0.5 ? a.gpu_pct.toFixed(0) + '%' : '<span class="dim">–</span>'}</td>
@@ -536,7 +538,7 @@ function render(s){
       <td class="num" title="${a.disk_r_mb_s != null ? '读 ' + a.disk_r_mb_s.toFixed(2) + ' MB/s · 写 ' + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
       <td class="num">${a.sched_wait == null ? '<span class="dim">–</span>' : (100*a.sched_wait).toFixed(0) + '%'}</td>
       <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? a.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
-      <td class="why">${esc(a.why)}</td></tr>`;
+      <td class="why"><div class="why3" title="${esc(a.why)}">${esc(a.why)}</div></td></tr>`;
     if (isOpen){
       const cs = CHILD_SORTS[sortKey] || CHILD_SORTS.cpu;
       const sortedKids = kids.slice().sort((x, y) => (cs(y) - cs(x)) || (y.cpu_pct - x.cpu_pct) || (y.mem_gb - x.mem_gb));
@@ -569,7 +571,7 @@ function render(s){
           <td class="num">${diskCell(c)}</td>
           <td class="num">${c.sched_wait == null ? '<span class="dim">–</span>' : (100*c.sched_wait).toFixed(0) + '%'}</td>
           <td class="num" title="全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒">${c.idle_wakeups_s >= 0.5 ? c.idle_wakeups_s.toFixed(0) : '<span class="dim">–</span>'}</td>
-          <td class="why">${esc(note)}</td></tr>`;
+          <td class="why"><div class="why3" title="${esc(note)}">${esc(note)}</div></td></tr>`;
       }).join('');
       if (quietKids.length){
         const qCpu = quietKids.reduce((s, c) => s + c.cpu_pct, 0);
