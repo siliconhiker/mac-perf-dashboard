@@ -1091,7 +1091,8 @@ function thSummary(){
   $('ovTbatt').textContent = tt('t_batt') + ' ℃';
   const pw = pwCol30('bright'), usb = pwCol30('usb');
   $('ovBright').textContent = pw == null ? '–' : Math.round(100 * pw) + '%';
-  $('ovUsb').textContent = usb == null ? '–' : usb.toFixed(2) + ' W';
+  // 没插东西时 SMC 读数是 0 或不报，都显示 0 W
+  $('ovUsb').textContent = !usb || usb < 0.005 ? '0 W' : usb.toFixed(2) + ' W';
   const B = TH.battery || {};
   $('ovHealth').textContent = B.health == null ? '–' : `${B.health}% / ${B.cycles ?? '–'} 次`;
   $('ovHealth').title = B.full_mah && B.design_mah ? `满充容量 ${B.full_mah} mAh，设计容量 ${B.design_mah} mAh（${(100 * B.full_mah / B.design_mah).toFixed(1)}%）` + (B.cycles_design ? `；设计循环寿命 ${B.cycles_design} 次` : '') : '';
