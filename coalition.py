@@ -60,8 +60,8 @@ def _pids():
 
 
 def _path(pid):
-    b = ctypes.create_string_buffer(4096)
-    return b.value.decode(errors="replace") if _proc.proc_pidpath(pid, b, 4096) > 0 else ""
+    # 和 collector 用同一个：proc_pidpath 查不到时（运行中被更新换掉了可执行文件）退回到启动时记下的路径
+    return collector.pid_path(pid) or ""
 
 
 def _cid(pid):
@@ -84,7 +84,7 @@ class Sampler:
     def _name(self, cid, pids):
         if cid in self.names:
             return self.names[cid]
-        own, _ = collector.coalition_name(pids, _path)
+        own, _ = collector.coalition_name(pids, _path, cid)
         self.names[cid] = own
         return own
 

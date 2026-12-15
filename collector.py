@@ -242,8 +242,9 @@ def pid_cid(pid):
     return x.coalition_id[0] if _proc.proc_pidinfo(pid, PROC_PIDCOALITIONINFO, 0, ctypes.byref(x), ctypes.sizeof(x)) > 0 else None
 
 
-def coalition_name(pids, path_fn=None):
+def coalition_name(pids, path_fn=None, cid=None):
     """与 coalition.py 共用的应用组命名规则：按 PID 升序找第一个 .app，否则取最小 PID 的可执行文件名。
+    一个路径都读不到时名字里带上 coalition ID，免得几个互不相干的组并成一行“?”。
     返回 (组名, 代表路径)。"""
     fn = path_fn or pid_path
     paths = [(p, fn(p)) for p in sorted(pids)]
@@ -252,7 +253,8 @@ def coalition_name(pids, path_fn=None):
         if own:
             return own, _own_path(path)
     path = paths[0][1] if paths else ""
-    return "· " + (os.path.basename(path) or "?"), path
+    base = os.path.basename(path) or ("?" if cid is None else f"? #{cid}")
+    return "· " + base, path
 
 
 # ---- 每核 CPU tick（Mach host_processor_info） ------------------------------
@@ -380,7 +382,7 @@ class Sampler:
         self.meta = live_meta
         for cid, cpids in by_cid.items():
             if cid not in self.cid_names:
-                self.cid_names[cid] = coalition_name(cpids)
+                self.cid_names[cid] = coalition_name(cpids, cid=cid)
         for cid in list(self.cid_names):
             if cid not in by_cid:
                 del self.cid_names[cid]
