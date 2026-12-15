@@ -5,6 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mac 负载看板</title>
 <link rel="icon" href="data:,">
+<script>
+// 界面语言：页面右上角切换后记在 localStorage；没选过时跟浏览器语言走（中文系统用中文，其余用英文）。
+// 切换语言会重新加载页面，所以整页只按一种语言画一次：
+//   - 脚本里的文字写成 L('中文', 'English')
+//   - 页面里的短文字用 data-en="English"（整段 innerHTML 换掉），提示用 data-tip-en / data-title-en / data-aria-en
+//   - 长段落写两份：<span lang="zh">…</span><span lang="en">…</span>，CSS 按当前语言藏掉另一份
+window.LANG = (function(){
+  try { const s = localStorage.getItem('lang'); if (s === 'zh' || s === 'en') return s; } catch (e) {}
+  return /^zh\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'zh' : 'en';
+})();
+window.L = (zh, en) => window.LANG === 'en' ? en : zh;
+document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+document.documentElement.dataset.lang = LANG;
+document.title = L('Mac 负载看板', 'Mac Performance Dashboard');
+</script>
 <style>
 /* 配色和字体按 ui-ux-pro-max 的设计系统（“system monitoring dashboard data-dense”）：
    浅色 = Analytics Dashboard（slate 底、白卡片、蓝色数据 + 琥珀强调），深色 = Dark Mode (OLED)（深蓝黑底、绿色状态、红色告警）。
@@ -35,6 +50,8 @@
   --shadow:0 0 0 1px rgba(148,163,184,.06);
 }}
 *{box-sizing:border-box}
+html[data-lang=en] body [lang=zh],html[data-lang=zh] body [lang=en]{display:none!important}
+#langBtn{font-size:12px;padding:2px 10px;border-radius:6px}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;padding:20px 16px 40px;-webkit-font-smoothing:antialiased}
 main{max-width:1400px;margin:0 auto}
 #hdrPw{font-size:13px;color:var(--muted);text-decoration:none}#hdrPw b{color:var(--text);font-size:15px;font-weight:600}
@@ -56,7 +73,7 @@ h1{font-size:19px;margin:0;font-weight:650}
 .core.gpu,.corelab .gpu{margin-left:10px}.core.ane,.corelab .ane{margin-left:4px}.ovgrid{grid-template-columns:1.35fr 1fr 1fr}@media (max-width:1000px){.ovgrid{grid-template-columns:1fr}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
 .kv dt{color:var(--muted);min-width:5em}
-.kv dd.ovtop{grid-column:1/-1;display:flex;gap:10px;justify-content:space-between;margin:-2px 0 2px 1em;font-size:12px;color:var(--muted);min-width:0}.kv dd.ovtop:empty{display:none}.kv dd.ovtop .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.kv dd.ovtop .nm::before{content:"最多："}
+.kv dd.ovtop{grid-column:1/-1;display:flex;gap:10px;justify-content:space-between;margin:-2px 0 2px 1em;font-size:12px;color:var(--muted);min-width:0}.kv dd.ovtop:empty{display:none}.kv dd.ovtop .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.kv dd.ovtop .nm::before{content:"最多："}html[data-lang=en] .kv dd.ovtop .nm::before{content:"Top: "}
 .kv dt.kv-sec,.kv dd.kv-sec{margin-top:6px;font-size:12px;font-weight:600}.kv dt.kv-sec i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:0}.ovbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);margin:4px 0 6px}.ovbar span{height:100%;transition:width .6s ease}.ovbase-h{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);font-weight:600}.kv dd{margin:0;text-align:right;white-space:nowrap}
 .stack{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--track);margin:4px 0 2px}
 .stack i{display:block;height:100%}
@@ -209,6 +226,8 @@ table.mini{min-width:0;font-size:13px}table.mini td,table.mini th{padding:4px 8p
 .pwmeta .hint{margin-left:auto;font-size:12px;color:var(--muted)}
 .pwnote{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 10px;font-size:12.5px;line-height:1.65;color:var(--muted)}
 .pwnote .row{display:grid;grid-template-columns:96px 1fr;gap:2px 10px;padding:2px 0}
+html[data-lang=en] .pwnote .row{grid-template-columns:150px 1fr}
+html[data-lang=en] .pwnote .k{white-space:normal}
 .pwnote .row+.row{border-top:1px dashed var(--line);margin-top:4px;padding-top:5px}
 .pwnote .k{color:var(--text);font-weight:600;white-space:nowrap}
 .pwnote b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
@@ -239,133 +258,136 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
 <div id="tip" role="tooltip"></div>
 <main>
 <header>
-  <h1>Mac 负载看板</h1>
+  <h1 data-en="Mac Performance Dashboard">Mac 负载看板</h1>
   <span class="sub" id="hw"></span>
-  <span class="sub" id="status">等待第一份采样…</span>
-  <span id="hdrPw" style="display:none" data-tip="整机功率（PSTR），最近 30 秒平均，和 Overview 里“功耗 · 温度 · 续航”卡片的大字是同一个数。页面往下滚、看不到那张卡片时显示在这里">整机 <b class="num" id="hdrPwV">–</b></span>
-  <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均">时间窗</span><span class="seg" id="pwWin"><button data-s="900">15 分钟</button><button data-s="3600" class="on">1 小时</button><button data-s="21600">6 小时</button><button data-s="86400">24 小时</button><button data-s="604800">7 天</button></span><span id="winNote" class="warn" style="display:none"></span></span>
+  <span class="sub" id="status" data-en="Waiting for the first sample…">等待第一份采样…</span>
+  <span id="hdrPw" style="display:none" data-tip="整机功率（PSTR），最近 30 秒平均，和 Overview 里“功耗 · 温度 · 续航”卡片的大字是同一个数。页面往下滚、看不到那张卡片时显示在这里" data-tip-en="Total power draw of the Mac (PSTR), averaged over the last 30 seconds. Same number as the big figure on the Overview “Power · Temperature · Battery” card; shown here once that card scrolls out of view."><span data-en="Total">整机</span> <b class="num" id="hdrPwV">–</b></span>
+  <span class="winctl"><span data-tip="全页共用：Overview 里的平均功率、醒着时长、用电量和功率拆解各段的 Wh，以及“整机功耗、散热与降频”里的曲线、跳变和热压力表，都按这里选的时间段算。其余读数是最近 30 秒的平均" data-tip-en="Applies to the whole page: the average power, awake time, energy used and the Wh of each power segment in Overview, plus the charts, power jumps and thermal table in “Power, heat & throttling”, all use this time range. Every other reading is a 30-second average." data-en="Time range">时间窗</span><span class="seg" id="pwWin"><button data-s="900" data-en="15 min">15 分钟</button><button data-s="3600" class="on" data-en="1 hour">1 小时</button><button data-s="21600" data-en="6 hours">6 小时</button><button data-s="86400" data-en="24 hours">24 小时</button><button data-s="604800" data-en="7 days">7 天</button></span><span id="winNote" class="warn" style="display:none"></span><button id="langBtn" type="button" title="切换语言 / Switch language"></button></span>
 </header>
 
 <details class="mod" id="mod-overview" open>
-  <summary><span class="modt">1 · Overview</span><span class="sub">计算核心占用，内存、磁盘、网络，功耗、温度与续航</span></summary>
+  <summary><span class="modt" data-en="1 · Overview">1 · Overview</span><span class="sub" data-en="CPU, GPU and Neural Engine load; memory, disk and network; power, temperature and battery">计算核心占用，内存、磁盘、网络，功耗、温度与续航</span></summary>
 <div class="grid ovgrid">
   <section class="card">
-    <h2>每核占用 · GPU · ANE</h2>
+    <h2 data-en="Per-core load · GPU · ANE">每核占用 · GPU · ANE</h2>
     <div class="bigline"><span class="big num" id="cpuBig">–</span><span class="bigsub" id="cpuBigSub"></span></div>
     <div class="cores" id="cores"></div>
     <div class="corelab" id="corelab"></div>
     <dl class="kv" style="margin-top:10px">
-      <dt>总占用</dt><dd class="num" id="cpuTotal"></dd>
-      <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
-      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时本机实测模型功率的比例，不是占用率">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
-      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程，按应用组 coalition 算）占总 CPU 占用的比例；后面是这些 App 合起来在 P 核、E 核上的 IPC（每个周期执行的指令数，指令数之和 ÷ 周期数之和）。悬停数值看 IPC 占本机微基准实测峰值的比例和空闲唤醒次数。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
-      <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户和系统账户的进程（按应用组读，不需要 root），以及没进任何应用组的内核和中断。后面是这些进程合起来的 P 核、E 核 IPC（内核和中断的计数器读不到，不在里面）。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例">用户不可见的</dt><dd class="num" id="cpuInv">–</dd><dd class="ovtop" id="cpuInvTop"></dd>
-      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）。后面的百分比是占这个簇最高频率的比例">P 核 频率</dt><dd class="num"><span id="ovPghz">–</span></dd>
-      <dt data-tip="E 簇平均频率，口径同上">E 核 频率</dt><dd class="num"><span id="ovEghz">–</span></dd>
+      <dt data-en="Total CPU">总占用</dt><dd class="num" id="cpuTotal"></dd>
+      <dt data-tip="相当于 GPU 满频跑了多少时间：不在关断档的时间比例 × 平均频率 ÷ 最高频率。来自 IOReport 的 GPU 档位停留时间" data-tip-en="How much of the time the GPU would be busy if it always ran at full clock: share of time powered on × average clock ÷ top clock. From the GPU frequency residency in IOReport." data-en="GPU load (at full clock)">GPU 使用率（按满频折算）</dt><dd class="num" id="gpuUse">–</dd>
+      <dt data-tip="神经网络引擎（ANE）的功率，CLPC 能耗模型给的值，最近 30 秒平均。ANE 没有单独的电源轨，它和 P 核共用一路。括号里是功率占比：占 Core ML 跑满 ANE 时本机实测模型功率的比例，不是占用率" data-tip-en="Power of the Neural Engine (ANE), as estimated by the chip's own energy model (CLPC), 30-second average. The ANE has no power rail of its own; it shares one with the P cores. The percentage is power relative to a Core ML job that fully loads the ANE on this Mac, not a busy percentage." data-en="ANE power (model)">ANE 功率（模型）</dt><dd class="num" id="ovAne">–</dd>
+      <dt data-tip="有 Dock 图标、能切到前台的 App（连同它们的子进程，按应用组 coalition 算）占总 CPU 占用的比例；后面是这些 App 合起来在 P 核、E 核上的 IPC（每个周期执行的指令数，指令数之和 ÷ 周期数之和）。悬停数值看 IPC 占本机微基准实测峰值的比例和空闲唤醒次数。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例" data-tip-en="Share of all CPU time used by apps with a Dock icon (including their helper processes, grouped by coalition). After it: the IPC of these apps on P and E cores (instructions per clock cycle). Hover the value for IPC relative to this chip's measured peak and idle wake-ups. The next line shows the busiest of them and its share of total CPU, GPU and ANE." data-en="Apps you can see">用户可见的 App</dt><dd class="num" id="cpuVis">–</dd><dd class="ovtop" id="cpuVisTop"></dd>
+      <dt data-tip="其余全部：菜单栏小工具、后台服务和守护进程、其他用户和系统账户的进程（按应用组读，不需要 root），以及没进任何应用组的内核和中断。后面是这些进程合起来的 P 核、E 核 IPC（内核和中断的计数器读不到，不在里面）。下一行是其中 CPU 占用最多的那个，以及它占全机 CPU、GPU、ANE 的比例" data-tip-en="Everything else: menu bar tools, background services and daemons, processes of other users and system accounts (read per coalition, no root needed), and the kernel and interrupts. After it: their combined P and E core IPC (kernel and interrupt counters can't be read, so they're left out). The next line shows the busiest of them and its share of total CPU, GPU and ANE." data-en="Background">用户不可见的</dt><dd class="num" id="cpuInv">–</dd><dd class="ovtop" id="cpuInvTop"></dd>
+      <dt data-tip="P 簇平均频率（按在跑的时间加权，IOReport 的档位停留时间，最近 30 秒）。后面的百分比是占这个簇最高频率的比例" data-tip-en="Average clock of the P-core cluster while it's running (IOReport frequency residency, last 30 seconds). The percentage is relative to the cluster's top clock." data-en="P-core clock">P 核 频率</dt><dd class="num"><span id="ovPghz">–</span></dd>
+      <dt data-tip="E 簇平均频率，口径同上" data-tip-en="Average clock of the E-core cluster, measured the same way." data-en="E-core clock">E 核 频率</dt><dd class="num"><span id="ovEghz">–</span></dd>
     </dl>
   </section>
   <section class="card">
-    <h2>内存 · 磁盘 · 网络</h2>
+    <h2 data-en="Memory · Disk · Network">内存 · 磁盘 · 网络</h2>
     <div class="bigline"><span class="big num" id="memPress"></span></div>
-    <div class="stackbar" id="memBar" data-tip="物理内存的构成，左边三块是已用，右边两块是可用"></div>
+    <div class="stackbar" id="memBar" data-tip="物理内存的构成，左边三块是已用，右边两块是可用" data-tip-en="What physical memory holds. The three blocks on the left are in use; the two on the right are available."></div>
     <div class="memleg" id="memLeg"></div>
     <dl class="kv" style="margin-top:8px">
-      <dt data-tip="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
-      <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DRAM Bandwidth 字节计数或 DCS BW 直方图），最近 30 秒平均">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
-      <dt>内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
-      <dt>换入 / 换出</dt><dd class="num" id="memSwap"></dd>
-      <dt data-tip="系统累计读写字节数求差，最近 30 秒平均">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
-      <dt data-tip="网卡累计收发字节数求差，最近 30 秒平均">网络 IO 下行 / 上行</dt><dd class="num" id="ioNet">–</dd>
+      <dt data-tip="已用 = App 内存 + 内核锁定 + 压缩器；可用 = 缓存 + 空闲。两者相加比物理内存少几百 MB，那部分是固件和内核启动时留用的，系统不计入" data-tip-en="Used = app memory + wired + compressed. Available = cached files + free. Together they come to a few hundred MB less than the installed memory; that part is reserved by firmware and the kernel at boot." data-en="Memory used / available">内存 已用 / 可用</dt><dd class="num" id="memAvail">–</dd>
+      <dt data-tip="内存控制器自己统计的读、写带宽（IOReport 的 DRAM Bandwidth 字节计数或 DCS BW 直方图），最近 30 秒平均" data-tip-en="Read and write bandwidth as counted by the memory controller itself (IOReport DRAM bandwidth counters), 30-second average." data-en="Memory bandwidth read / write">内存带宽 读 / 写</dt><dd class="num" id="ioMem">–</dd>
+      <dt data-en="Compress / decompress">内存压缩 / 解压</dt><dd class="num" id="memCd"></dd>
+      <dt data-en="Swap in / out">换入 / 换出</dt><dd class="num" id="memSwap"></dd>
+      <dt data-tip="系统累计读写字节数求差，最近 30 秒平均" data-tip-en="Difference in the system's total bytes read and written, 30-second average." data-en="Disk read / write">磁盘 IO 读 / 写</dt><dd class="num" id="ioDisk">–</dd>
+      <dt data-tip="网卡累计收发字节数求差，最近 30 秒平均" data-tip-en="Difference in total bytes received and sent by the network interfaces, 30-second average." data-en="Network down / up">网络 IO 下行 / 上行</dt><dd class="num" id="ioNet">–</dd>
     </dl>
   </section>
   <section class="card">
-    <h2>功耗 · 温度 · 续航</h2>
-    <div class="bigline"><span class="big num" id="ovPower">–</span><span class="bigsub">整机功率</span></div>
-    <div class="stackbar battbar" id="battBar" data-tip="电池电量"><span style="width:0"></span></div>
+    <h2 data-en="Power · Temperature · Battery">功耗 · 温度 · 续航</h2>
+    <div class="bigline"><span class="big num" id="ovPower">–</span><span class="bigsub" data-en="total power">整机功率</span></div>
+    <div class="stackbar battbar" id="battBar" data-tip="电池电量" data-tip-en="Battery charge"><span style="width:0"></span></div>
     <div class="battlab"><span id="battPct">–</span><span id="battLeft"></span></div>
     <dl class="kv" style="margin-top:8px">
-      <dt data-tip="页面顶部“时间窗”选的时间段里的平均整机功率（PSTR），= 用电量 ÷ 醒着的时长。睡眠期间没有采样，只算醒着的时间">平均功率</dt><dd class="num" id="ovAvg">–</dd>
-      <dt data-tip="页面顶部“时间窗”选的时间段里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）">醒着 / 用电量</dt><dd class="num" id="ovEnergy">–</dd>
-      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计">续航</dt><dd class="num" id="ovBatt">–</dd>
-      <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
-      <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
-      <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 管芯传感器的最高温（SMC 的 Tg*，读不到时回退到 IOHID GPU MTR 传感器），最近 30 秒平均">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
-      <dt data-tip="SMC 的 TB0T–TB2T 中最高的那个，最近 30 秒平均">电池温度</dt><dd class="num" id="ovTbatt">–</dd>
-      <dt data-tip="内建屏幕的亮度（0–100%），最近 30 秒平均">屏幕亮度</dt><dd class="num" id="ovBright">–</dd>
-      <dt data-tip="从 USB-C 口给外设供的电（电池管理芯片 AppleSmartBattery 报的 PowerOutDetails），最近 30 秒平均。没插东西时是 0。不含给外设升压的损耗">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
-      <dt data-tip="电池管理芯片报的最大容量百分比（和系统设置“电池健康”里的一样）和充电循环次数">电池健康 / 循环</dt><dd class="num" id="ovHealth">–</dd>
+      <dt data-tip="页面顶部“时间窗”选的时间段里的平均整机功率（PSTR），= 用电量 ÷ 醒着的时长。睡眠期间没有采样，只算醒着的时间" data-tip-en="Average total power (PSTR) over the time range picked at the top of the page = energy used ÷ time awake. Nothing is sampled during sleep, so only awake time counts." data-en="Average power">平均功率</dt><dd class="num" id="ovAvg">–</dd>
+      <dt data-tip="页面顶部“时间窗”选的时间段里醒着的时长，以及这段时间的用电量（平均功率 × 醒着的时长）" data-tip-en="How long the Mac was awake in the selected time range, and the energy it used (average power × time awake)." data-en="Awake / energy used">醒着 / 用电量</dt><dd class="num" id="ovEnergy">–</dd>
+      <dt data-tip="剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟醒着时的平均整机功率。悬停在右边的数字上可以看用的功率、按最近 1 分钟算的结果和系统自己的估计" data-tip-en="Remaining energy (mAh × voltage, from the battery chip) divided by the average power over the last 15 awake minutes. Hover the number for the power used, the estimate from the last minute, and macOS's own estimate." data-en="Battery left">续航</dt><dd class="num" id="ovBatt">–</dd>
+      <dt data-tip="系统的热压力等级，离开 Nominal 就表示开始因为发热限制性能。详情在“散热与降频”" data-tip-en="macOS's thermal pressure level. Anything above Nominal means the Mac has started slowing down because of heat. Details under “Heat & throttling”." data-en="Thermal pressure">热压力等级</dt><dd class="num" id="ovLevel">–</dd>
+      <dt data-tip="SMC 的 TVS0/1，按实测行为推断的机身表面估算温度，最近 30 秒平均" data-tip-en="SMC sensors TVS0/1, which by their measured behavior look like an estimate of the case surface temperature. 30-second average." data-en="Case surface temp">机身表面温度</dt><dd class="num" id="ovSkin">–</dd>
+      <dt data-tip="P 核附近管芯传感器的最高温（SMC 的 Tp*）/ GPU 管芯传感器的最高温（SMC 的 Tg*，读不到时回退到 IOHID GPU MTR 传感器），最近 30 秒平均" data-tip-en="Hottest die sensor near the P cores (SMC Tp*) / hottest GPU die sensor (SMC Tg*, falling back to the IOHID GPU MTR sensor), 30-second average." data-en="CPU / GPU temp">CPU / GPU 温度</dt><dd class="num" id="ovTcg">–</dd>
+      <dt data-tip="SMC 的 TB0T–TB2T 中最高的那个，最近 30 秒平均" data-tip-en="Highest of the SMC sensors TB0T–TB2T, 30-second average." data-en="Battery temp">电池温度</dt><dd class="num" id="ovTbatt">–</dd>
+      <dt data-tip="内建屏幕的亮度（0–100%），最近 30 秒平均" data-tip-en="Brightness of the built-in display (0–100%), 30-second average." data-en="Screen brightness">屏幕亮度</dt><dd class="num" id="ovBright">–</dd>
+      <dt data-tip="从 USB-C 口给外设供的电（电池管理芯片 AppleSmartBattery 报的 PowerOutDetails），最近 30 秒平均。没插东西时是 0。不含给外设升压的损耗" data-tip-en="Power the USB-C ports supply to connected devices (PowerOutDetails from the AppleSmartBattery chip), 30-second average. 0 when nothing is plugged in. Doesn't include the boost-converter loss." data-en="USB-C power out">USB-C 对外供电</dt><dd class="num" id="ovUsb">–</dd>
+      <dt data-tip="电池管理芯片报的最大容量百分比（和系统设置“电池健康”里的一样）和充电循环次数" data-tip-en="Maximum capacity reported by the battery chip (same as Battery Health in System Settings) and the charge cycle count." data-en="Battery health / cycles">电池健康 / 循环</dt><dd class="num" id="ovHealth">–</dd>
     </dl>
   </section>
 </div>
 <section class="card ovpw">
-  <div class="ovpw-hdr"><h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，逐路优先使用 7 天日志或近期内存里真正空闲时的实测样本；若某一路一直忙、还没有足够空闲样本，则保持用芯片配置里的实测空闲初始值（floorDefaults，绝不拿高负载读数充当底数）；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。">功率拆解 · 底数 / 随负载 / 外部</h2><span id="ovFloorNote" class="fl-note"></span></div>
+  <div class="ovpw-hdr"><h2 data-tip="整机功率分成三段，加起来等于整机（最近 30 秒平均），和下面“整机功耗、散热与降频”的分解是同一组数。底数：这个亮度下什么都不干也要的电，逐路优先使用 7 天日志或近期内存里真正空闲时的实测样本；若某一路一直忙、还没有足够空闲样本，则保持用芯片配置里的实测空闲初始值（floorDefaults，绝不拿高负载读数充当底数）；随负载：超过底数的部分，关掉 App 能省的电在这里；外部：给插着的设备供电、接电源时的输入损耗。每段下面的 Wh 是页面顶部时间窗里醒着时这一段用掉的电。" data-tip-en="Total power split into three parts that add up to the whole (30-second average); same numbers as the breakdown in “Power, heat & throttling” below. Baseline: what the Mac draws at this brightness while doing nothing, measured from truly idle moments in the 7-day log or recent samples; a rail that has always been busy keeps the measured idle value from the chip config (a busy reading is never used as the baseline). Load: everything above the baseline; this is what closing apps can save. External: power for plugged-in devices and the adapter's input loss. The Wh under each part is the energy it used while awake in the selected time range." data-en="Where the power goes · baseline / load / external">功率拆解 · 底数 / 随负载 / 外部</h2><span id="ovFloorNote" class="fl-note"></span></div>
   <div class="pwbar" id="ovBar"></div>
   <div class="segcols" id="ovBase"></div>
 </section>
 </details>
 
 <details class="mod" id="mod-power" open>
-  <summary><span class="modt">2 · 整机功耗、散热与降频</span><span class="sub">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span></summary>
+  <summary><span class="modt" data-en="2 · Power, heat &amp; throttling">2 · 整机功耗、散热与降频</span><span class="sub" data-en="Total power split by component, what caused power jumps; thermal pressure, cluster clocks and temperatures">整机功率拆到各部件、跳变归因；热压力等级、各簇频率和温度</span></summary>
 <section class="card" id="power">
   <div id="chipNote" hidden></div>
   <div class="pwtree" id="pwTree"></div>
   <div class="note" id="pwCtx" style="margin:4px 0 10px"></div>
-  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" style="cursor:crosshair"></svg>
+  <svg id="pwChart" role="img" aria-label="整机功率按模块堆叠后随时间的变化" data-aria-en="Total power over time, stacked by component" style="cursor:crosshair"></svg>
   <div class="pwjumps" id="pwJumps"></div>
   <div class="pwattrib" id="pwAttrib" hidden></div>
   <details id="pwMore">
-    <summary class="note" style="cursor:pointer;margin-top:4px">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
+    <summary class="note" style="cursor:pointer;margin-top:4px" data-en="Where each block comes from, the screen calibration curve and every power rail reading">每一块是怎么来的、屏幕标定曲线和各路电源轨的读数</summary>
     <div class="tablewrap"><table class="spec" id="pwTable"></table></div>
     <div class="thcols">
-      <div><h3>屏幕标定（亮度 → “其他”这一格的功率）</h3><div id="pwCalib"></div></div>
-      <div><h3>其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
+      <div><h3 data-en="Screen calibration (brightness → power of the “Other” block)">屏幕标定（亮度 → “其他”这一格的功率）</h3><div id="pwCalib"></div></div>
+      <div><h3 data-en="Other components with readings (by SMC key)">其他有读数的部件（按 SMC 键名）</h3><div id="pwRails"></div></div>
     </div>
     <div id="pwEnergy" class="note"></div>
-    <p class="note">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描；<span class="tag g">估算</span>没有传感器，是按实测过的规律算出来的（接电源时的输入损耗、USB-C 升压损耗）。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源、电池不充不放时多出的输入端损耗按估算单独列一格；电池正在充电的情况没有实测过，那时整机和“其他”不可信。</p>
+    <p class="note" lang="en">What the tags mean: <span class="tag m">measured</span> is a power sensor reading from the SMC. <span class="tag d">difference</span> is one measured value minus another; what's inside can't be separated. <span class="tag i">inferred</span> means the power itself is measured, but Apple doesn't say what that rail feeds; it was matched on this Mac with step loads (only P cores, only GPU…) by watching which rail moves. The chip's own energy model (read from a hidden channel of the AppleCLPC driver; channel numbers come from macmon's reverse engineering of the firmware) isn't used for the breakdown, only for comparison in the notes. <span class="tag x">calibrated</span> comes from a brightness sweep. <span class="tag g">estimate</span> has no sensor and is computed from measured behavior (adapter input loss, USB-C boost loss). Power is read once a second; each point on the chart is the average over one sampling period. No sudo needed. On power with the battery neither charging nor discharging, the extra input loss gets its own estimated block. Charging hasn't been measured; while the battery charges, the total and “Other” aren't reliable.</p>
+    <p class="note" lang="zh">标记的含义：<span class="tag m">实测</span>是 SMC 里的功率传感器读数；<span class="tag d">差值</span>是两个实测量相减，里面的东西分不开；<span class="tag i">推断</span>表示功率本身是实测的，但苹果没有公开这一路给谁供电，是在本机用阶跃负载（只跑 P 核、只跑 GPU……）看哪一路跟着动对出来的；芯片自己按模型算出来的能耗（读自 AppleCLPC 驱动的隐藏通道，通道号来自 macmon 对固件的逆向）不参与分解，只在说明里对照；<span class="tag x">标定</span>来自亮度扫描；<span class="tag g">估算</span>没有传感器，是按实测过的规律算出来的（接电源时的输入损耗、USB-C 升压损耗）。功率每秒读一次，图上每个点是一个采样周期的平均。全部不需要 sudo。接着电源、电池不充不放时多出的输入端损耗按估算单独列一格；电池正在充电的情况没有实测过，那时整机和“其他”不可信。</p>
   </details>
 </section>
 <section class="card" id="thermal">
-  <h2>散热与降频</h2>
+  <h2 data-en="Heat &amp; throttling">散热与降频</h2>
   <div class="tiles" id="thTiles"></div>
   <details id="thCurves">
-    <summary class="note" style="cursor:pointer;margin-top:4px">频率和温度曲线</summary>
-    <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化"></svg>
+    <summary class="note" style="cursor:pointer;margin-top:4px" data-en="Clock and temperature charts">频率和温度曲线</summary>
+    <svg id="thChart" role="img" aria-label="热压力等级、各簇频率和温度随时间的变化" data-aria-en="Thermal pressure, cluster clocks and temperatures over time"></svg>
   </details>
   <details id="thMore">
-    <summary class="note" style="cursor:pointer;margin-top:4px">各等级下的频率、等级变化记录和数据来源</summary>
+    <summary class="note" style="cursor:pointer;margin-top:4px" data-en="Clocks at each pressure level, level history and data sources">各等级下的频率、等级变化记录和数据来源</summary>
   <div class="thcols">
-    <div><h3>各热压力等级下的表现</h3><div id="thLevels"></div></div>
-    <div><h3>等级变化记录</h3><div class="evt" id="thEvents"></div></div>
+    <div><h3 data-en="Performance at each thermal pressure level">各热压力等级下的表现</h3><div id="thLevels"></div></div>
+    <div><h3 data-en="Level changes">等级变化记录</h3><div class="evt" id="thEvents"></div></div>
   </div>
-  <p class="note">上面几张卡片和功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值。整机功率、平均功率和续航在最上面 Overview 的“功耗 · 温度 · 续航”卡片里。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
+  <p class="note" lang="en">Like the power breakdown, the tiles above use the last 30 seconds: clocks and temperatures are averages, “highest step used” is the maximum in that span, and thermal pressure is the current value. Total power, average power and battery time are on the Overview “Power · Temperature · Battery” card at the top. The main signal is macOS's thermal pressure level, the same source as “Current pressure level” in <code>powermetrics</code>; anything above Nominal means the system has started limiting performance because of heat, shaded on the chart. Clocks come from how long each cluster spends at each frequency step, counted only while a core in the cluster is running. A lower average clock may just mean there's little work, so the table on the left only counts moments when the P cluster is nearly full (at least 3 cores busy on average). Gaps in the chart are sleep. Power isn't drawn as a line but shows in the hover box: total power is the SMC <code>PSTR</code>; P- and E-core power only covers the current user's processes, so it reads low. Temperatures are the maximum of SMC sensors grouped by key name; Apple doesn't document these keys, and <code>TVS0/1</code> is inferred from measured behavior to be a case-surface estimate. No sudo needed. Hover the chart to see the readings at any moment.</p>
+  <p class="note" lang="zh">上面几张卡片和功耗分解一样取最近 30 秒：频率、温度是平均值，“用到的最高档”是这段里的最大值，热压力等级是当前值。整机功率、平均功率和续航在最上面 Overview 的“功耗 · 温度 · 续航”卡片里。主信号是系统的热压力等级，也就是 <code>powermetrics</code> 里 Current pressure level 的来源，离开 Nominal 就表示系统开始因为发热限制性能，图上用底色标出。频率来自各簇在每个调频档位上的停留时间，只统计簇里有核在跑的时刻；平均频率下降可能只是没活干，所以上面左边的表只统计 P 簇基本占满（平均至少 3 个核在跑）的时刻。图上的空白是机器在睡眠。功率没有画成曲线，浮窗里有：整机功率是 SMC 的 <code>PSTR</code>，P 核、E 核功率只算得到当前用户的进程，会比实际偏小。温度是 SMC 传感器按键名分组后取最大值，苹果没有公开这些键的含义，<code>TVS0/1</code> 是按实测行为推断的机身表面估算值。全部不需要 sudo。把鼠标移到图上可以看某一时刻的读数。</p>
   </details>
 </section>
 </details>
 
 <details class="mod" id="mod-apps" open>
-  <summary><span class="modt">3 · 各 App 使用情况</span><span class="sub">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
+  <summary><span class="modt" data-en="3 · Apps">3 · 各 App 使用情况</span><span class="sub" data-en="CPU, GPU, power, memory, wake-ups and what's holding each app back">CPU、GPU、功耗、内存、唤醒和判定</span></summary>
 <section class="card" id="apps">
   <p id="clamp" class="clamp" hidden></p>
-  <div class="sortbar" id="sortbar">排序 <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power">功耗</button><button data-sort="energy">累计能耗</button><button data-sort="mem">内存</button><button data-sort="wait">排队</button><button data-sort="wake">空闲唤醒</button><button data-sort="pcpu">P 核占用</button><span class="app-leg" title="颜色区分：蓝色为有 Dock 图标的用户可见 App，灰色为当前用户的后台/菜单栏进程，绿色为系统账户底层服务（后两类在 Overview 中合称“用户不可见的”）"><b class="v">可见 App</b> / <b class="i">后台进程</b> / <b class="s">系统账户</b></span><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它">App 采样每 <select id="appIv"></select> 秒</span></div>
+  <div class="sortbar" id="sortbar"><span data-en="Sort by">排序</span> <button data-sort="cpu" class="on">CPU</button><button data-sort="gpu">GPU</button><button data-sort="power" data-en="Power">功耗</button><button data-sort="energy" data-en="Energy">累计能耗</button><button data-sort="mem" data-en="Memory">内存</button><button data-sort="wait" data-en="Waiting">排队</button><button data-sort="wake" data-en="Idle wake-ups">空闲唤醒</button><button data-sort="pcpu" data-en="P-core use">P 核占用</button><span class="app-leg" title="颜色区分：蓝色为有 Dock 图标的用户可见 App，灰色为当前用户的后台/菜单栏进程，绿色为系统账户底层服务（后两类在 Overview 中合称“用户不可见的”）" data-title-en="Name colors: blue is an app with a Dock icon, gray is a background or menu bar process of the current user, green is a system service running under a system account (Overview counts the last two as “Background”)" data-en="<b class=&quot;v&quot;>Apps</b> / <b class=&quot;i&quot;>Background</b> / <b class=&quot;s&quot;>System</b>"><b class="v">可见 App</b> / <b class="i">后台进程</b> / <b class="s">系统账户</b></span><span class="ivsel" data-tip="App 表、每核卡片多久采一次样（CPU、GPU、功耗、内存……都按这个间隔算平均）。只影响按 App 的这批数据，整机功率、温度、频率始终每 5 秒一个点。间隔越短看得越细，后端开销也越大。可选的都能整除 60 秒，所以每分钟日志里各 App 的数正好是这一分钟里几次采样的平均，不会有空着的分钟；跳变归因也用这一份。改了马上按新间隔采；选了之后存在本机，重启看板也保留；启动时给 --interval 会盖过它" data-tip-en="How often the app table and per-core card are sampled (CPU, GPU, power, memory… are all averaged over this interval). Only affects the per-app data; total power, temperatures and clocks always get a point every 5 seconds. Shorter intervals show more detail but cost more in the background. Every choice divides 60 seconds evenly, so the per-minute log is an exact average of the samples in that minute; the power-jump attribution uses the same data. Takes effect right away and is saved on this Mac across restarts; --interval at startup overrides it."><span data-en="Sample apps every">App 采样每</span> <select id="appIv"></select> <span data-en="s">秒</span></span></div>
   <div class="tablewrap">
   <table id="appTable">
     <thead><tr>
-      <th class="w-app" data-help="app">App</th><th class="l w-vd" data-help="verdict">判定</th><th class="l w-cpu" data-help="cpu">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
-      <th class="w-sp" data-help="spark" id="sparkTh">近 30 分钟</th><th class="w-gpu" data-help="gpu">GPU</th><th class="w-ane c-ane" data-help="ane">ANE</th><th class="w-pw" data-help="power">功耗</th><th class="w-en" data-help="energy">累计能耗</th><th class="w-ipc c-ipc" data-help="ipc">IPC</th><th class="w-mem" data-help="mem">内存</th><th class="w-disk c-disk" data-help="disk">磁盘</th><th class="w-wait" data-help="wait">排队</th><th class="w-wk" data-help="wake">空闲唤醒/秒</th>
+      <th class="w-app" data-help="app">App</th><th class="l w-vd" data-help="verdict" data-en="Verdict">判定</th><th class="l w-cpu" data-help="cpu" data-en="CPU (<span style=&quot;color:var(--p)&quot;>P</span> / <span style=&quot;color:var(--e)&quot;>E</span>)">CPU（<span style="color:var(--p)">P 核</span> / <span style="color:var(--e)">E 核</span>）</th>
+      <th class="w-sp" data-help="spark" id="sparkTh">近 30 分钟</th><th class="w-gpu" data-help="gpu">GPU</th><th class="w-ane c-ane" data-help="ane">ANE</th><th class="w-pw" data-help="power" data-en="Power">功耗</th><th class="w-en" data-help="energy" data-en="Energy">累计能耗</th><th class="w-ipc c-ipc" data-help="ipc">IPC</th><th class="w-mem" data-help="mem" data-en="Mem">内存</th><th class="w-disk c-disk" data-help="disk" data-en="Disk">磁盘</th><th class="w-wait" data-help="wait" data-en="Wait">排队</th><th class="w-wk" data-help="wake" data-en="Wakes/s">空闲唤醒/秒</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
   <p class="note" id="appSplit"></p>
-  <p class="note">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核（ANE 也在这一路）、E 核、CPU 缓存、GPU 四路实测功率减去底数后，按各应用组的模型能耗比例分给它的部分，所以已经包含它用 ANE 的电，大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“空闲唤醒”或“P 核占用”。</p>
+  <p class="note" lang="en">Hover a column header to see what it means, or an app name to see what it is, who makes it and where it's installed. CPU 100% means one core fully busy. “Power” is the measured power of the P cores (the ANE shares this rail), E cores, CPU cache and GPU, minus their baseline, shared out to each app group by the chip's energy model. So it already includes the app's ANE use, and is roughly what quitting the app would save. Screen, memory and other whole-machine parts aren't included. “Energy” counts from when the dashboard started. “Wait” is the share of time an app was ready to run but had no core; if every app shows it high at once, see the notice above the table. To hunt down battery drain while idle, sort by “Idle wake-ups” or “P-core use”.</p>
+  <p class="note" lang="zh">把鼠标停在表头上可以看每一列的含义，停在 App 名称上可以看到它是什么、谁开发的、装在哪里。CPU 100% 表示跑满一个核。“功耗”是 P 核（ANE 也在这一路）、E 核、CPU 缓存、GPU 四路实测功率减去底数后，按各应用组的模型能耗比例分给它的部分，所以已经包含它用 ANE 的电，大致是关掉它能省的电；不含屏幕、内存等整机部分。“累计能耗”从看板启动起算。“排队”是可运行时间里没排上核的比例；所有 App 同时很高时看表格上方的提示。排查待机耗电时把排序切到“空闲唤醒”或“P 核占用”。</p>
 </section>
 </details>
 
 <details class="mod" id="mod-perf">
-  <summary><span class="modt">4 · 性能剖析</span><span class="sub">系统和微架构、内存 benchmark、Top-Down</span></summary>
+  <summary><span class="modt" data-en="4 · Chip deep dive">4 · 性能剖析</span><span class="sub" data-en="System and core architecture, memory benchmarks, Top-Down">系统和微架构、内存 benchmark、Top-Down</span></summary>
 <!--CHIP_PERF-->
 <details class="card arch" id="topdown">
-  <summary><span class="sumt">4.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub">点开展开</span></summary>
+  <summary><span class="sumt" data-en="4.3 Top-Down analysis (whole system, hardware PMU)">4.3 Top-Down 分析（全系统，硬件 PMU）</span><span class="sub" data-en="Click to expand">点开展开</span></summary>
   <div id="pmu" style="margin-top:14px"></div>
 </details>
 </details>
@@ -376,6 +398,28 @@ button:hover:not(:disabled),.sortbar button:hover{border-color:var(--ring);color
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// ---- 界面语言（LANG、L() 在 <head> 里定义） ----
+// 页面里写死的文字按 data-en / data-tip-en / data-title-en / data-aria-en 换成英文；右上角按钮切换语言后重新加载
+(function applyLang(){
+  const btn = $('langBtn');
+  btn.textContent = LANG === 'en' ? '中文' : 'English';
+  btn.onclick = () => { localStorage.setItem('lang', LANG === 'en' ? 'zh' : 'en'); location.reload(); };
+  if (LANG !== 'en') return;
+  document.querySelectorAll('[data-en]').forEach(el => { el.innerHTML = el.dataset.en; });
+  document.querySelectorAll('[data-tip-en]').forEach(el => { el.dataset.tip = el.dataset.tipEn; });
+  document.querySelectorAll('[data-title-en]').forEach(el => { el.title = el.dataset.titleEn; });
+  document.querySelectorAll('[data-aria-en]').forEach(el => { el.setAttribute('aria-label', el.dataset.ariaEn); });
+})();
+// 后端给的文字：可能是一对 {zh, en}，也可能是只有一种语言的字符串
+const tx = v => v && typeof v === 'object' && !Array.isArray(v) ? (LANG === 'en' ? v.en ?? v.zh : v.zh ?? v.en) : v;
+// 配置（profile.json）里的说明：英文写在同名加 _en 的键里，没有英文时退回中文
+const txk = (o, k) => o == null ? null : LANG === 'en' && o[k + '_en'] != null ? o[k + '_en'] : o[k];
+// 名字里的中文：后端按中文名归并、日志也按它存，只在显示时换
+const NAME_EN = {'微信': 'WeChat', 'Claude 桌面版': 'Claude Desktop', '未归到 App': 'Not attributed to an app', '僵尸进程（已退出未回收）': 'zombie process (exited, not reaped)'};
+// 只换整个名字（“微信输入法”这类 App 自己的本地化名字不动）；僵尸进程那句会嵌在别的文字里，单独换
+const dn = s => LANG !== 'en' || s == null ? s : NAME_EN[s] || String(s).replace(/僵尸进程（已退出未回收）/g, m => NAME_EN[m]);
+// 日期时间格式跟着界面语言
+const LOC = LANG === 'en' ? 'en-US' : 'zh-CN';
 const f = (v, d = 1) => v == null ? '<span class="dim">–</span>' : v.toFixed(d);
 const hist = new Map();
 const appByName = new Map();
@@ -386,7 +430,7 @@ const SORTS = {cpu: a => a.cpu_pct, power: a => a.power_total_w || 0, gpu: a => 
 // 子进程在所属主 App 内部按当前排序维度排列（不参与顶层 App 排序）
 const CHILD_SORTS = {cpu: c => c.cpu_pct, power: c => c.power_w || 0, gpu: c => c.cpu_pct, energy: c => c.power_w || 0, mem: c => c.mem_gb || 0, wait: c => c.cpu_pct >= 0.5 ? c.sched_wait || 0 : 0, wake: c => c.idle_wakeups_s || 0, pcpu: c => c.p_cpu_pct || 0};
 // 功耗一格：瓦数和占整机的比例；累计能耗小于 1 Wh 时用 mWh
-const pwCell = a => a.in_group ? '<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>' : a.power_total_w == null ? '<span class="dim">–</span>' :
+const pwCell = a => a.in_group ? L('<span class="dim" title="这个进程不单独成组，它的电记在启动它的那个 App（应用组）里">并入上级</span>', '<span class="dim" title="This process has no group of its own; its power is counted under the app that launched it">in parent</span>') : a.power_total_w == null ? '<span class="dim">–</span>' :
   `${a.power_total_w < 0.995 ? (1000 * a.power_total_w).toFixed(0) + 'mW' : a.power_total_w.toFixed(2) + 'W'}${a.power_share != null ? `<small class="dim"> ${(100 * a.power_share).toFixed(0)}%</small>` : ''}`;
 // App 表的数字用紧凑格式：数和单位之间不留空格，内存写 M / G，唤醒过千写 k；完整值在悬停里
 const energyCell = wh => wh == null ? '<span class="dim">–</span>' : wh < 1 ? (1000 * wh).toFixed(0) + 'mWh' : wh.toFixed(wh < 10 ? 2 : 1) + 'Wh';
@@ -396,7 +440,7 @@ let sortKey = localStorage.getItem('sortKey'), lastSnap = null;
 if (!SORTS[sortKey]) sortKey = 'cpu';
 let period = 5000;
 const TONE = {idle:'--idle', cpu:'--cpu', stall:'--stall', mem:'--mem', sched:'--sched', mixed:'--mixed', light:'--light'};
-const PRESS = {1:['正常','--cpu'], 2:['警告','--sched'], 4:['危急','--stall']};
+const PRESS = {1:[L('正常', 'normal'),'--cpu'], 2:[L('警告', 'warning'),'--sched'], 4:[L('危急', 'critical'),'--stall']};
 
 function spark(arr){
   const w = 52, h = 18, max = Math.max(100, ...arr);
@@ -406,18 +450,21 @@ function spark(arr){
 
 function renderPmu(pmu, hw){
   if (!pmu){
-    $('pmu').innerHTML = `<p class="dim" style="margin:0 0 8px">未检测到 PMU 采集器。cache、TLB 和分支误预测只有 root 能读，在另一个终端里运行：</p>
+    $('pmu').innerHTML = L(`<p class="dim" style="margin:0 0 8px">未检测到 PMU 采集器。cache、TLB 和分支误预测只有 root 能读，在另一个终端里运行：</p>
       <code>sudo ./pmu_helper run/pmu.json 2</code>
-      <p class="note">它读的是每个核的计数器，所以结果按 P/E 簇汇总，不能归到某个 App。</p>`;
+      <p class="note">它读的是每个核的计数器，所以结果按 P/E 簇汇总，不能归到某个 App。</p>`,
+      `<p class="dim" style="margin:0 0 8px">The PMU collector isn't running. Cache, TLB and branch-miss counters can only be read as root; run this in another terminal:</p>
+      <code>sudo ./pmu_helper run/pmu.json 2</code>
+      <p class="note">It reads per-core counters, so results are summed per P/E cluster and can't be tied to a single app.</p>`);
     return;
   }
-  const seg = [['retiring','退休','--cpu'],['frontend','前端停顿','--mixed'],['bad_spec','误预测','--sched'],['backend','后端停顿','--stall']];
+  const seg = [['retiring',L('退休', 'Retiring'),'--cpu'],['frontend',L('前端停顿', 'Front-end stall'),'--mixed'],['bad_spec',L('误预测', 'Bad speculation'),'--sched'],['backend',L('后端停顿', 'Back-end stall'),'--stall']];
   let html = '';
   for (const k of ['P','E']){
     const c = pmu[k]; if (!c) continue;
-    html += `<div style="display:flex;justify-content:space-between;font-size:13px"><b>${k} 簇</b><span class="num dim">IPC ${c.ipc.toFixed(2)}</span></div>
+    html += `<div style="display:flex;justify-content:space-between;font-size:13px"><b>${L(k + ' 簇', k + ' cluster')}</b><span class="num dim">IPC ${c.ipc.toFixed(2)}</span></div>
       <div class="stack">${seg.map(s => `<i style="width:${(100*c[s[0]]).toFixed(1)}%;background:var(${s[2]})" title="${s[1]} ${(100*c[s[0]]).toFixed(0)}%"></i>`).join('')}</div>
-      <div class="num dim" style="font-size:12px;margin-bottom:8px">MPKI　L1D ${f(c.l1d_mpki)}　${c.l2_mpki != null ? 'L2 ' + f(c.l2_mpki) : c.l2tlb_mpki != null ? 'L2TLB ' + f(c.l2tlb_mpki) : 'L2 ' + f(c.l2_mpki)}　dTLB ${f(c.dtlb_mpki)}　L1I ${f(c.l1i_mpki)}　分支 ${f(c.br_mpki)}</div>`;
+      <div class="num dim" style="font-size:12px;margin-bottom:8px">MPKI　L1D ${f(c.l1d_mpki)}　${c.l2_mpki != null ? 'L2 ' + f(c.l2_mpki) : c.l2tlb_mpki != null ? 'L2TLB ' + f(c.l2tlb_mpki) : 'L2 ' + f(c.l2_mpki)}　dTLB ${f(c.dtlb_mpki)}　L1I ${f(c.l1i_mpki)}　${L('分支', 'Branch')} ${f(c.br_mpki)}</div>`;
   }
   html += `<div class="legend">${seg.map(s => `<span><b style="background:var(${s[2]})"></b>${s[1]}</span>`).join('')}</div>`;
   $('pmu').innerHTML = html;
@@ -437,7 +484,7 @@ function gpuShow(){
   const bar = document.getElementById('gpuBar'), last = TH.rows[TH.rows.length - 1];
   if (!bar || !last) return;
   const g = gpuAvg(last[0] - (lastInterval || 30), last[0]);
-  bar.title = 'GPU 使用率（按最高频率折算）: ' + (g.use == null ? '没有读数' : (100 * g.use).toFixed(0) + '%');
+  bar.title = L('GPU 使用率（按最高频率折算）: ', 'GPU load (at full clock): ') + (g.use == null ? L('没有读数', 'no reading') : (100 * g.use).toFixed(0) + '%');
   bar.firstChild.style.height = (100 * (g.use || 0)).toFixed(1) + '%';
   $('gpuUse').textContent = g.use == null ? '–' : `${(100 * g.use).toFixed(0)}%`;
 }
@@ -445,14 +492,16 @@ let lastInterval = null, aneRatio = 0, aneTitle = 'ANE';   // ANE 柱子的高�
 
 function render(s){
   lastInterval = s.interval || s.dt || lastInterval;
-  if (!s.ready){ $('status').textContent = s.error ? '采样出错：' + s.error : '等待第一份采样…'; return; }
+  if (!s.ready){ $('status').textContent = s.error ? L('采样出错：', 'Sampling error: ') + s.error : L('等待第一份采样…', 'Waiting for the first sample…'); return; }
   const hw = s.hw, sys = s.system, m = sys.mem;
   verdicts = s.verdicts || verdicts;
   const cl = s.clamp, clEl = $('clamp');
   clEl.hidden = !cl;
-  if (cl) clEl.innerHTML = `<b>整机性能被限制：</b>至少从 ${new Date(cl.since*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} 起，P 簇整簇没有被使用，E 簇平均有 ${cl.e_cores.toFixed(1)} 个核在跑却一直停在最低档 ${cl.e_ghz.toFixed(2)} GHz。正常情况下有活干时 P 核会被唤醒、E 核也会升频。所以下面每个 App 的“排队”都偏高、等效 GHz 都是 ${cl.e_ghz.toFixed(2)}，这是系统层面的限速，不是某个 App 的问题。仪表盘读不到系统这样做的原因，常见的有低电量模式、电池供电能力不足、第三方电源管理工具。`;
+  if (cl) clEl.innerHTML = L(`<b>整机性能被限制：</b>至少从 ${new Date(cl.since*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} 起，P 簇整簇没有被使用，E 簇平均有 ${cl.e_cores.toFixed(1)} 个核在跑却一直停在最低档 ${cl.e_ghz.toFixed(2)} GHz。正常情况下有活干时 P 核会被唤醒、E 核也会升频。所以下面每个 App 的“排队”都偏高、等效 GHz 都是 ${cl.e_ghz.toFixed(2)}，这是系统层面的限速，不是某个 App 的问题。仪表盘读不到系统这样做的原因，常见的有低电量模式、电池供电能力不足、第三方电源管理工具。`,
+    `<b>The whole Mac is being held back:</b> since at least ${new Date(cl.since*1000).toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'})}, the P cores haven't been used at all, and the E cores (${cl.e_cores.toFixed(1)} busy on average) are stuck at their lowest clock, ${cl.e_ghz.toFixed(2)} GHz. Normally P cores wake up and E cores speed up when there's work. That's why every app below shows high “Wait” and the same ${cl.e_ghz.toFixed(2)} GHz: it's a system-wide limit, not a problem with any one app. The dashboard can't see why macOS is doing this; common causes are Low Power Mode, a battery that can't deliver enough power, or a third-party power management tool.`);
   $('hw').textContent = `${hw.chip} · ${hw.n_p}P + ${hw.n_e}E · ${hw.mem_gb.toFixed(0)} GB`;
-  $('status').textContent = `每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`;
+  $('status').textContent = L(`每 ${Math.round(s.interval || s.dt)} 秒采样 · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} 个进程可读 · ${new Date(s.ts*1000).toLocaleTimeString()}`,
+    `Sampled every ${Math.round(s.interval || s.dt)} s · ${sys.pids_total - sys.pids_unreadable}/${sys.pids_total} processes readable · ${new Date(s.ts*1000).toLocaleTimeString(LOC)}`);
 
   // 最后一根是 GPU，柱高是按最高频率折算的使用率，由 gpuShow() 填，散热数据每 5 秒到一次也会刷新它
   $('cores').innerHTML = sys.cores.map(c => `<div class="core" title="CPU ${c.id}: ${(100*c.util).toFixed(0)}%"><i style="height:${(100*c.util).toFixed(1)}%;background:var(${c.kind==='P'?'--p':'--e'})"></i></div>`).join('') +
@@ -461,14 +510,14 @@ function render(s){
   $('corelab').innerHTML = sys.cores.map(c => `<span>${c.kind}${c.id}</span>`).join('') + '<span class="gpu">GPU</span><span class="gpu ane">ANE</span>';
   gpuShow();
   $('cpuTotal').textContent = `${sys.cpu_total_pct.toFixed(0)}% / ${hw.n_cpu*100}%`;
-  $('cpuBig').textContent = `${(sys.cpu_total_pct / 100).toFixed(1)} 个核`;
-  $('cpuBigSub').textContent = `在忙，共 ${hw.n_cpu} 个`;
+  $('cpuBig').textContent = L(`${(sys.cpu_total_pct / 100).toFixed(1)} 个核`, `${(sys.cpu_total_pct / 100).toFixed(1)} cores`);
+  $('cpuBigSub').textContent = L(`在忙，共 ${hw.n_cpu} 个`, `busy, of ${hw.n_cpu}`);
   // CPU 占用分两份：用户看得见的 App，和其余全部。按应用组（coalition）算，系统进程也在（apppower.groups_summary）；
   // 后端没给（读不到 coalition）时退回逐进程的口径
   const G = sys.groups, tot = sys.cpu_total_pct || 0;
   const pk = (typeof PW !== 'undefined' && prof('peaks')) || {};
   const ipcV = (x, peak) => x == null ? '–' : x.toFixed(2);
-  const ipcT = (x, peak, k) => x == null ? `${k} 核：这段时间几乎没跑` : `${k} 核 IPC ${x.toFixed(2)}` + (peak ? `，占本机实测峰值 ${peak} 的 ${(100 * x / peak).toFixed(0)}%` : '');
+  const ipcT = (x, peak, k) => x == null ? L(`${k} 核：这段时间几乎没跑`, `${k} cores: barely ran in this period`) : L(`${k} 核 IPC ${x.toFixed(2)}`, `${k}-core IPC ${x.toFixed(2)}`) + (peak ? L(`，占本机实测峰值 ${peak} 的 ${(100 * x / peak).toFixed(0)}%`, `, ${(100 * x / peak).toFixed(0)}% of this chip's measured peak ${peak}`) : '');
   const share = x => tot > 0 ? (100 * x / tot).toFixed(0) + '%' : '–';
   const pc = (x, t, min) => t > min ? (100 * (x || 0) / t).toFixed(0) + '%' : '–';
   const side = (k, label) => {
@@ -476,21 +525,22 @@ function render(s){
     const val = $(k === 'vis' ? 'cpuVis' : 'cpuInv'), topEl = $(k === 'vis' ? 'cpuVisTop' : 'cpuInvTop');
     if (!g){ val.textContent = '–'; topEl.innerHTML = ''; return; }
     val.innerHTML = `${share(g.cpu_pct)} <small class="dim">· IPC P ${ipcV(g.ipc_p)} / E ${ipcV(g.ipc_e)}</small>`;
-    val.title = `${label}：CPU ${g.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%，${g.n} 个应用组）` +
-      (k === 'inv' ? `，其中进了应用组的 ${g.cpu_groups_pct.toFixed(0)}%，其余是内核和中断` : '') +
-      `；${ipcT(g.ipc_p, pk.ipcP, 'P')}；${ipcT(g.ipc_e, pk.ipcE, 'E')}；空闲唤醒 ${g.idle_wakeups_s.toFixed(0)} 次/秒`;
+    val.title = L(`${label}：CPU ${g.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%，${g.n} 个应用组）`, `${label}: CPU ${g.cpu_pct.toFixed(0)}% (whole Mac ${tot.toFixed(0)}%, ${g.n} app groups)`) +
+      (k === 'inv' ? L(`，其中进了应用组的 ${g.cpu_groups_pct.toFixed(0)}%，其余是内核和中断`, `, of which ${g.cpu_groups_pct.toFixed(0)}% is in app groups and the rest is the kernel and interrupts`) : '') +
+      L(`；${ipcT(g.ipc_p, pk.ipcP, 'P')}；${ipcT(g.ipc_e, pk.ipcE, 'E')}；空闲唤醒 ${g.idle_wakeups_s.toFixed(0)} 次/秒`, `; ${ipcT(g.ipc_p, pk.ipcP, 'P')}; ${ipcT(g.ipc_e, pk.ipcE, 'E')}; ${g.idle_wakeups_s.toFixed(0)} idle wake-ups/s`);
     const t = g.top;
-    topEl.innerHTML = !t ? '' : `<span class="nm">${esc(t.name)}</span><span class="num">CPU ${pc(t.cpu_pct, tot, 0)} · GPU ${pc(t.gpu_pct, G.gpu_pct, 0.5)} · ANE ${pc(t.ane_w, G.ane_w, 0.005)}</span>`;
-    topEl.title = !t ? '' : `${t.name}：CPU ${t.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%）· GPU 时间 ${t.gpu_pct.toFixed(1)}%（全部应用组合计 ${G.gpu_pct.toFixed(1)}%）· ANE ${(1000 * t.ane_w).toFixed(0)} mW（全部应用组合计 ${(1000 * G.ane_w).toFixed(0)} mW）`;
+    topEl.innerHTML = !t ? '' : `<span class="nm">${esc(dn(t.name))}</span><span class="num">CPU ${pc(t.cpu_pct, tot, 0)} · GPU ${pc(t.gpu_pct, G.gpu_pct, 0.5)} · ANE ${pc(t.ane_w, G.ane_w, 0.005)}</span>`;
+    topEl.title = !t ? '' : L(`${t.name}：CPU ${t.cpu_pct.toFixed(0)}%（全机 ${tot.toFixed(0)}%）· GPU 时间 ${t.gpu_pct.toFixed(1)}%（全部应用组合计 ${G.gpu_pct.toFixed(1)}%）· ANE ${(1000 * t.ane_w).toFixed(0)} mW（全部应用组合计 ${(1000 * G.ane_w).toFixed(0)} mW）`,
+      `${dn(t.name)}: CPU ${t.cpu_pct.toFixed(0)}% (whole Mac ${tot.toFixed(0)}%) · GPU time ${t.gpu_pct.toFixed(1)}% (all app groups ${G.gpu_pct.toFixed(1)}%) · ANE ${(1000 * t.ane_w).toFixed(0)} mW (all app groups ${(1000 * G.ane_w).toFixed(0)} mW)`);
   };
-  side('vis', '用户可见的 App'); side('inv', '用户不可见的');
+  side('vis', L('用户可见的 App', 'Apps you can see')); side('inv', L('用户不可见的', 'Background'));
 
-  const pr = PRESS[m.pressure_level] || ['未知','--idle'];
-  $('memPress').innerHTML = `<span style="color:var(${pr[1]})">内存压力${pr[0]}</span>`;
+  const pr = PRESS[m.pressure_level] || [L('未知', 'unknown'),'--idle'];
+  $('memPress').innerHTML = `<span style="color:var(${pr[1]})">${L('内存压力' + pr[0], 'Memory: ' + pr[0])}</span>`;
   if (m.app_gb != null) {
     $('memAvail').textContent = `${(m.app_gb + m.wired_gb + m.compressed_gb).toFixed(1)} / ${m.available_gb.toFixed(1)} GB`;
-    const parts = [['App', m.app_gb, 'var(--m-app)'], ['内核锁定', m.wired_gb, 'var(--m-wired)'], ['压缩器', m.compressed_gb, 'var(--m-comp)'],
-                   ['缓存', m.cached_gb, 'var(--m-cache)'], ['空闲', Math.max(0, m.available_gb - m.cached_gb), 'var(--m-free)']];
+    const parts = [['App', m.app_gb, 'var(--m-app)'], [L('内核锁定', 'Wired'), m.wired_gb, 'var(--m-wired)'], [L('压缩器', 'Compressed'), m.compressed_gb, 'var(--m-comp)'],
+                   [L('缓存', 'Cached'), m.cached_gb, 'var(--m-cache)'], [L('空闲', 'Free'), Math.max(0, m.available_gb - m.cached_gb), 'var(--m-free)']];
     const memTot = parts.reduce((a, x) => a + x[1], 0) || 1;
     if (!$('memBar').children.length) $('memBar').innerHTML = parts.map(x => `<span style="width:0;background:${x[2]}"></span>`).join('');
     [...$('memBar').children].forEach((el, i) => { el.style.width = (100 * parts[i][1] / memTot).toFixed(2) + '%'; el.title = `${parts[i][0]} ${parts[i][1].toFixed(1)} GB`; });
@@ -513,7 +563,7 @@ function render(s){
   // 后端按固定时刻出新一份（见 server.py 的 loop）；页面最多每 5 秒问一次，有新的才重画，出来后几秒内就能看到
   period = Math.max(1000, Math.min(5000, (s.interval || s.dt) * 1000));
   cfgInterval = s.interval || cfgInterval;
-  $('sparkTh').textContent = '近 ' + secs() + ' 分钟';   // 60 个点 × 每点 N 秒 = N 分钟
+  $('sparkTh').textContent = L('近 ' + secs() + ' 分钟', 'Last ' + secs() + ' min');   // 60 个点 × 每点 N 秒 = N 分钟
   for (const a of s.apps){
     const prev = ema.get(a.name), v = SORTS[sortKey](a);
     ema.set(a.name, prev == null ? v : 0.75 * prev + 0.25 * v);
@@ -532,24 +582,26 @@ function render(s){
     const isOpen = kids && expandedApps.has(a.name);
     appByName.set(a.name, a);
     const toggle = kids
-      ? `<button type="button" class="exp" data-toggle="${esc(a.name)}" aria-expanded="${isOpen}" title="${isOpen ? '收起子进程' : '展开 ' + kids.length + ' 类子进程（共 ' + a.nproc + ' 个进程）'}">${isOpen ? '▾' : '▸'}</button>`
+      ? `<button type="button" class="exp" data-toggle="${esc(a.name)}" aria-expanded="${isOpen}" title="${isOpen ? L('收起子进程', 'Collapse child processes') : L('展开 ' + kids.length + ' 类子进程（共 ' + a.nproc + ' 个进程）', 'Expand ' + kids.length + ' kinds of child processes (' + a.nproc + ' processes)')}">${isOpen ? '▾' : '▸'}</button>`
       : '<span class="exp-sp"></span>';
     const ncls = a.system ? 'sys' : a.visible ? 'vis' : 'inv';
-    const nsub = !a.system && a.nproc > 1 ? `<span class="np">${a.nproc} 进程</span>` : '';
+    const nsub = !a.system && a.nproc > 1 ? `<span class="np">${a.nproc} ${L('进程', 'procs')}</span>` : '';
     let html = `<tr data-app="${esc(a.name)}"${kids ? ' class="has-kids"' : ''}>
-      <td>${toggle}<span class="name ${ncls}">${esc(a.name)}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}${nsub}</td>
-      <td class="l"><span class="chip" data-tip="${esc(a.why)}" style="background:var(${TONE[a.tone]||'--idle'})">${esc(a.verdict)}</span></td>
+      <td>${toggle}<span class="name ${ncls}">${esc(dn(a.name))}</span>${a.proc_name && a.proc_name !== a.name ? `<span class="np">${esc(a.proc_name)}</span>` : ''}${nsub}</td>
+      <td class="l"><span class="chip" data-tip="${esc(LANG === 'en' && a.why_en ? a.why_en : a.why)}" style="background:var(${TONE[a.tone]||'--idle'})">${esc(LANG === 'en' && a.verdict_en ? a.verdict_en : a.verdict)}</span></td>
       <td class="l"><span class="bar"><i style="width:${(w*ps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(w*(1-ps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${a.cpu_pct.toFixed(1)}%</span></td>
       <td>${spark(h)}</td>
       <td class="num">${a.gpu_pct >= 0.5 ? a.gpu_pct.toFixed(0) + '%' : '<span class="dim">–</span>'}</td>
       <td class="num c-ane">${a.ane_w >= 0.0005 ? (1000 * a.ane_w).toFixed(0) + 'mW' : '<span class="dim">–</span>'}</td>
-      <td class="num" title="CPU ${(a.cpu_w || 0).toFixed(3)} W${a.ane_share_w > 0.0005 ? '（其中 ANE ' + a.ane_share_w.toFixed(3) + ' W）' : ''} + GPU ${(a.gpu_w || 0).toFixed(3)} W（实测减底数，按模型能耗比例分）；对照：模型给它记的 CPU ${(a.cpu_model_w || 0).toFixed(3)} W、GPU ${a.gpu_model_w != null ? a.gpu_model_w.toFixed(3) + ' W' : '–'}">${pwCell(a)}</td>
+      <td class="num" title="${L(`CPU ${(a.cpu_w || 0).toFixed(3)} W${a.ane_share_w > 0.0005 ? '（其中 ANE ' + a.ane_share_w.toFixed(3) + ' W）' : ''} + GPU ${(a.gpu_w || 0).toFixed(3)} W（实测减底数，按模型能耗比例分）；对照：模型给它记的 CPU ${(a.cpu_model_w || 0).toFixed(3)} W、GPU ${a.gpu_model_w != null ? a.gpu_model_w.toFixed(3) + ' W' : '–'}`,
+        `CPU ${(a.cpu_w || 0).toFixed(3)} W${a.ane_share_w > 0.0005 ? ' (ANE ' + a.ane_share_w.toFixed(3) + ' W of it)' : ''} + GPU ${(a.gpu_w || 0).toFixed(3)} W (measured minus baseline, shared by the energy model); for comparison, the model's own figure: CPU ${(a.cpu_model_w || 0).toFixed(3)} W, GPU ${a.gpu_model_w != null ? a.gpu_model_w.toFixed(3) + ' W' : '–'}`)}">${pwCell(a)}</td>
       <td class="num">${energyCell(a.energy_wh)}</td>
-      <td class="num c-ipc" title="${a.ipc_p != null ? 'P 核 ' + a.ipc_p.toFixed(2) : 'P 核 –'} · ${a.ipc_e != null ? 'E 核 ' + a.ipc_e.toFixed(2) : 'E 核 –'}">${a.ipc != null ? a.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
+      <td class="num c-ipc" title="${a.ipc_p != null ? L('P 核 ', 'P ') + a.ipc_p.toFixed(2) : L('P 核 –', 'P –')} · ${a.ipc_e != null ? L('E 核 ', 'E ') + a.ipc_e.toFixed(2) : L('E 核 –', 'E –')}">${a.ipc != null ? a.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
       <td class="num">${memCell(a.mem_gb)}</td>
-      <td class="num c-disk" title="${a.disk_r_mb_s != null ? '读 ' + a.disk_r_mb_s.toFixed(2) + ' MB/s · 写 ' + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
+      <td class="num c-disk" title="${a.disk_r_mb_s != null ? L('读 ', 'read ') + a.disk_r_mb_s.toFixed(2) + L(' MB/s · 写 ', ' MB/s · write ') + a.disk_w_mb_s.toFixed(2) + ' MB/s' : ''}">${diskCell(a)}</td>
       <td class="num">${a.sched_wait == null ? '<span class="dim">–</span>' : (100*a.sched_wait).toFixed(0) + '%'}</td>
-      <td class="num" title="全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}">${a.idle_wakeups_s >= 0.5 ? wakeCell(a.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
+      <td class="num" title="${L(`全部唤醒 ${(a.wakeups_s || 0).toFixed(0)} 次/秒${a.system ? '' : '，估算落在 P 核上的 ' + (a.p_wakeups_s || 0).toFixed(0) + ' 次/秒'}${a.wake_proc ? '；组里唤醒最多的进程是 ' + esc(a.wake_proc) : ''}`,
+        `All wake-ups ${(a.wakeups_s || 0).toFixed(0)}/s${a.system ? '' : ', about ' + (a.p_wakeups_s || 0).toFixed(0) + '/s of them on P cores'}${a.wake_proc ? '; the process in this group that wakes most: ' + esc(a.wake_proc) : ''}`)}">${a.idle_wakeups_s >= 0.5 ? wakeCell(a.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
     if (isOpen){
       const cs = CHILD_SORTS[sortKey] || CHILD_SORTS.cpu;
       const sortedKids = kids.slice().sort((x, y) => (cs(y) - cs(x)) || (y.cpu_pct - x.cpu_pct) || (y.mem_gb - x.mem_gb));
@@ -565,30 +617,30 @@ function render(s){
         const cps = c.p_share || 0, cw = 100 * c.cpu_pct / scale;
         const conn = idx === totalRows - 1 ? '└' : '├';
         const parts = [];
-        if (a.cpu_pct >= 0.5 && c.cpu_pct >= 0.1) parts.push(`占主项 CPU ${Math.min(100, Math.round(100 * c.cpu_pct / a.cpu_pct))}%`);
-        if (a.mem_gb >= 0.05 && c.mem_gb >= 0.02) parts.push(`内存 ${Math.min(100, Math.round(100 * c.mem_gb / a.mem_gb))}%`);
-        const note = parts.length ? parts.join(' · ') : (c.nproc > 1 ? `共 ${c.nproc} 个子进程` : '子进程');
+        if (a.cpu_pct >= 0.5 && c.cpu_pct >= 0.1) parts.push(L(`占主项 CPU ${Math.min(100, Math.round(100 * c.cpu_pct / a.cpu_pct))}%`, `${Math.min(100, Math.round(100 * c.cpu_pct / a.cpu_pct))}% of the app's CPU`));
+        if (a.mem_gb >= 0.05 && c.mem_gb >= 0.02) parts.push(L(`内存 ${Math.min(100, Math.round(100 * c.mem_gb / a.mem_gb))}%`, `${Math.min(100, Math.round(100 * c.mem_gb / a.mem_gb))}% of its memory`));
+        const note = parts.length ? parts.join(' · ') : (c.nproc > 1 ? L(`共 ${c.nproc} 个子进程`, `${c.nproc} child processes`) : L('子进程', 'Child process'));
         return `<tr class="child-row" data-parent="${esc(a.name)}">
-          <td title="${esc(c.name)}（${c.nproc} 个进程，归属 ${esc(a.name)}）"><span class="tree-g">${conn}</span><span class="cname">${esc(c.name)}</span>${c.nproc > 1 ? `<span class="np">×${c.nproc}</span>` : ''}</td>
-          <td class="l"><span class="cchip" data-tip="${esc(note)}">子进程</span></td>
+          <td title="${L(`${esc(c.name)}（${c.nproc} 个进程，归属 ${esc(a.name)}）`, `${esc(dn(c.name))} (${c.nproc} processes, part of ${esc(dn(a.name))})`)}"><span class="tree-g">${conn}</span><span class="cname">${esc(dn(c.name))}</span>${c.nproc > 1 ? `<span class="np">×${c.nproc}</span>` : ''}</td>
+          <td class="l"><span class="cchip" data-tip="${esc(note)}">${L('子进程', 'child')}</span></td>
           <td class="l"><span class="bar"><i style="width:${(cw*cps).toFixed(1)}%;background:var(--p)"></i><i style="width:${(cw*(1-cps)).toFixed(1)}%;background:var(--e)"></i></span><span class="num">${c.cpu_pct.toFixed(1)}%</span></td>
           <td><span class="dim">–</span></td>
-          <td class="num" title="GPU 时间按应用组汇总在主行"><span class="dim">–</span></td>
-          <td class="num c-ane" title="ANE 能耗按应用组汇总在主行"><span class="dim">–</span></td>
-          <td class="num" title="功耗按应用组归入主行（内核模型记该子进程 CPU ${(c.power_w || 0).toFixed(3)} W）"><span class="dim">并入主项</span></td>
+          <td class="num" title="${L('GPU 时间按应用组汇总在主行', 'GPU time is totaled per app group on the main row')}"><span class="dim">–</span></td>
+          <td class="num c-ane" title="${L('ANE 能耗按应用组汇总在主行', 'ANE energy is totaled per app group on the main row')}"><span class="dim">–</span></td>
+          <td class="num" title="${L(`功耗按应用组归入主行（内核模型记该子进程 CPU ${(c.power_w || 0).toFixed(3)} W）`, `Power is counted per app group on the main row (the kernel's model gives this child ${(c.power_w || 0).toFixed(3)} W of CPU)`)}"><span class="dim">${L('并入主项', 'in app')}</span></td>
           <td class="num"><span class="dim">–</span></td>
-          <td class="num c-ipc" title="${c.ipc_p != null ? 'P 核 ' + c.ipc_p.toFixed(2) : 'P 核 –'} · ${c.ipc_e != null ? 'E 核 ' + c.ipc_e.toFixed(2) : 'E 核 –'}">${c.ipc != null ? c.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
+          <td class="num c-ipc" title="${c.ipc_p != null ? L('P 核 ', 'P ') + c.ipc_p.toFixed(2) : L('P 核 –', 'P –')} · ${c.ipc_e != null ? L('E 核 ', 'E ') + c.ipc_e.toFixed(2) : L('E 核 –', 'E –')}">${c.ipc != null ? c.ipc.toFixed(2) : '<span class="dim">–</span>'}</td>
           <td class="num">${memCell(c.mem_gb)}</td>
           <td class="num c-disk">${diskCell(c)}</td>
           <td class="num">${c.sched_wait == null ? '<span class="dim">–</span>' : (100*c.sched_wait).toFixed(0) + '%'}</td>
-          <td class="num" title="全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒">${c.idle_wakeups_s >= 0.5 ? wakeCell(c.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
+          <td class="num" title="${L(`全部唤醒 ${(c.wakeups_s || 0).toFixed(0)} 次/秒`, `All wake-ups ${(c.wakeups_s || 0).toFixed(0)}/s`)}">${c.idle_wakeups_s >= 0.5 ? wakeCell(c.idle_wakeups_s) : '<span class="dim">–</span>'}</td></tr>`;
       }).join('');
       if (quietKids.length){
         const qCpu = quietKids.reduce((s, c) => s + c.cpu_pct, 0);
         const qMem = quietKids.reduce((s, c) => s + c.mem_gb, 0);
         const qN = quietKids.reduce((s, c) => s + c.nproc, 0);
-        html += `<tr class="child-row quiet-more" data-more-kids="${esc(a.name)}" style="cursor:pointer" title="点击展开其余 ${quietKids.length} 类低活跃子进程">
-          <td colspan="2"><span class="tree-g">└</span><span class="dim">其余 ${quietKids.length} 类低活跃子进程（${qN} 个）· 点击展开</span></td>
+        html += `<tr class="child-row quiet-more" data-more-kids="${esc(a.name)}" style="cursor:pointer" title="${L(`点击展开其余 ${quietKids.length} 类低活跃子进程`, `Click to show ${quietKids.length} more kinds of quiet child processes`)}">
+          <td colspan="2"><span class="tree-g">└</span><span class="dim">${L(`其余 ${quietKids.length} 类低活跃子进程（${qN} 个）· 点击展开`, `${quietKids.length} more quiet kinds (${qN} processes) · click to show`)}</span></td>
           <td class="l"><span class="bar" style="visibility:hidden"></span><span class="num dim">${qCpu.toFixed(1)}%</span></td>
           <td></td><td></td><td class="c-ane"></td><td></td><td></td><td class="c-ipc"></td>
           <td class="num dim">${memCell(qMem)}</td>
@@ -598,7 +650,9 @@ function render(s){
     return html;
   }).join('');
   const ps = s.power_split;
-  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU 四路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}；${floorSrcText(ps.floor_src)}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
+  if (ps && ps.rails_w > 0) $('appSplit').innerHTML = LANG === 'en'
+    ? `<b>P cores (incl. ANE) + E cores + CPU cache + GPU, measured: ${ps.rails_w.toFixed(2)} W</b> = baseline ${ps.floor_w.toFixed(2)} W (can't be saved: P ${ps.floors.cpu_p.toFixed(2)}, E ${ps.floors.cpu_e.toFixed(2)}, cache ${ps.floors.sram.toFixed(2)}, GPU ${ps.floors.gpu.toFixed(2)}; ${floorSrcText(ps.floor_src)}) + apps and system processes listed in the table ${ps.listed_w.toFixed(2)} W + unlisted processes and the kernel ${ps.other_w.toFixed(2)} W. Whole Mac ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}; the rest is the screen, memory, SSD, wireless and so on — see the power breakdown above.`
+    : `<b>P 核（含 ANE）+ E 核 + CPU 缓存 + GPU 四路实测 ${ps.rails_w.toFixed(2)} W</b> = 底数 ${ps.floor_w.toFixed(2)} W（关不掉：P ${ps.floors.cpu_p.toFixed(2)}、E ${ps.floors.cpu_e.toFixed(2)}、缓存 ${ps.floors.sram.toFixed(2)}、GPU ${ps.floors.gpu.toFixed(2)}；${floorSrcText(ps.floor_src)}）+ 表里列出的 App 和系统进程 ${ps.listed_w.toFixed(2)} W + 没列出的进程和内核 ${ps.other_w.toFixed(2)} W。整机 ${ps.total_w != null ? ps.total_w.toFixed(2) + ' W' : '–'}，其余是屏幕、内存、SSD、无线等，见上面的功耗分解。`;
   const live = new Set(s.apps.map(a => a.name));
   for (const k of hist.keys()) if (!live.has(k)) hist.delete(k);
   for (const k of ema.keys()) if (!live.has(k)) ema.delete(k);
@@ -611,68 +665,69 @@ let uarch = null, membenchRes = null;
 function coreSVG(k, hw, u, mb){
   // 核的名字来自芯片配置；矩阵运算那一格按本机有没有 SME 画（没有的是苹果私有的 AMX 协处理器）
   const cn = ((window.CHIP || {}).profile || {}).ui && window.CHIP.profile.ui.coreNames || {};
-  const P = k === 'P', col = P ? '--p' : '--e', name = (P ? 'P 核' : 'E 核') + (cn[k] ? `（${cn[k]}）` : '') + ' · ' + (P ? hw.fp_range : hw.fe_range) + ' GHz';
+  const P = k === 'P', col = P ? '--p' : '--e', name = (P ? L('P 核', 'P core') : L('E 核', 'E core')) + (cn[k] ? L(`（${cn[k]}）`, ` (${cn[k]})`) : '') + ' · ' + (P ? hw.fp_range : hw.fe_range) + ' GHz';
   const matBox = hw.sme_bits
-    ? `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">SME 引擎</text><text x="524" y="276" class="tcs">矩阵运算单元</text><text x="524" y="292" class="tcs">整簇共用一个，在核外</text><text x="524" y="308" class="tcs">经 L2 和核交换数据</text>`
-    : `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">AMX 协处理器</text><text x="524" y="276" class="tcs">苹果私有矩阵单元</text><text x="524" y="292" class="tcs">整簇共用，无 ARM SME</text><text x="524" y="308" class="tcs">经 Accelerate 调用</text>`;
+    ? `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">${L('SME 引擎', 'SME engine')}</text><text x="524" y="276" class="tcs">${L('矩阵运算单元', 'Matrix unit')}</text><text x="524" y="292" class="tcs">${L('整簇共用一个，在核外', 'One per cluster, outside')}</text><text x="524" y="308" class="tcs">${L('经 L2 和核交换数据', 'the core, talks via L2')}</text>`
+    : `<rect x="460" y="228" width="128" height="100" rx="8" class="blk"/><text x="524" y="256" class="tcm">${L('AMX 协处理器', 'AMX coprocessor')}</text><text x="524" y="276" class="tcs">${L('苹果私有矩阵单元', "Apple's private matrix unit")}</text><text x="524" y="292" class="tcs">${L('整簇共用，无 ARM SME', 'Shared, no ARM SME')}</text><text x="524" y="308" class="tcs">${L('经 Accelerate 调用', 'Used via Accelerate')}</text>`;
   const l1i = P ? hw.l1i_p_kb : hw.l1i_e_kb, l1d = P ? hw.l1d_p_kb : hw.l1d_e_kb, l2 = P ? hw.l2_p_mb : hw.l2_e_mb, nshare = P ? hw.n_p : hw.n_e;
   const r = v => v == null ? '?' : (Math.abs(v - Math.round(v)) < 0.06 ? String(Math.round(v)) : v.toFixed(1));
   const lat = (mode, bytes) => { const v = mb && mb.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) : null; };
   const l1c = lat('paged', 32 * 1024), l2c = lat('paged', 2 ** 20);
   const wa = u.win_add, wn = u.win_nop;
-  const win = w => !w ? '?' : w[1] == null ? `至少 ${w[0]} 条` : `${w[0]}–${w[1]} 条`;
+  const win = w => !w ? '?' : w[1] == null ? L(`至少 ${w[0]} 条`, `at least ${w[0]}`) : L(`${w[0]}–${w[1]} 条`, `${w[0]}–${w[1]}`);
+  const ipcU = L('条/周期', '/cycle');
   const id = 'ah' + k;
-  return `<svg viewBox="0 0 1100 352" role="img" aria-label="${name}流水线">
+  return `<svg viewBox="0 0 1100 352" role="img" aria-label="${name}${L('流水线', ' pipeline')}">
     <defs><marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ahp"/></marker></defs>
     <text x="8" y="16" class="th" style="fill:var(${col})">${name}</text>
-    <rect x="8" y="56" width="424" height="150" rx="10" class="zone zf"/><text x="22" y="48" class="th zft">前端：把指令送进来</text>
-    <rect x="446" y="56" width="646" height="288" rx="10" class="zone zb"/><text x="460" y="48" class="th zbt">后端：乱序执行并按序退休</text>
+    <rect x="8" y="56" width="424" height="150" rx="10" class="zone zf"/><text x="22" y="48" class="th zft">${L('前端：把指令送进来', 'Front end: bringing instructions in')}</text>
+    <rect x="446" y="56" width="646" height="288" rx="10" class="zone zb"/><text x="460" y="48" class="th zbt">${L('后端：乱序执行并按序退休', 'Back end: run out of order, retire in order')}</text>
     <g class="gx">
-      <rect x="22" y="78" width="124" height="108" rx="8" class="blk"/><text x="84" y="104" class="tcm">分支预测</text><text x="84" y="124" class="tcs">不跳转分支 ${r(u.br_nt)} 条/周期</text><text x="84" y="142" class="tcs">连续跳转 ${r(1 / u.br_t)} 周期一条</text><text x="84" y="168" class="tcs">误预测代价约 ${u.mispredict} 周期</text>
-      <rect x="162" y="78" width="124" height="108" rx="8" class="blk"/><text x="224" y="104" class="tcm">取指</text><text x="224" y="124" class="tcs">L1I ${l1i} KB</text><text x="224" y="142" class="tcs">指令 TLB</text>
-      <rect x="302" y="78" width="116" height="108" rx="8" class="blk"/><text x="360" y="104" class="tcm">译码</text><text x="360" y="128" class="tbig" style="text-anchor:middle;fill:var(${col})">${r(u.nop)}</text><text x="360" y="148" class="tcs">条/周期</text>
-      <rect x="460" y="78" width="128" height="108" rx="8" class="blk"/><text x="524" y="104" class="tcm">重命名与分发</text><text x="524" y="124" class="tcs">每周期 ${r(u.nop)} 条</text><text x="524" y="150" class="tcs">可用整数物理寄存器</text><text x="524" y="166" class="tcs">约 ${wa && wa[0] ? wa[0] : '?'} 个</text>
-      <rect x="604" y="78" width="156" height="108" rx="8" class="blk"/><text x="682" y="104" class="tcm">乱序窗口</text><text x="682" y="124" class="tcs">写寄存器的指令：</text><text x="682" y="140" class="tcs">${win(wa)}</text><text x="682" y="158" class="tcs">不写寄存器的（nop）：</text><text x="682" y="174" class="tcs">${win(wn)}</text>
-      <rect x="776" y="78" width="140" height="108" rx="8" class="blk"/><text x="846" y="104" class="tcm">执行单元</text><text x="846" y="124" class="tcs">整数加法 ${r(u.add)} 条/周期</text><text x="846" y="140" class="tcs">乘法 ${r(u.mul)} 条/周期</text><text x="846" y="156" class="tcs">浮点加法 ${r(u.fadd)} 条/周期</text><text x="846" y="172" class="tcs">分支 ${r(u.br_nt)} 条/周期</text>
-      <rect x="932" y="78" width="146" height="108" rx="8" class="blk"/><text x="1005" y="104" class="tcm">退休</text><text x="1005" y="124" class="tcs">按程序顺序提交</text><text x="1005" y="150" class="tcs">每周期最多 ${r(u.nop)} 条</text>
+      <rect x="22" y="78" width="124" height="108" rx="8" class="blk"/><text x="84" y="104" class="tcm">${L('分支预测', 'Branch predict')}</text><text x="84" y="124" class="tcs">${L(`不跳转分支 ${r(u.br_nt)} 条/周期`, `Not-taken ${r(u.br_nt)}/cycle`)}</text><text x="84" y="142" class="tcs">${L(`连续跳转 ${r(1 / u.br_t)} 周期一条`, `Taken: 1 per ${r(1 / u.br_t)} cycles`)}</text><text x="84" y="168" class="tcs">${L(`误预测代价约 ${u.mispredict} 周期`, `Mispredict ≈ ${u.mispredict} cycles`)}</text>
+      <rect x="162" y="78" width="124" height="108" rx="8" class="blk"/><text x="224" y="104" class="tcm">${L('取指', 'Fetch')}</text><text x="224" y="124" class="tcs">L1I ${l1i} KB</text><text x="224" y="142" class="tcs">${L('指令 TLB', 'Instruction TLB')}</text>
+      <rect x="302" y="78" width="116" height="108" rx="8" class="blk"/><text x="360" y="104" class="tcm">${L('译码', 'Decode')}</text><text x="360" y="128" class="tbig" style="text-anchor:middle;fill:var(${col})">${r(u.nop)}</text><text x="360" y="148" class="tcs">${L('条/周期', 'per cycle')}</text>
+      <rect x="460" y="78" width="128" height="108" rx="8" class="blk"/><text x="524" y="104" class="tcm">${L('重命名与分发', 'Rename & dispatch')}</text><text x="524" y="124" class="tcs">${L(`每周期 ${r(u.nop)} 条`, `${r(u.nop)} per cycle`)}</text><text x="524" y="150" class="tcs">${L('可用整数物理寄存器', 'Integer registers')}</text><text x="524" y="166" class="tcs">${L(`约 ${wa && wa[0] ? wa[0] : '?'} 个`, `about ${wa && wa[0] ? wa[0] : '?'}`)}</text>
+      <rect x="604" y="78" width="156" height="108" rx="8" class="blk"/><text x="682" y="104" class="tcm">${L('乱序窗口', 'Out-of-order window')}</text><text x="682" y="124" class="tcs">${L('写寄存器的指令：', 'Writing a register:')}</text><text x="682" y="140" class="tcs">${win(wa)}</text><text x="682" y="158" class="tcs">${L('不写寄存器的（nop）：', 'Not writing one (nop):')}</text><text x="682" y="174" class="tcs">${win(wn)}</text>
+      <rect x="776" y="78" width="140" height="108" rx="8" class="blk"/><text x="846" y="104" class="tcm">${L('执行单元', 'Execution units')}</text><text x="846" y="124" class="tcs">${L('整数加法', 'Int add')} ${r(u.add)} ${ipcU}</text><text x="846" y="140" class="tcs">${L('乘法', 'Multiply')} ${r(u.mul)} ${ipcU}</text><text x="846" y="156" class="tcs">${L('浮点加法', 'FP add')} ${r(u.fadd)} ${ipcU}</text><text x="846" y="172" class="tcs">${L('分支', 'Branch')} ${r(u.br_nt)} ${ipcU}</text>
+      <rect x="932" y="78" width="146" height="108" rx="8" class="blk"/><text x="1005" y="104" class="tcm">${L('退休', 'Retire')}</text><text x="1005" y="124" class="tcs">${L('按程序顺序提交', 'Commit in program order')}</text><text x="1005" y="150" class="tcs">${L(`每周期最多 ${r(u.nop)} 条`, `Up to ${r(u.nop)} per cycle`)}</text>
       ${matBox}
-      <rect x="604" y="228" width="156" height="100" rx="8" class="blk"/><text x="682" y="256" class="tcm">Load / Store 单元</text><text x="682" y="276" class="tcs">load ${r(u.load)} 条/周期</text><text x="682" y="292" class="tcs">store ${r(u.store)} 条/周期</text>
-      <rect x="776" y="228" width="140" height="100" rx="8" class="blk"/><text x="846" y="256" class="tcm">L1D ${l1d} KB</text><text x="846" y="276" class="tcs">${l1c ? '追指针 ' + l1c + ' 周期一次' : '数据 TLB'}</text><text x="846" y="292" class="tcs">页 ${hw.page_kb} KB</text>
-      <rect x="932" y="228" width="146" height="100" rx="8" class="blk"/><text x="1005" y="256" class="tcm">L2 ${l2} MB</text><text x="1005" y="276" class="tcs">${nshare} 个核共享</text><text x="1005" y="292" class="tcs">${l2c ? '命中约 ' + l2c + ' 周期' : ''}</text>
+      <rect x="604" y="228" width="156" height="100" rx="8" class="blk"/><text x="682" y="256" class="tcm">${L('Load / Store 单元', 'Load / store unit')}</text><text x="682" y="276" class="tcs">load ${r(u.load)} ${ipcU}</text><text x="682" y="292" class="tcs">store ${r(u.store)} ${ipcU}</text>
+      <rect x="776" y="228" width="140" height="100" rx="8" class="blk"/><text x="846" y="256" class="tcm">L1D ${l1d} KB</text><text x="846" y="276" class="tcs">${l1c ? L('追指针 ' + l1c + ' 周期一次', 'Pointer chase ' + l1c + ' cycles') : L('数据 TLB', 'Data TLB')}</text><text x="846" y="292" class="tcs">${L('页', 'Page')} ${hw.page_kb} KB</text>
+      <rect x="932" y="228" width="146" height="100" rx="8" class="blk"/><text x="1005" y="256" class="tcm">L2 ${l2} MB</text><text x="1005" y="276" class="tcs">${L(`${nshare} 个核共享`, `Shared by ${nshare} cores`)}</text><text x="1005" y="292" class="tcs">${l2c ? L('命中约 ' + l2c + ' 周期', 'Hit ≈ ' + l2c + ' cycles') : ''}</text>
     </g>
     ${[[146,132,160],[286,132,300],[418,132,458],[588,132,602],[760,132,774],[916,132,930]].map(a => `<path class="arr" marker-end="url(#${id})" d="M${a[0]} ${a[1]}H${a[2]}"/>`).join('')}
     <path class="arr" marker-end="url(#${id})" d="M700 186V226"/><path class="arr" marker-end="url(#${id})" d="M760 278H774"/><path class="arr" marker-end="url(#${id})" d="M916 278H930"/>
     <path class="arr dash" marker-end="url(#${id})" d="M604 278H590"/>
     <path class="arr dash" marker-end="url(#${id})" d="M846 186V216H84V190"/>
-    <text x="228" y="236" class="tcs">预测错了：冲刷流水线，回到正确的地址重新取指</text>
+    <text x="228" y="236" class="tcs">${L('预测错了：冲刷流水线，回到正确的地址重新取指', 'Mispredicted: flush the pipeline, refetch from the right address')}</text>
   </svg>`;
 }
 function drawCores(){
   if (!uarch || !memHw) return;
   const r = v => v == null ? '–' : (Math.abs(v - Math.round(v)) < 0.06 ? String(Math.round(v)) : v.toFixed(1));
-  const win = w => !w ? '–' : w[1] == null ? `至少 ${w[0]} 条` : `${w[0]}–${w[1]} 条`;
+  const win = w => !w ? '–' : w[1] == null ? L(`至少 ${w[0]} 条`, `at least ${w[0]}`) : L(`${w[0]}–${w[1]} 条`, `${w[0]}–${w[1]}`);
   for (const k of ['P','E']) if (uarch[k]) $('core' + k).innerHTML = coreSVG(k, memHw, uarch[k], membenchRes);
-  const lat = (k, mode, bytes) => { const v = membenchRes && membenchRes.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) + ' 周期' : '–'; };
-  const P = uarch.P, E = uarch.E, hw = memHw;
+  const lat = (k, mode, bytes) => { const v = membenchRes && membenchRes.latency.find(x => x.cluster === k && x.mode === mode && x.bytes === bytes); return v ? Math.round(v.cycles) + L(' 周期', ' cycles') : '–'; };
+  const P = uarch.P, E = uarch.E, hw = memHw, pc = L(' 条/周期', ' per cycle'), per = L(' 周期一条', ' cycles each');
   const rows = [
-    ['流水线宽度（每周期取指、译码、退休）', r(P.nop) + ' 条', r(E.nop) + ' 条', '几千条 nop 的循环能跑到的 IPC'],
-    ['整数加法', r(P.add) + ' 条/周期', r(E.add) + ' 条/周期', '整数执行单元的个数'],
-    ['整数乘法', r(P.mul) + ' 条/周期', r(E.mul) + ' 条/周期', '乘法器的个数'],
-    ['浮点加法', r(P.fadd) + ' 条/周期', r(E.fadd) + ' 条/周期', '浮点与 SIMD 执行单元的个数'],
-    ['load', r(P.load) + ' 条/周期', r(E.load) + ' 条/周期', '读端口的个数'],
-    ['store', r(P.store) + ' 条/周期', r(E.store) + ' 条/周期', '写端口的个数'],
-    ['不跳转的条件分支', r(P.br_nt) + ' 条/周期', r(E.br_nt) + ' 条/周期', '分支执行单元的个数'],
-    ['连续的跳转分支', r(1/P.br_t) + ' 周期一条', r(1/E.br_t) + ' 周期一条', '每跳一次，取指要重新定向'],
-    ['乱序窗口，填充指令写寄存器', win(P.win_add), win(E.win_add), '受整数物理寄存器的数量限制'],
-    ['乱序窗口，填充指令是 nop', win(P.win_nop), win(E.win_nop), 'nop 不占寄存器，受退休队列容量限制'],
-    ['分支误预测代价', '约 ' + P.mispredict + ' 周期', '约 ' + E.mispredict + ' 周期', '从取指到发现预测错的流水线深度'],
-    ['调频范围', `${hw.fp_range} GHz，${hw.fp_n} 档`, `${hw.fe_range} GHz，${hw.fe_n} 档`, '系统的调频档位表；跑满的 P 核在最高档，E 核日常停在低档'],
-    ['L1I / L1D', `${hw.l1i_p_kb} / ${hw.l1d_p_kb} KB`, `${hw.l1i_e_kb} / ${hw.l1d_e_kb} KB`, '每核私有'],
-    ['L2', `${hw.l2_p_mb} MB，${hw.n_p} 核共享`, `${hw.l2_e_mb} MB，${hw.n_e} 核共享`, '整簇一份'],
-    ['追指针命中 L1 的延时', lat('P','paged',32*1024), lat('E','paged',32*1024), '含算地址的 1 到 2 个周期'],
-    ['追指针命中 L2 的延时', lat('P','paged',2**20), lat('E','paged',2**20), '工作集 1 MB'],
+    [L('流水线宽度（每周期取指、译码、退休）', 'Pipeline width (fetch, decode, retire per cycle)'), r(P.nop) + L(' 条', ''), r(E.nop) + L(' 条', ''), L('几千条 nop 的循环能跑到的 IPC', 'IPC reached by a loop of thousands of nops')],
+    [L('整数加法', 'Integer add'), r(P.add) + pc, r(E.add) + pc, L('整数执行单元的个数', 'Number of integer units')],
+    [L('整数乘法', 'Integer multiply'), r(P.mul) + pc, r(E.mul) + pc, L('乘法器的个数', 'Number of multipliers')],
+    [L('浮点加法', 'Floating-point add'), r(P.fadd) + pc, r(E.fadd) + pc, L('浮点与 SIMD 执行单元的个数', 'Number of FP / SIMD units')],
+    ['load', r(P.load) + pc, r(E.load) + pc, L('读端口的个数', 'Number of load ports')],
+    ['store', r(P.store) + pc, r(E.store) + pc, L('写端口的个数', 'Number of store ports')],
+    [L('不跳转的条件分支', 'Not-taken conditional branch'), r(P.br_nt) + pc, r(E.br_nt) + pc, L('分支执行单元的个数', 'Number of branch units')],
+    [L('连续的跳转分支', 'Back-to-back taken branches'), r(1/P.br_t) + per, r(1/E.br_t) + per, L('每跳一次，取指要重新定向', 'Each taken jump redirects fetch')],
+    [L('乱序窗口，填充指令写寄存器', 'Out-of-order window, filler writes a register'), win(P.win_add), win(E.win_add), L('受整数物理寄存器的数量限制', 'Limited by the number of integer physical registers')],
+    [L('乱序窗口，填充指令是 nop', 'Out-of-order window, filler is nop'), win(P.win_nop), win(E.win_nop), L('nop 不占寄存器，受退休队列容量限制', "nops don't use registers, so the reorder buffer is the limit")],
+    [L('分支误预测代价', 'Branch mispredict penalty'), L('约 ', '≈ ') + P.mispredict + L(' 周期', ' cycles'), L('约 ', '≈ ') + E.mispredict + L(' 周期', ' cycles'), L('从取指到发现预测错的流水线深度', 'Pipeline depth from fetch to detecting the miss')],
+    [L('调频范围', 'Clock range'), L(`${hw.fp_range} GHz，${hw.fp_n} 档`, `${hw.fp_range} GHz, ${hw.fp_n} steps`), L(`${hw.fe_range} GHz，${hw.fe_n} 档`, `${hw.fe_range} GHz, ${hw.fe_n} steps`), L('系统的调频档位表；跑满的 P 核在最高档，E 核日常停在低档', 'From the system frequency table; fully loaded P cores sit at the top step, E cores usually stay low')],
+    ['L1I / L1D', `${hw.l1i_p_kb} / ${hw.l1d_p_kb} KB`, `${hw.l1i_e_kb} / ${hw.l1d_e_kb} KB`, L('每核私有', 'Private to each core')],
+    ['L2', L(`${hw.l2_p_mb} MB，${hw.n_p} 核共享`, `${hw.l2_p_mb} MB, shared by ${hw.n_p} cores`), L(`${hw.l2_e_mb} MB，${hw.n_e} 核共享`, `${hw.l2_e_mb} MB, shared by ${hw.n_e} cores`), L('整簇一份', 'One per cluster')],
+    [L('追指针命中 L1 的延时', 'Pointer-chase latency, L1 hit'), lat('P','paged',32*1024), lat('E','paged',32*1024), L('含算地址的 1 到 2 个周期', 'Includes 1–2 cycles of address math')],
+    [L('追指针命中 L2 的延时', 'Pointer-chase latency, L2 hit'), lat('P','paged',2**20), lat('E','paged',2**20), L('工作集 1 MB', '1 MB working set')],
   ];
-  $('uarchTable').innerHTML = `<thead><tr><th>项目</th><th class="l" style="color:var(--p)">P 核</th><th class="l" style="color:var(--e)">E 核</th><th class="l">这个数说明什么</th></tr></thead><tbody>` +
+  $('uarchTable').innerHTML = `<thead><tr><th>${L('项目', 'Item')}</th><th class="l" style="color:var(--p)">${L('P 核', 'P core')}</th><th class="l" style="color:var(--e)">${L('E 核', 'E core')}</th><th class="l">${L('这个数说明什么', 'What it tells you')}</th></tr></thead><tbody>` +
     rows.map(x => `<tr><td>${x[0]}</td><td class="l num" style="white-space:nowrap">${x[1]}</td><td class="l num" style="white-space:nowrap">${x[2]}</td><td class="l" style="white-space:normal;color:var(--muted)">${x[3]}</td></tr>`).join('') + '</tbody>';
 }
 async function loadUarch(){
@@ -681,6 +736,8 @@ async function loadUarch(){
 
 // ---- 内存基准卡片 -----------------------------------------------------------
 const fmtSize = b => b >= 2**30 ? (b/2**30)+' GB' : b >= 2**20 ? (b/2**20)+' MB' : (b/1024)+' KB';
+// 延时曲线的名字：P 核 / E 核 × 全随机 / 页内随机
+const modeName = (cl, mode) => L(`${cl} 核，${mode === 'random' ? '全随机' : '页内随机'}`, `${cl} core, ${mode === 'random' ? 'fully random' : 'random within a page'}`);
 let memHw = null, LAT = null;
 // 延时图的悬停：横轴上只有实测过的那些工作集大小，鼠标吸附到最近的一个，浮窗里列出四条线在这一点的读数
 function latHover(ev){
@@ -698,16 +755,16 @@ function latHover(ev){
     dot.style.display = v ? '' : 'none';
     if (!v) return;
     dot.setAttribute('cx', cx); dot.setAttribute('cy', V.y(v.ns));
-    rows += `<dt><svg width="22" height="8" style="vertical-align:middle;margin-right:5px"><path d="M0 4H22" stroke="var(${c})" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/></svg>${cl} 核，${mode === 'random' ? '全随机' : '页内随机'}</dt>` +
-      `<dd class="num">${v.ns < 10 ? v.ns.toFixed(2) : v.ns.toFixed(1)} ns · ${v.cycles.toFixed(v.cycles < 10 ? 1 : 0)} 周期</dd>`;
+    rows += `<dt><svg width="22" height="8" style="vertical-align:middle;margin-right:5px"><path d="M0 4H22" stroke="var(${c})" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/></svg>${modeName(cl, mode)}</dt>` +
+      `<dd class="num">${v.ns < 10 ? v.ns.toFixed(2) : v.ns.toFixed(1)} ns · ${v.cycles.toFixed(v.cycles < 10 ? 1 : 0)} ${L('周期', 'cycles')}</dd>`;
   });
   // 同一个核上全随机比页内随机多出来的，就是 TLB 缺失（页表遍历）的代价
   for (const cl of ['P', 'E']){
     const r = at(cl, 'random'), p = at(cl, 'paged');
-    if (r && p) rows += `<dt class="dim">${cl} 核 TLB 缺失多出</dt><dd class="num dim">${(r.ns - p.ns).toFixed(r.ns - p.ns < 10 ? 2 : 1)} ns</dd>`;
+    if (r && p) rows += `<dt class="dim">${L(`${cl} 核 TLB 缺失多出`, `${cl}-core extra for a TLB miss`)}</dt><dd class="num dim">${(r.ns - p.ns).toFixed(r.ns - p.ns < 10 ? 2 : 1)} ns</dd>`;
   }
   tip.className = '';
-  tip.innerHTML = `<h4>工作集 ${fmtSize(b)}</h4><dl>${rows}</dl>`;
+  tip.innerHTML = `<h4>${L('工作集', 'Working set')} ${fmtSize(b)}</h4><dl>${rows}</dl>`;
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
@@ -722,28 +779,28 @@ function latLeave(){
 $('latChart').addEventListener('mousemove', latHover);
 $('latChart').addEventListener('mouseleave', latLeave);
 function drawLatency(d){
-  const L = d.latency, sizes = [...new Set(L.map(x => x.bytes))].sort((a,b) => a-b);
+  const LD = d.latency, sizes = [...new Set(LD.map(x => x.bytes))].sort((a,b) => a-b);
   const X0 = 64, X1 = 1010, Y0 = 20, Y1 = 350, lo = Math.log2(sizes[0]), hi = Math.log2(sizes[sizes.length-1]);
-  const ymax = Math.max(300, ...L.map(x => x.ns)) * 1.15, ly0 = Math.log10(1), ly1 = Math.log10(ymax);
+  const ymax = Math.max(300, ...LD.map(x => x.ns)) * 1.15, ly0 = Math.log10(1), ly1 = Math.log10(ymax);
   const x = b => X0 + (Math.log2(b) - lo) / (hi - lo) * (X1 - X0);
   const y = ns => Y1 - (Math.log10(Math.max(1, ns)) - ly0) / (ly1 - ly0) * (Y1 - Y0);
   let h = '';
   for (const t of [1,2,5,10,20,50,100,200].filter(t => t <= ymax))
     h += `<path class="grid" d="M${X0} ${y(t)}H${X1}"/><text class="ax" x="${X0-8}" y="${y(t)+4}" text-anchor="end">${t} ns</text>`;
   sizes.forEach((b,i) => { if (i % 2 === 0 || i === sizes.length-1) h += `<text class="ax" x="${x(b)}" y="${Y1+18}" text-anchor="middle">${fmtSize(b)}</text>`; });
-  h += `<text class="ax" x="${(X0+X1)/2}" y="${Y1+38}" text-anchor="middle">工作集大小</text>`;
+  h += `<text class="ax" x="${(X0+X1)/2}" y="${Y1+38}" text-anchor="middle">${L('工作集大小', 'Working set size')}</text>`;
   if (memHw){
-    const guides = [[memHw.l1d_e_kb*1024,'E 核 L1D','--e',0],[memHw.l1d_p_kb*1024,'P 核 L1D','--p',14],[memHw.l2_e_mb*2**20,'E 簇 L2','--e',0],[memHw.l2_p_mb*2**20,'P 簇 L2','--p',14]];
+    const guides = [[memHw.l1d_e_kb*1024,L('E 核 L1D', 'E-core L1D'),'--e',0],[memHw.l1d_p_kb*1024,L('P 核 L1D', 'P-core L1D'),'--p',14],[memHw.l2_e_mb*2**20,L('E 簇 L2', 'E-cluster L2'),'--e',0],[memHw.l2_p_mb*2**20,L('P 簇 L2', 'P-cluster L2'),'--p',14]];
     for (const [b,label,c,dy] of guides) if (b >= sizes[0] && b <= sizes[sizes.length-1])
       h += `<path class="guide" d="M${x(b)} ${Y0}V${Y1}"/><text class="ax" x="${x(b)+4}" y="${Y0+10+dy}" style="fill:var(${c})">${label} ${fmtSize(b)}</text>`;
   }
   const ends = [];
   const series = [['P','random','--p',''],['P','paged','--p','5 4'],['E','random','--e',''],['E','paged','--e','5 4']];
   for (const [cl,mode,c,dash] of series){
-    const pts = L.filter(v => v.cluster === cl && v.mode === mode).sort((a,b) => a.bytes-b.bytes);
+    const pts = LD.filter(v => v.cluster === cl && v.mode === mode).sort((a,b) => a.bytes-b.bytes);
     if (!pts.length) continue;
     h += `<polyline fill="none" stroke="var(${c})" stroke-width="2.2" ${dash?`stroke-dasharray="${dash}"`:''} points="${pts.map(v => x(v.bytes).toFixed(1)+','+y(v.ns).toFixed(1)).join(' ')}"/>`;
-    for (const v of pts) h += `<circle cx="${x(v.bytes).toFixed(1)}" cy="${y(v.ns).toFixed(1)}" r="3.2" fill="var(${c})"><title>${cl} 核 ${mode==='random'?'全随机':'页内随机'} · ${fmtSize(v.bytes)}：${v.ns.toFixed(2)} ns，${v.cycles.toFixed(0)} 周期</title></circle>`;
+    for (const v of pts) h += `<circle cx="${x(v.bytes).toFixed(1)}" cy="${y(v.ns).toFixed(1)}" r="3.2" fill="var(${c})"><title>${modeName(cl, mode)} · ${fmtSize(v.bytes)}${L('：', ': ')}${v.ns.toFixed(2)} ns${L('，', ', ')}${v.cycles.toFixed(0)} ${L('周期', 'cycles')}</title></circle>`;
     const last = pts[pts.length-1];
     ends.push({y: y(last.ns) + 4, c, t: last.ns.toFixed(0) + ' ns'});
   }
@@ -755,38 +812,42 @@ function drawLatency(d){
     series.map((s, i) => `<circle id="latDot${i}" r="5.5" fill="var(--panel)" stroke="var(${s[2]})" stroke-width="2.2" style="display:none"/>`).join('') +
     `<rect x="${X0}" y="${Y0}" width="${X1-X0}" height="${Y1-Y0}" fill="transparent"/>`;
   $('latChart').innerHTML = h;
-  LAT = {L, sizes, series, x, y, X0, X1, Y0, Y1};
+  LAT = {L: LD, sizes, series, x, y, X0, X1, Y0, Y1};
 
-  const at = (cl,mode,b) => { const v = L.find(v => v.cluster===cl && v.mode===mode && v.bytes===b); return v ? v.ns : null; };
+  const at = (cl,mode,b) => { const v = LD.find(v => v.cluster===cl && v.mode===mode && v.bytes===b); return v ? v.ns : null; };
   const big = sizes[sizes.length-1], tile = (v,label) => v == null ? '' : `<div class="tile"><b>${v < 10 ? v.toFixed(2) : v.toFixed(0)} ns</b><span>${label}</span></div>`;
   $('memTiles').innerHTML =
-    tile(at('P','paged',32*1024),'P 核 · L1 命中') + tile(at('P','paged',4*2**20),'P 核 · L2 命中（4 MB）') +
-    tile(at('P','paged',big),'P 核 · 到内存，TLB 命中') + tile(at('P','random',big),'P 核 · 到内存，TLB 缺失') +
-    tile(at('E','paged',32*1024),'E 核 · L1 命中') + tile(at('E','paged',2**20),'E 核 · L2 命中（1 MB）');
+    tile(at('P','paged',32*1024),L('P 核 · L1 命中', 'P core · L1 hit')) + tile(at('P','paged',4*2**20),L('P 核 · L2 命中（4 MB）', 'P core · L2 hit (4 MB)')) +
+    tile(at('P','paged',big),L('P 核 · 到内存，TLB 命中', 'P core · to memory, TLB hit')) + tile(at('P','random',big),L('P 核 · 到内存，TLB 缺失', 'P core · to memory, TLB miss')) +
+    tile(at('E','paged',32*1024),L('E 核 · L1 命中', 'E core · L1 hit')) + tile(at('E','paged',2**20),L('E 核 · L2 命中（1 MB）', 'E core · L2 hit (1 MB)'));
 }
+// 带宽表的行名来自 bench/membench.c 的输出（中文），英文界面下按格式换
+const bwLabel = s => LANG !== 'en' ? s : String(s)
+  .replace(/^P 核 × (\d+)$/, 'P cores × $1').replace(/^全部 (\d+) 核$/, 'All $1 cores')
+  .replace(/^E 核 × (\d+)（高频）$/, 'E cores × $1 (high clock)').replace(/^E 核 × (\d+)（后台）$/, 'E cores × $1 (background)');
 function drawBandwidth(d){
-  const ks = [['read','顺序读'],['write','顺序写'],['copy','拷贝'],['triad','triad']], FULL = (((window.CHIP || {}).profile || {}).ui || {}).memBandwidthGBs || Math.max(1, ...d.bandwidth.flatMap(r => ks.map(k => r[k[0]] || 0)));       // 满格：配置里的接口上限；没有配置就用这次测到的最大值
+  const ks = [['read',L('顺序读', 'Read')],['write',L('顺序写', 'Write')],['copy',L('拷贝', 'Copy')],['triad','triad']], FULL = (((window.CHIP || {}).profile || {}).ui || {}).memBandwidthGBs || Math.max(1, ...d.bandwidth.flatMap(r => ks.map(k => r[k[0]] || 0)));       // 满格：配置里的接口上限；没有配置就用这次测到的最大值
   const colr = c => c === 'P' ? '--p' : c === 'all' ? '--mixed' : c === 'Ehigh' ? '--e' : '--idle';
-  const ctl = (r, k) => r[k + '_rd'] == null || r[k + '_rd'] < 0 ? '' : ` · 控制器 ${(r[k + '_rd'] + r[k + '_wr']).toFixed(0)}<span class="dim">（读 ${r[k + '_rd'].toFixed(0)} 写 ${r[k + '_wr'].toFixed(0)}）</span>`;
+  const ctl = (r, k) => r[k + '_rd'] == null || r[k + '_rd'] < 0 ? '' : L(` · 控制器 ${(r[k + '_rd'] + r[k + '_wr']).toFixed(0)}<span class="dim">（读 ${r[k + '_rd'].toFixed(0)} 写 ${r[k + '_wr'].toFixed(0)}）</span>`, ` · ctrl ${(r[k + '_rd'] + r[k + '_wr']).toFixed(0)}<span class="dim"> (r ${r[k + '_rd'].toFixed(0)} w ${r[k + '_wr'].toFixed(0)})</span>`);
   const cell = (r, k) => `<td class="l" style="white-space:nowrap"><span class="bwbar"><i style="width:${Math.min(100, 100 * r[k] / FULL).toFixed(1)}%;background:var(${colr(r.cluster)})"></i></span><span class="num">${r[k].toFixed(0)} GB/s</span>` +
-    (r[k + '_sus'] == null ? '' : `<br><span class="num dim" style="font-size:11.5px">持续 ${r[k + '_sus'].toFixed(0)}${ctl(r, k)}</span>`) + '</td>';
+    (r[k + '_sus'] == null ? '' : `<br><span class="num dim" style="font-size:11.5px">${L('持续', 'sustained')} ${r[k + '_sus'].toFixed(0)}${ctl(r, k)}</span>`) + '</td>';
   // E 核的行如果有一成以上的周期落在 P 核上，峰值会被那几遍抬高，标出来
-  const pcell = r => `<td class="num">${(100 * r.p_share).toFixed(0)}%${r.cluster.startsWith('E') && r.p_share > 0.05 ? ' <span title="有一部分时间跑到了 P 核上，峰值偏高，看持续值" style="color:var(--sched)">⚠</span>' : ''}</td>`;
-  const idle = d.ctl_idle && d.ctl_idle.rd >= 0 ? `控制器在没有负载时读到读 ${d.ctl_idle.rd.toFixed(1)}、写 ${d.ctl_idle.wr.toFixed(1)} GB/s（别的进程的流量），各行没有扣掉。` : '';
-  $('bwTable').innerHTML = `<thead><tr><th>配置</th>${ks.map(k => `<th class="l">${k[1]}</th>`).join('')}<th>实际落在 P 核</th><th>平均频率</th></tr></thead><tbody>` +
-    d.bandwidth.map(r => `<tr><td>${esc(r.label)}</td>${ks.map(k => cell(r, k[0])).join('')}${pcell(r)}<td class="num">${r.ghz ? r.ghz.toFixed(2) + ' GHz' : '<span class="dim">–</span>'}</td></tr>`).join('') + '</tbody>';
+  const pcell = r => `<td class="num">${(100 * r.p_share).toFixed(0)}%${r.cluster.startsWith('E') && r.p_share > 0.05 ? ` <span title="${L('有一部分时间跑到了 P 核上，峰值偏高，看持续值', 'Part of the run landed on P cores, so the peak is inflated; look at the sustained value')}" style="color:var(--sched)">⚠</span>` : ''}</td>`;
+  const idle = d.ctl_idle && d.ctl_idle.rd >= 0 ? L(`控制器在没有负载时读到读 ${d.ctl_idle.rd.toFixed(1)}、写 ${d.ctl_idle.wr.toFixed(1)} GB/s（别的进程的流量），各行没有扣掉。`, `With no test running, the controller saw ${d.ctl_idle.rd.toFixed(1)} GB/s read and ${d.ctl_idle.wr.toFixed(1)} GB/s write (traffic from other processes); the rows don't subtract it.`) : '';
+  $('bwTable').innerHTML = `<thead><tr><th>${L('配置', 'Setup')}</th>${ks.map(k => `<th class="l">${k[1]}</th>`).join('')}<th>${L('实际落在 P 核', 'Time on P cores')}</th><th>${L('平均频率', 'Avg clock')}</th></tr></thead><tbody>` +
+    d.bandwidth.map(r => `<tr><td>${esc(bwLabel(r.label))}</td>${ks.map(k => cell(r, k[0])).join('')}${pcell(r)}<td class="num">${r.ghz ? r.ghz.toFixed(2) + ' GHz' : '<span class="dim">–</span>'}</td></tr>`).join('') + '</tbody>';
   $('bwIdle').innerHTML = idle;
 }
 async function loadMem(){
   let p;
   try { p = await (await fetch('/api/membench')).json(); } catch (e) { return; }
   $('memRun').disabled = p.running;
-  $('memMsg').textContent = p.running ? '正在测量，约 1.5 分钟…' : p.error ? '上次测量出错：' + p.error : '约 1.5 分钟，延时、带宽、并发三张图一起重测，期间会占满 CPU 并用掉约 2 GB 内存';
+  $('memMsg').textContent = p.running ? L('正在测量，约 1.5 分钟…', 'Measuring, about 1.5 minutes…') : p.error ? L('上次测量出错：', 'Last run failed: ') + p.error : L('约 1.5 分钟，延时、带宽、并发三张图一起重测，期间会占满 CPU 并用掉约 2 GB 内存', 'About 1.5 minutes. Re-measures latency, bandwidth and concurrency together; it maxes out the CPU and uses about 2 GB of memory meanwhile');
   if (p.result){
-    $('memWhen').textContent = '测于 ' + new Date(p.result.ts*1000).toLocaleString();
+    $('memWhen').textContent = L('测于 ', 'Measured ') + new Date(p.result.ts*1000).toLocaleString(LOC);
     drawLatency(p.result); drawBandwidth(p.result); membenchRes = p.result; drawCores();
     if (p.result.mlp) drawMlp(p.result.mlp);
-  } else if (!p.running) $('memWhen').textContent = '还没有测量结果，点开后按“重新测量”';
+  } else if (!p.running) $('memWhen').textContent = L('还没有测量结果，点开后按“重新测量”', 'No results yet; open this and press “Measure again”');
   if (p.running) setTimeout(loadMem, 2000);
 }
 $('memRun').onclick = async () => {
@@ -799,18 +860,18 @@ loadMem();
 // ---- 并发访存（MLP）图 --------------------------------------------------------
 let MLP = null;
 const MLPS = [['P','random','--p',''],['P','paged','--p','5 4'],['E-high','random','--e',''],['E-high','paged','--e','5 4'],['E-low','random','--idle',''],['E-low','paged','--idle','5 4']];
-const MLPN = {'P': 'P 核', 'E-high': 'E 核高频', 'E-low': 'E 核后台'};
+const MLPN = {'P': L('P 核', 'P core'), 'E-high': L('E 核高频', 'E core, high clock'), 'E-low': L('E 核后台', 'E core, background')};
 function drawMlp(d){
   const R = d.rows || [], ks = [...new Set(R.map(r => r.chains))].sort((a, b) => a - b);
-  if (!ks.length){ $('mlpChart').innerHTML = '<text class="ax" x="20" y="30">还没有结果：cd bench && clang -O3 -o mlp mlp.c && ./mlp > mlp.json</text>'; return; }
+  if (!ks.length){ $('mlpChart').innerHTML = `<text class="ax" x="20" y="30">${L('还没有结果：', 'No results yet: ')}cd bench &amp;&amp; clang -O3 -o mlp mlp.c &amp;&amp; ./mlp &gt; mlp.json</text>`; return; }
   const X0 = 64, X1 = 1010, Y0 = 16, Y1 = 310, lo = Math.log2(ks[0]), hi = Math.log2(ks[ks.length - 1]);
   const raw = Math.max(...R.map(r => r.maccess_s)), step = [20, 50, 100].find(s => raw / s <= 6) || 100, ymax = Math.ceil(raw / step) * step;
   const x = k => X0 + (Math.log2(k) - lo) / (hi - lo) * (X1 - X0), y = v => Y1 - v / ymax * (Y1 - Y0);
   let h = '';
   for (let v = 0; v <= ymax; v += step) h += `<path class="grid" d="M${X0} ${y(v)}H${X1}"/><text class="ax" x="${X0 - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  h += `<text class="ax" x="${X0 + 6}" y="${Y0 + 10}">每秒完成的访存，百万次</text>`;
+  h += `<text class="ax" x="${X0 + 6}" y="${Y0 + 10}">${L('每秒完成的访存，百万次', 'Memory accesses completed per second, millions')}</text>`;
   for (const k of ks) h += `<text class="ax" x="${x(k)}" y="${Y1 + 18}" text-anchor="middle">${k}</text>`;
-  h += `<text class="ax" x="${(X0 + X1) / 2}" y="${Y1 + 38}" text-anchor="middle">同时追的独立指针链条数 K</text>`;
+  h += `<text class="ax" x="${(X0 + X1) / 2}" y="${Y1 + 38}" text-anchor="middle">${L('同时追的独立指针链条数 K', 'Independent pointer chains followed at once, K')}</text>`;
   for (const [cl, mode, c, dash] of MLPS){
     const pts = R.filter(r => r.cluster === cl && r.mode === mode).sort((a, b) => a.chains - b.chains);
     if (!pts.length) continue;
@@ -833,11 +894,11 @@ function mlpHover(ev){
     const r = V.R.find(r => r.cluster === cl && r.mode === mode && r.chains === k), one = V.R.find(r => r.cluster === cl && r.mode === mode && r.chains === 1);
     if (!r || !one) continue;
     // 在途的 miss 数 = 吞吐 × 单链延时，也就是比单链快了多少倍
-    rows += `<dt><svg width="22" height="8" style="vertical-align:middle;margin-right:5px"><path d="M0 4H22" stroke="var(${c})" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/></svg>${MLPN[cl]}，${mode === 'random' ? '全随机' : '页内随机'}</dt>` +
-      `<dd class="num">${r.maccess_s.toFixed(0)} 百万次/秒 · 约 ${(one.ns_per_access / r.ns_per_access).toFixed(1)} 个在途 · ${r.ghz.toFixed(2)} GHz</dd>`;
+    rows += `<dt><svg width="22" height="8" style="vertical-align:middle;margin-right:5px"><path d="M0 4H22" stroke="var(${c})" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/></svg>${MLPN[cl]}${L('，', ', ')}${mode === 'random' ? L('全随机', 'fully random') : L('页内随机', 'random within a page')}</dt>` +
+      `<dd class="num">${L(`${r.maccess_s.toFixed(0)} 百万次/秒 · 约 ${(one.ns_per_access / r.ns_per_access).toFixed(1)} 个在途`, `${r.maccess_s.toFixed(0)} M/s · ≈ ${(one.ns_per_access / r.ns_per_access).toFixed(1)} in flight`)} · ${r.ghz.toFixed(2)} GHz</dd>`;
   }
   tip.className = 'wide';
-  tip.innerHTML = `<h4>${k} 条链</h4><dl>${rows}</dl>`;
+  tip.innerHTML = `<h4>${L(`${k} 条链`, `${k} chain${k === 1 ? '' : 's'}`)}</h4><dl>${rows}</dl>`;
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
@@ -850,7 +911,7 @@ async function loadMlp(){
   try { const r = await fetch('/api/mlp'); if (r.ok){ drawMlp(await r.json()); return; } } catch (e) {}
   // 服务是在加这个接口之前启动的（重启会清掉攒下的历史，所以不强求）：退而从内存基准的结果文件里读同一份数据
   try { const m = (await (await fetch('/api/membench')).json()).result; if (m && m.mlp){ drawMlp(m.mlp); return; } } catch (e) {}
-  $('mlpChart').innerHTML = '<text class="ax" x="20" y="30">读不到数据：重启 python3 server.py 后这张图才会出现</text>';
+  $('mlpChart').innerHTML = `<text class="ax" x="20" y="30">${L('读不到数据：重启 python3 server.py 后这张图才会出现', 'No data: restart python3 server.py for this chart to appear')}</text>`;
 }
 loadMlp();
 
@@ -862,10 +923,11 @@ function showTip(name, x, y){
   const i = a.info || {};
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
   tip.className = '';
-  tip.innerHTML = `<h4>${esc(a.name)}</h4>
-    <div class="tp">${a.system ? '系统账户进程' : a.visible ? '用户可见 App' : '当前用户后台进程'}${a.proc_name && a.proc_name !== a.name ? ' · 进程名 ' + esc(a.proc_name) : ''}${!a.system && a.nproc > 1 ? ' · ' + a.nproc + ' 个进程合并显示' : ''}</div>
-    <p>${i.what ? esc(i.what) : '还没有查到说明，稍等几秒再看'}</p>
-    <dl>${row('类别', i.category)}${row('版权方', i.vendor)}${row('包标识', i.bundle_id)}${row('位置', i.path)}${row('说明来源', i.source)}</dl>`;
+  const what = LANG === 'en' && i.what_en ? i.what_en : i.what, src = LANG === 'en' && i.source_en ? i.source_en : i.source;
+  tip.innerHTML = `<h4>${esc(dn(a.name))}</h4>
+    <div class="tp">${a.system ? L('系统账户进程', 'System account process') : a.visible ? L('用户可见 App', 'App you can see') : L('当前用户后台进程', 'Background process of the current user')}${a.proc_name && a.proc_name !== a.name ? L(' · 进程名 ', ' · process name ') + esc(a.proc_name) : ''}${!a.system && a.nproc > 1 ? L(' · ' + a.nproc + ' 个进程合并显示', ' · ' + a.nproc + ' processes shown together') : ''}</div>
+    <p>${what ? esc(what) : L('还没有查到说明，稍等几秒再看', 'No description yet; check back in a few seconds')}</p>
+    <dl>${row(L('类别', 'Category'), LANG === 'en' && i.category_en ? i.category_en : i.category)}${row(L('版权方', 'Copyright'), i.vendor)}${row(L('包标识', 'Bundle ID'), i.bundle_id)}${row(L('位置', 'Location'), i.path)}${row(L('说明来源', 'Description from'), src)}</dl>`;
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.min(x + 16, window.innerWidth - r.width - 12) + 'px';
@@ -930,8 +992,35 @@ const HELP = {
   wake: ['空闲唤醒/秒', () => `<p>这个 App 每秒把芯片从空闲状态叫醒多少次，是 ${secs()} 秒窗口里的平均值。按应用组（coalition）的 platform_idle_wakeups 记，系统进程也有，不需要 root。</p><p>为什么只看这一种：芯片空着时会进入低功耗状态，每被叫醒一次都要付上电、恢复时钟和重新入睡的开销。核本来就在忙时的唤醒几乎不额外花电，所以耗电看空闲唤醒。悬停数值能看到全部唤醒次数和估算落在 P 核上的次数。</p>`],
   why: ['依据', '这一行为什么得到这个判定，带上当时的具体数值。'],
 };
+// 英文界面用的表头说明，键和上面一一对应
+const HELP_EN = {
+  app: ['App', 'Each row is one app: macOS groups an app with its helpers and WebKit / XPC child processes (a “coalition”), and the table sorts by the app\'s total, matching Overview. Rows with ▸ can be expanded to see their child processes; single-process apps don\'t show a process count. Name colors: blue is an app with a Dock icon, gray is a background or menu bar process of the current user, green is a system service. Hover an app name to see what it is.'],
+  verdict: ['Verdict', () => '<p>Hover the verdict on each row to see why it got that verdict, with the numbers at the time. The rules below are checked from top to bottom and the first match wins. All thresholds live in <code>classify.py</code> and can be changed.</p><ul>' +
+    verdicts.map(v => `<li><span class="chip" style="background:var(${TONE[v[1]] || '--idle'})">${esc(v[3] || v[0])}</span>${esc(v[4] || v[2])}</li>`).join('') + '</ul>'],
+  cpu: ['CPU', () => `<p>CPU time the app used during this sampling window (${secs()} s), divided by the window length: an average, so bursts shorter than the window get smoothed out. 100% means one core fully busy, so multithreaded apps can go above 100%. In the bar, orange is time on P cores and cyan is time on E cores.</p>`],
+  gpu: ['GPU', '<p>Share of GPU time spent on this app (including its helpers), averaged over the last sampling period. From the GPU time the kernel keeps per app group (coalition); no root needed.</p><p>It\'s “time the GPU spent working for it”, not power: the same work takes longer at a low GPU clock. Several apps can add up to more than the GPU\'s busy share, because the GPU can work for several apps at once.</p>'],
+  power: ['Power', '<p>The app\'s average power over the last sampling period = its CPU part (incl. ANE) + its GPU part. The percentage is its share of total power (PSTR) over the same period.</p><p>The measured power of four rails (P cores, which the ANE shares; E cores; CPU cache; GPU) first has its “baseline” removed: the power each cluster draws even with nothing to do, which quitting an app can\'t save. The rest is shared out by the chip\'s energy model: <b>CPU</b> (P, E and cache together) and <b>GPU</b> each go by this app group\'s model energy ÷ the model energy of all app groups. An app group is a kernel “resource coalition”: an app and its helpers count as one, system processes included, no root needed. The model can tell P from E cores and high from low clocks, so it\'s used only for the proportions; the watts come from measurement. So this number is roughly “how much quitting it would save”.</p><p>The baseline comes from the per-minute log when possible: the median power of each cluster\'s quietest 10% of minutes over the last 7 days, refreshed hourly. With less than a day of log it uses the lowest 5% of readings from the last 30 minutes. Idle clusters mostly power off, so the baseline is usually tiny. The table also lists the most power-hungry system processes (marked as system). Below the table you\'ll find the baseline, system processes and all apps, which add up to the measured total of the four rails.</p><p>The screen, memory, SSD and wireless can\'t be split per app and aren\'t included, so all apps together add up to much less than the whole Mac. Hover the number to see the CPU and GPU parts, plus the CPU energy the kernel\'s model assigns it for comparison (the kernel\'s recount accounting, not a measurement).</p>'],
+  ane: ['ANE', '<p>Energy this app group spent on the Neural Engine (ANE), from the kernel\'s coalition accounting. It\'s a model value.</p><p>The ANE has no power rail of its own; it shares one with the P cores (PP0b). Running the same Core ML model on the ANE instead of the GPU raises that rail by about 6 W while the P cores get only 0.3 cores busier. So the “Power” column already includes the ANE share by model proportion (hover to see how much); this column is just for comparison.</p>'],
+  energy: ['Energy', () => `<p>The app's power in each sampling period × the period length, added up since ${(lastSnap && lastSnap.power_split) ? new Date(lastSnap.power_split.energy_since * 1000).toLocaleString(LOC, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : 'the dashboard started'} (when the dashboard started, or when the app first appeared). Resets when the dashboard restarts.</p><p>For reference: this MacBook Air's battery holds about 54 Wh when full.</p>`],
+  spark: ['Trend', () => `<p>CPU use over the last 60 samples, one point every ${secs()} s, ${Math.round(secs())} minutes in all. The vertical scale goes to at least 100% and grows when needed.</p>`],
+  ipcp: ['IPC P', () => `Instructions retired per clock cycle on P cores = instructions on P cores ÷ cycles on P cores. ${chipNum('ipcWidth', 'P') ? `This chip's P cores can do at most ${chipNum('ipcWidth', 'P')} per cycle. ` : ''}“–” means it never ran on a P core in this window.`],
+  ipce: ['IPC E', () => `Instructions retired per clock cycle on E cores. ${chipNum('ipcWidth', 'E') ? `This chip's E cores can do at most ${chipNum('ipcWidth', 'E')} per cycle, so` : 'E cores are narrower than P cores, so'} it can't be compared directly with IPC P.`],
+  ghz: ['Effective GHz', () => {
+    const hw = (lastSnap || {}).hw || {}, pm = hw.freq_p_mhz, em = hw.freq_e_mhz;
+    const pMax = pm ? pm[pm.length - 1] / 1000 : null, eMin = em ? em[0] / 1000 : null;
+    const eg = pMax && eMin ? `For example, 80% of the time on an E core at ${eMin.toFixed(1)} GHz and 20% on a P core at ${pMax.toFixed(1)} GHz gives about ${(0.8 * eMin + 0.2 * pMax).toFixed(1)}.` : '';
+    const read = pMax && eMin ? `Close to ${pMax.toFixed(1)} means it mostly runs on full-speed P cores; close to ${eMin.toFixed(1)} means it's been put on slow E cores.` : '';
+    return `<p>The average core clock while this app was running = cycles ÷ CPU time used.</p><p>P and E cores are counted together, weighted by time on each. ${eg}</p><p>Put simply: it shows how fast a clock the system gives this app. ${read} It says nothing about how well the app is written; it's the result of scheduling and clock control.</p><p>Clocks are set per cluster: all cores in a cluster share one clock and voltage. So several apps on E cores showing the same number is normal; that's the E cluster's current step${eMin ? `, the lowest being ${eMin.toFixed(2)}` : ''}.</p><p>Light work staying on E cores is also normal: an idle P cluster powers off entirely, and waking it costs latency and leakage, so the scheduler only does it when a thread's QoS is high enough or the E cores can't keep up.</p>`;
+  }],
+  ipc: ['IPC', '<p>Instructions per clock cycle (instructions ÷ cycles), P and E cores combined; hover for each separately.</p><p>Apps of the current user use per-process counters; system processes are read per app group (coalition), no root needed.</p><p>IPC can\'t be compared across clusters: the same code usually gets 1–3× higher IPC on a P core than on an E core.</p>'],
+  disk: ['Disk', '<p>How much the app reads and writes to disk per second (MB/s); hover for read and write separately. Counted per app group (coalition), including processes in the group that already exited; system processes too.</p>'],
+  mem: ['Memory', 'Physical memory used by all of the app\'s processes (phys_footprint), the same measure as the Memory column in Activity Monitor. Includes compressed memory; excludes system libraries shared with other processes.'],
+  wait: ['Wait', () => `<p>Share of time the app's threads were ready to run but hadn't been given a core yet = (runnable time − time on a core) ÷ runnable time.</p><p>It only counts “wanted to run but had to wait”, not time spent sleeping or waiting for the network, disk or a lock.</p><p>Apps with very low CPU use often show a high number here: each time they wake they run only briefly, so the small delay before getting a core is a big share. Read it together with CPU: high CPU and high wait together means there aren't enough cores.</p><p>If almost every app shows 90% or more, the problem is the whole Mac: either far more threads want to run than there are cores (the load average from <code>uptime</code> in Terminal is far above ${((lastSnap || {}).hw || {}).n_cpu || 'the core count'}), or the system has turned off the P cluster, in which case a notice appears above the table.</p>`],
+  wake: ['Idle wake-ups/s', () => `<p>How many times per second this app wakes the chip from idle, averaged over the ${secs()}-second window. Counted per app group (coalition) as platform_idle_wakeups; system processes too, no root needed.</p><p>Why only this kind: an idle chip drops into a low-power state, and every wake-up costs powering up, restoring clocks and going back to sleep. Wake-ups while a core is already busy cost almost nothing extra, so idle wake-ups are what matter for battery. Hover the value for all wake-ups and the estimated number on P cores.</p>`],
+  why: ['Reason', 'Why this row got its verdict, with the numbers at the time.'],
+};
 function showHelp(th){
-  const h = HELP[th.dataset.help], tip = $('tip');
+  const h = (LANG === 'en' ? HELP_EN : HELP)[th.dataset.help], tip = $('tip');
   if (!h) return;
   const body = typeof h[1] === 'function' ? h[1]() : (h[1].startsWith('<') ? h[1] : '<p>' + h[1] + '</p>');
   tip.className = 'wide';
@@ -952,7 +1041,7 @@ function showHelp(th){
     try {
       const d = await (await fetch('/api/interval?s=' + sel.value)).json();
       cfgInterval = d.interval; period = Math.max(1000, Math.min(5000, d.interval * 1000));
-      $('status').textContent = `已改成每 ${d.interval} 秒采样，${d.interval} 秒内出第一份`;
+      $('status').textContent = L(`已改成每 ${d.interval} 秒采样，${d.interval} 秒内出第一份`, `Now sampling every ${d.interval} s; first result within ${d.interval} s`);
     } catch (e) {}
   });
 })();
@@ -989,15 +1078,15 @@ document.querySelectorAll('#appTable th[data-help]').forEach(th => {
 const TH = {rows: [], cols: {}, levels: [], events: [], win: 3600, interval: 5, hw: {}, detail: null, error: null, view: null};
 const LVC = ['--cpu', '--sched', '--stall', '--mem', '--mem'];     // 各等级的颜色：Nominal、Moderate、Heavy、Trapping、Sleeping
 // 时间窗超过 6 小时（24 小时、7 天）时前面带上日期
-const hm = (ts, sec, noDate) => (!noDate && typeof PW !== 'undefined' && PW.win > 21600 ? new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ' : '') +
-  new Date(ts * 1000).toLocaleTimeString('zh-CN', {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
-const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || '未知'}</span>`;
-const span = s => s < 90 ? Math.round(s) + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时';
+const hm = (ts, sec, noDate) => (!noDate && typeof PW !== 'undefined' && PW.win > 21600 ? new Date(ts * 1000).toLocaleDateString(LOC, {month: 'numeric', day: 'numeric'}) + ' ' : '') +
+  new Date(ts * 1000).toLocaleTimeString(LOC, {hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
+const lvChip = l => `<span class="lv" style="background:var(${LVC[l] || '--idle'})">${TH.levels[l] || L('未知', 'unknown')}</span>`;
+const span = s => s < 90 ? Math.round(s) + L(' 秒', ' s') : s < 5400 ? Math.round(s / 60) + L(' 分钟', ' min') : (s / 3600).toFixed(1) + L(' 小时', ' h');
 
 // 曲线的横轴刻度：最多 8 个，按本地时间对齐。半天以内的刻度写时刻，正好落在零点的写日期；7 天的一天一个，写日期
 function axisX(B, x, bottom){
   const tick = [60, 120, 300, 600, 1800, 3600, 7200, 10800, 21600, 43200, 86400].find(s => (B.t1 - B.t0) / s <= 8) || 86400;
-  const tz = new Date().getTimezoneOffset() * 60, md = t => new Date(t * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'});
+  const tz = new Date().getTimezoneOffset() * 60, md = t => new Date(t * 1000).toLocaleDateString(LOC, {month: 'numeric', day: 'numeric'});
   let g = '';
   for (let t = Math.ceil((B.t0 - tz) / tick) * tick + tz; t <= B.t1; t += tick){
     const lab = tick >= 86400 || (tick >= 3600 && (t - tz) % 86400 === 0) ? md(t) : hm(t, 0, true);
@@ -1010,7 +1099,7 @@ function noData(B, x, y0, y1){
   if (B.first <= B.t0 + (B.t1 - B.t0) / 200) return '';
   const a = x(B.t0), b = x(Math.min(B.first, B.t1));
   return `<rect x="${a}" y="${y0}" width="${b - a}" height="${y1 - y0}" fill="var(--line)" opacity=".45"/>` +
-    (b - a > 90 ? `<text class="ax" x="${(a + b) / 2}" y="${(y0 + y1) / 2 + 4}" text-anchor="middle">还没有记录</text>` : '');
+    (b - a > 90 ? `<text class="ax" x="${(a + b) / 2}" y="${(y0 + y1) / 2 + 4}" text-anchor="middle">${L('还没有记录', 'No records yet')}</text>` : '');
 }
 
 // 把所选时间段压到最多 600 个点：数值取平均，等级取这一格里最高的，免得短暂的升级被平均掉
@@ -1035,12 +1124,12 @@ function thBuckets(){
 }
 
 function thDraw(){
-  const svg = $('thChart'), W = Math.max(640, svg.clientWidth || 900), L = 40, R = 10, pw = W - L - R;
-  const B = thBuckets(), x = t => L + (t - B.t0) / (B.t1 - B.t0) * pw;
+  const svg = $('thChart'), W = Math.max(640, svg.clientWidth || 900), PLX = 40, R = 10, pw = W - PLX - R;
+  const B = thBuckets(), x = t => PLX + (t - B.t0) / (B.t1 - B.t0) * pw;
   const panels = [
     // 功率和“用到的最高档”不画成曲线（太乱），鼠标移上去的浮窗和下面的表里还有
-    {title: '频率 GHz', h: 84, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_ghz', '--p', 'P 簇平均'], ['e_ghz', '--e', 'E 簇平均']]},
-    {title: '温度 ℃', h: 84, min: 20, lines: [['t_p', '--p', 'P 核最高'], ['t_e', '--e', 'E 核最高'], ['t_gpu', '--mem', 'GPU'], ['t_ane', '--ane', 'ANE'], ['t_skin', '--mem', 'TVS0/1（机身表面估算）'], ['t_batt', '--idle', '电池']]},
+    {title: L('频率 GHz', 'Clock GHz'), h: 84, max: Math.ceil(TH.hw.p_max_ghz || 5), lines: [['p_ghz', '--p', L('P 簇平均', 'P cluster avg')], ['e_ghz', '--e', L('E 簇平均', 'E cluster avg')]]},
+    {title: L('温度 ℃', 'Temp ℃'), h: 84, min: 20, lines: [['t_p', '--p', L('P 核最高', 'P core max')], ['t_e', '--e', L('E 核最高', 'E core max')], ['t_gpu', '--mem', 'GPU'], ['t_ane', '--ane', 'ANE'], ['t_skin', '--mem', L('TVS0/1（机身表面估算）', 'TVS0/1 (case surface est.)')], ['t_batt', '--idle', L('电池', 'Battery')]]},
   ];
   let y = 16, g = '', bands = '';
   const top = y;
@@ -1048,13 +1137,13 @@ function thDraw(){
     const vals = B.pts.flatMap(b => b ? p.lines.map(l => b[l[0]]).filter(v => v != null) : []);
     const lo = p.min ?? 0, raw = p.max || Math.max(1, ...vals), step = [1, 2, 5, 10, 20, 50].find(s => raw / s <= 5) || 50, hi = Math.ceil(raw / step) * step;
     const y0 = y + 20, yy = v => y0 + p.h - (v - lo) / (hi - lo) * p.h;
-    g += `<text x="${L}" y="${y + 11}" class="lg" style="font-weight:600">${p.title}</text>`;
-    let lx = L + 62;
+    g += `<text x="${PLX}" y="${y + 11}" class="lg" style="font-weight:600">${p.title}</text>`;
+    let lx = PLX + 62;
     for (const [k, col, name, dash] of p.lines){
       g += `<line x1="${lx}" x2="${lx + 16}" y1="${y + 7}" y2="${y + 7}" stroke="var(${col})" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ''}/><text x="${lx + 20}" y="${y + 11}" class="lg ax">${name}</text>`;
-      lx += 30 + name.length * 11.5;
+      lx += 30 + name.length * (LANG === 'en' ? 6.4 : 11.5);     // 图例按字数估宽度：英文字母比汉字窄
     }
-    for (let v = lo; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
+    for (let v = lo; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${PLX}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${PLX - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
     for (const [k, col, name, dash] of p.lines){
       let d = '', pen = false;
       for (const b of B.pts){          // 没有数据的格子断开，不连成一条斜线
@@ -1073,7 +1162,7 @@ function thDraw(){
     let j = i + 1;
     while (j < B.n && (B.pts[j] ? B.pts[j].level : null) === lv) j++;
     if (lv != null){
-      const bx = L + i * pw / B.n, bw = (j - i) * pw / B.n;
+      const bx = PLX + i * pw / B.n, bw = (j - i) * pw / B.n;
       bands += `<rect x="${bx}" y="${top - 12}" width="${bw}" height="7" fill="var(${LVC[lv]})"/>`;
       if (lv > 0) bands += `<rect x="${bx}" y="${top - 5}" width="${bw}" height="${bottom - top + 5}" fill="var(${LVC[lv]})" opacity="${lv > 1 ? .2 : .13}"/>`;
     }
@@ -1083,14 +1172,14 @@ function thDraw(){
   svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
   svg.style.height = (bottom + 22) + 'px';
   svg.innerHTML = bands + g + `<line id="thCur" class="guide" y1="${top - 12}" y2="${bottom}" style="display:none"/>`;
-  TH.view = {B, L, pw, W};
+  TH.view = {B, L: PLX, pw, W};
 }
 
 // 电量和续航：剩余能量（电池管理芯片报的 mAh × 电压）除以最近 15 分钟的平均整机功率（1 分钟太跳）。
 // 整机功率用 PSTR，和功耗分解同一个数
 // 整机功率卡片和电量估算直接用功耗分解那份数据：它每秒读一次 PSTR、5 秒一平均；
 // 散热这边每 5 秒只读一个瞬时值，负载一阵一阵时两边会差好几瓦
-const WINLAB = {900: '15 分钟', 3600: '1 小时', 21600: '6 小时', 86400: '24 小时', 604800: '7 天'};
+const WINLAB = {900: L('15 分钟', '15 min'), 3600: L('1 小时', '1 hour'), 21600: L('6 小时', '6 hours'), 86400: L('24 小时', '24 hours'), 604800: L('7 天', '7 days')};
 // ---- 每分钟日志（最近 7 天）和内存里的 5 秒点合成一份数据 ----
 // 5 秒点只在内存里（看板这次启动以来、最多 6 小时）；更早的、以及 24 小时 / 7 天，都用每分钟日志（/api/minutes）。
 // 两份是同一个数的不同精度：日志的每一行就是那一分钟里 5 秒点的平均，末尾一列是这一分钟醒着的秒数（权重）
@@ -1108,11 +1197,16 @@ async function minTick(){
 }
 // 底数从哪来（apppower.py 的 floor_src）
 function floorSrcText(src){
-  return {log: '按最近 7 天日志里真正空闲的分钟实测',
+  return (LANG === 'en' ? {log: 'measured from truly idle minutes in the last 7 days of logs',
+          recent: 'measured from recent idle samples (smooths out automatically as more log builds up)',
+          mixed: 'some rails measured from recent idle samples; the rest lack idle samples and use the chip\'s calibrated starting value for now',
+          default: 'not enough idle samples yet, so the chip\'s calibrated idle starting value is used (updates automatically once there\'s enough idle time)',
+          zero: 'no idle samples yet and no default baseline for this chip, so 0 for now'}
+    : {log: '按最近 7 天日志里真正空闲的分钟实测',
           recent: '按近期空闲样本实测（累计够更多日志后自动平滑更新）',
           mixed: '部分电源轨用近期空闲实测，其余空闲样本不足、暂用芯片标定初始值',
           default: '空闲样本不足，暂用芯片标定的空闲初始值（累计到足够空闲后自动动态更新）',
-          zero: '暂无空闲样本且未配置芯片默认底数，暂按 0 算'}[src] || '还没算出来';
+          zero: '暂无空闲样本且未配置芯片默认底数，暂按 0 算'})[src] || L('还没算出来', 'not computed yet');
 }
 // 时间窗里实际有数据的时长（从最早一行数据算起，不扣睡眠），不到时间窗一半时在页头提示
 function winNote(){
@@ -1123,10 +1217,10 @@ function winNote(){
   if (rs.length){
     const end = rs[rs.length - 1].r[0], first = rs[0].r[0] - rs[0].w;
     const have = end - Math.max(first, end - PW.win);
-    if (have < PW.win / 2) msg = '数据只有 ' + (have >= 3600 ? (have / 3600).toFixed(1) + ' 小时' : Math.max(1, Math.round(have / 60)) + ' 分钟');
+    if (have < PW.win / 2) msg = L('数据只有 ', 'Only ') + (have >= 3600 ? (have / 3600).toFixed(1) + L(' 小时', ' h') : Math.max(1, Math.round(have / 60)) + L(' 分钟', ' min')) + L('', ' of data');
   }
   el.textContent = msg; el.style.display = msg ? '' : 'none';
-  el.title = msg ? '看板的每分钟日志从这时才开始有（或是更早的已超过 7 天），所以这个时间窗里的统计和曲线只覆盖这一段' : '';
+  el.title = msg ? L('看板的每分钟日志从这时才开始有（或是更早的已超过 7 天），所以这个时间窗里的统计和曲线只覆盖这一段', "The dashboard's per-minute log only starts here (or older data is past 7 days), so the stats and charts for this range only cover this part") : '';
 }
 // 统计用（平均功率、醒着时长、用电量、三段的 Wh）：只用一份按分钟的序列——日志里已经写下的每一分钟，
 // 加上最后一行日志之后、还没满一分钟的 5 秒点合成的一行。这样不管看板重启没有，同一个时间窗算出来的数都一样
@@ -1193,23 +1287,24 @@ function pwOverview(){
   $('ovAvg').textContent = avgW.toFixed(1) + ' W';
   $('ovEnergy').textContent = `${span(awake)} / ${(avgW * awake / 3600).toFixed(1)} Wh`;
 }
+// 电量和还能用多久：pct 电量，ac 接电源时的状态（正在充电 / 接着电源），left 按最近 15 分钟功率算的剩余时间，text 是整句（放进悬停提示）
 function thBattery(c, last){
   const b = TH.battery;
-  if (!b || b.percent == null) return '';
-  let s = `<br>电量 ${b.percent}%`;
-  if (b.external) return s + (b.charging ? '，正在充电' : '，接着电源');
+  if (!b || b.percent == null) return null;
+  const out = {pct: b.percent, ac: null, left: null, text: L(`电量 ${b.percent}%`, `Battery ${b.percent}%`)};
+  if (b.external){ out.ac = b.charging ? L('正在充电', 'charging') : L('接着电源', 'on power'); out.text += L('，', ', ') + out.ac; return out; }
   const rs = TH.rows.filter(r => r[0] > last[0] - 900 && r[c.w_sys] > 0), w = pwRecent(900) ?? rs.reduce((a, r) => a + r[c.w_sys], 0) / (rs.length || 1);
-  const hm2 = m => m >= 60 ? `${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分` : `${Math.round(m)} 分`;
-  if (b.wh && w > 0.5) s += `，照最近 15 分钟的 ${w.toFixed(1)} W 还能用约 ${hm2(60 * b.wh / w)}`;
+  const hm2 = m => m >= 60 ? L(`${Math.floor(m / 60)} 小时 ${Math.round(m % 60)} 分`, `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`) : L(`${Math.round(m)} 分`, `${Math.round(m)} min`);
+  if (b.wh && w > 0.5){ out.left = hm2(60 * b.wh / w); out.text += L(`，照最近 15 分钟的 ${w.toFixed(1)} W 还能用约 ${out.left}`, `; at the last 15 minutes' ${w.toFixed(1)} W, about ${out.left} left`); }
   const w1 = pwRecent(60);
-  if (b.wh && w1 > 0.5) s += `；照最近 1 分钟的 ${w1.toFixed(1)} W 约 ${hm2(60 * b.wh / w1)}`;
-  if (b.os_minutes) s += `（系统估计 ${hm2(b.os_minutes)}）`;
-  return s;
+  if (b.wh && w1 > 0.5) out.text += L(`；照最近 1 分钟的 ${w1.toFixed(1)} W 约 ${hm2(60 * b.wh / w1)}`, `; at the last minute's ${w1.toFixed(1)} W, about ${hm2(60 * b.wh / w1)}`);
+  if (b.os_minutes) out.text += L(`（系统估计 ${hm2(b.os_minutes)}）`, ` (macOS estimates ${hm2(b.os_minutes)})`);
+  return out;
 }
 
 function thSummary(){
   const c = TH.cols, last = TH.rows[TH.rows.length - 1];
-  if (TH.error && !last){ $('thTiles').innerHTML = `<div class="tile"><b>不可用</b><span>${esc(TH.error)}</span></div>`; return; }
+  if (TH.error && !last){ $('thTiles').innerHTML = `<div class="tile"><b>${L('不可用', 'Unavailable')}</b><span>${esc(TH.error)}</span></div>`; return; }
   if (!last) return;
   // 和功耗分解一样取最近 30 秒：数值取平均，“用到的最高档”取最大，热压力等级取当前
   const recent = TH.rows.filter(r => r[0] > last[0] - 30);
@@ -1218,27 +1313,26 @@ function thSummary(){
   const v = k => k === 'level' ? last[c[k]] : (k === 'p_cap' || k === 'e_cap') ? mx(k) : avg(k), tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
   const since = TH.events.length ? TH.events[TH.events.length - 1].ts : null;
   $('thTiles').innerHTML =
-    tile(v('level') == null ? '–' : lvChip(v('level')), '热压力等级' + (since && since > TH.rows[0][0] ? `，已持续 ${span(last[0] - since)}` : '')) +
-    tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', `P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`) +
-    tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', `E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`) +
-    tile(f(v('t_skin'), 1) + ' ℃', 'TVS0/1（机身表面估算）');
+    tile(v('level') == null ? '–' : lvChip(v('level')), L('热压力等级', 'Thermal pressure') + (since && since > TH.rows[0][0] ? L(`，已持续 ${span(last[0] - since)}`, `, for ${span(last[0] - since)}`) : '')) +
+    tile(f(v('p_ghz'), 2) + ' <small class="dim">/ ' + f(v('p_cap'), 2) + '</small>', L(`P 簇频率 GHz：平均 / 用到的最高档（硬件上限 ${f(TH.hw.p_max_ghz, 2)}）`, `P-cluster clock GHz: average / highest step used (hardware max ${f(TH.hw.p_max_ghz, 2)})`)) +
+    tile(f(v('e_ghz'), 2) + ' <small class="dim">/ ' + f(v('e_cap'), 2) + '</small>', L(`E 簇频率 GHz（硬件上限 ${f(TH.hw.e_max_ghz, 2)}）`, `E-cluster clock GHz (hardware max ${f(TH.hw.e_max_ghz, 2)})`)) +
+    tile(f(v('t_skin'), 1) + ' ℃', L('TVS0/1（机身表面估算）', 'TVS0/1 (case surface estimate)'));
   // 功耗、续航放在最上面 Overview 的“功耗 · 温度 · 续航”卡片里；平均功率由 pwOverview() 按页面顶部的时间窗算
   $('ovPower').innerHTML = f(pwRecent(30) ?? v('w_sys'), 1) + ' W';
   $('hdrPwV').textContent = $('ovPower').textContent;
   // 卡片窄，这一格只放“电量 · 还能用多久”，整句（用的功率、系统自己的估计）放到悬停提示里
-  const bFull = thBattery(c, last).replace(/^<br>/, '').replace(/^电量 /, ''), bEl = $('ovBatt');
-  const bm = bFull.match(/^(\d+%)/), bLeft = bFull.match(/还能用约 ([^（，；]+)/), bAc = bFull.match(/正在充电|接着电源/);
-  bEl.textContent = !bm ? '–' : bAc ? bAc[0] + '，不耗电池' : bLeft ? '约 ' + bLeft[1] : '–';
-  bEl.title = bFull;
-  if (bm){
-    const pctN = parseInt(bm[1]), bb = $('battBar').firstChild;
+  const bt = thBattery(c, last), bEl = $('ovBatt');
+  bEl.textContent = !bt ? '–' : bt.ac ? bt.ac + L('，不耗电池', ', battery idle') : bt.left ? L('约 ', 'about ') + bt.left : '–';
+  bEl.title = bt ? bt.text : '';
+  if (bt){
+    const pctN = bt.pct, bb = $('battBar').firstChild;
     bb.style.width = pctN + '%';
     bb.style.background = pctN <= 20 ? 'var(--bad)' : pctN <= 40 ? 'var(--warn)' : 'var(--ok)';
     const wh = TH.battery && TH.battery.wh;
-    $('battPct').textContent = '电池 ' + bm[1] + (wh ? ` · 剩 ${wh.toFixed(1)} Wh` : '') + (bAc ? '，' + bAc[0] : '');
+    $('battPct').textContent = L('电池 ', 'Battery ') + pctN + '%' + (wh ? L(` · 剩 ${wh.toFixed(1)} Wh`, ` · ${wh.toFixed(1)} Wh left`) : '') + (bt.ac ? L('，', ', ') + bt.ac : '');
     $('battLeft').textContent = '';
   }
-  $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">已持续 ${span(last[0] - since)}</span>` : '');
+  $('ovLevel').innerHTML = v('level') == null ? '–' : lvChip(v('level')) + (since && since > TH.rows[0][0] ? ` <span class="dim">${L('已持续 ', 'for ')}${span(last[0] - since)}</span>` : '');
   $('ovSkin').innerHTML = f(v('t_skin'), 1) + ' ℃';
   const tt = k => v(k) == null ? '–' : f(v(k), 1);
   $('ovTcg').textContent = tt('t_p') + ' / ' + tt('t_gpu') + ' ℃';
@@ -1248,8 +1342,8 @@ function thSummary(){
   // 没插东西时 SMC 读数是 0 或不报，都显示 0 W
   $('ovUsb').textContent = !usb || usb < 0.005 ? '0 W' : usb.toFixed(2) + ' W';
   const B = TH.battery || {};
-  $('ovHealth').textContent = B.health == null ? '–' : `${B.health}% / ${B.cycles ?? '–'} 次`;
-  $('ovHealth').title = B.full_mah && B.design_mah ? `满充容量 ${B.full_mah} mAh，设计容量 ${B.design_mah} mAh（${(100 * B.full_mah / B.design_mah).toFixed(1)}%）` + (B.cycles_design ? `；设计循环寿命 ${B.cycles_design} 次` : '') : '';
+  $('ovHealth').textContent = B.health == null ? '–' : `${B.health}% / ${B.cycles ?? '–'}${L(' 次', '')}`;
+  $('ovHealth').title = B.full_mah && B.design_mah ? L(`满充容量 ${B.full_mah} mAh，设计容量 ${B.design_mah} mAh（${(100 * B.full_mah / B.design_mah).toFixed(1)}%）`, `Full charge ${B.full_mah} mAh, design capacity ${B.design_mah} mAh (${(100 * B.full_mah / B.design_mah).toFixed(1)}%)`) + (B.cycles_design ? L(`；设计循环寿命 ${B.cycles_design} 次`, `; rated for ${B.cycles_design} cycles`) : '') : '';
   // GHz 后面的百分比：占这个簇硬件最高频率的比例
   const ghzTxt = (g, mx) => g == null ? '–' : f(g, 2) + ' GHz' + (mx ? ` (${(100 * g / mx).toFixed(0)}%)` : '');
   $('ovPghz').textContent = ghzTxt(v('p_ghz'), TH.hw && TH.hw.p_max_ghz);
@@ -1268,14 +1362,14 @@ function thSummary(){
     if (r[c.w_sys] != null){ a.wn += sp; a.w += r[c.w_sys] * sp; }
   }
   const tot = Object.values(acc).reduce((s, a) => s + a.n, 0);
-  $('thLevels').innerHTML = `<table class="mini"><thead><tr><th>等级</th><th>时间占比</th><th>P 簇占满时平均 GHz</th><th>占满时用到的最高档</th><th>整机平均 W</th></tr></thead><tbody>` +
-    Object.keys(acc).sort().map(l => { const a = acc[l]; return `<tr><td>${lvChip(+l)}</td><td class="num">${(100 * a.n / tot).toFixed(0)}%（${span(a.n)}）</td><td class="num">${a.fn ? (a.ghz / a.fn).toFixed(2) : '<span class="dim">没有占满过</span>'}</td><td class="num">${a.cn ? (a.cap / a.cn).toFixed(2) : '<span class="dim">–</span>'}</td><td class="num">${a.wn ? (a.w / a.wn).toFixed(1) : '–'}</td></tr>`; }).join('') + '</tbody></table>';
+  $('thLevels').innerHTML = `<table class="mini"><thead><tr><th>${L('等级', 'Level')}</th><th>${L('时间占比', 'Share of time')}</th><th>${L('P 簇占满时平均 GHz', 'Avg GHz, P cluster full')}</th><th>${L('占满时用到的最高档', 'Highest step when full')}</th><th>${L('整机平均 W', 'Avg total W')}</th></tr></thead><tbody>` +
+    Object.keys(acc).sort().map(l => { const a = acc[l]; return `<tr><td>${lvChip(+l)}</td><td class="num">${(100 * a.n / tot).toFixed(0)}%${L('（', ' (')}${span(a.n)}${L('）', ')')}</td><td class="num">${a.fn ? (a.ghz / a.fn).toFixed(2) : `<span class="dim">${L('没有占满过', 'never full')}</span>`}</td><td class="num">${a.cn ? (a.cap / a.cn).toFixed(2) : '<span class="dim">–</span>'}</td><td class="num">${a.wn ? (a.w / a.wn).toFixed(1) : '–'}</td></tr>`; }).join('') + '</tbody></table>';
 
-  const ev = TH.events.slice(-8).reverse(), day = ts => new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : new Date(ts * 1000).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) + ' ';
+  const ev = TH.events.slice(-8).reverse(), day = ts => new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : new Date(ts * 1000).toLocaleDateString(LOC, {month: 'numeric', day: 'numeric'}) + ' ';
   $('thEvents').innerHTML = ev.length ? ev.map((e, i) => {
     const next = i === 0 ? null : ev[i - 1].ts;      // 这一档持续到下一次变化为止
-    return `<div><span class="dim num">${day(e.ts)}${hm(e.ts, true, true)}</span>${lvChip(e.from)} → ${lvChip(e.to)}<span class="dim" style="margin-left:8px">${next ? '持续 ' + span(next - e.ts) : '至今'}</span></div>`;
-  }).join('') : '<span class="dim">开始记录以来等级没有变过。</span>';
+    return `<div><span class="dim num">${day(e.ts)}${hm(e.ts, true, true)}</span>${lvChip(e.from)} → ${lvChip(e.to)}<span class="dim" style="margin-left:8px">${next ? L('持续 ', 'lasted ') + span(next - e.ts) : L('至今', 'until now')}</span></div>`;
+  }).join('') : `<span class="dim">${L('开始记录以来等级没有变过。', "The level hasn't changed since recording started.")}</span>`;
 }
 
 function thHover(ev){
@@ -1290,10 +1384,10 @@ function thHover(ev){
   const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
   tip.className = '';
   tip.innerHTML = `<h4>${hm(b.ts, true)} ${b.level == null ? '' : lvChip(b.level)}</h4><dl>` +
-    row('P 簇频率', `${f(b.p_ghz, 2)} GHz，最高档 ${f(b.p_cap, 2)}，平均 ${f(b.p_cores, 1)} 个核在跑`) +
-    row('E 簇频率', `${f(b.e_ghz, 2)} GHz，最高档 ${f(b.e_cap, 2)}，平均 ${f(b.e_cores, 1)} 个核在跑`) +
-    row('功率', `整机 ${f(b.w_sys, 1)} W · P 核 ${f(b.w_p, 1)} · E 核 ${f(b.w_e, 1)}`) +
-    row('温度', `P 核 ${f(b.t_p, 0)} · E 核 ${f(b.t_e, 0)} · GPU ${f(b.t_gpu, 0)} · ANE ${f(b.t_ane, 0)} · TVS ${f(b.t_skin, 1)} · 掌托 ${f(b.t_palm, 1)} · 电池 ${f(b.t_batt, 1)} ℃`) + '</dl>';
+    row(L('P 簇频率', 'P cluster'), L(`${f(b.p_ghz, 2)} GHz，最高档 ${f(b.p_cap, 2)}，平均 ${f(b.p_cores, 1)} 个核在跑`, `${f(b.p_ghz, 2)} GHz, top step ${f(b.p_cap, 2)}, ${f(b.p_cores, 1)} cores busy on average`)) +
+    row(L('E 簇频率', 'E cluster'), L(`${f(b.e_ghz, 2)} GHz，最高档 ${f(b.e_cap, 2)}，平均 ${f(b.e_cores, 1)} 个核在跑`, `${f(b.e_ghz, 2)} GHz, top step ${f(b.e_cap, 2)}, ${f(b.e_cores, 1)} cores busy on average`)) +
+    row(L('功率', 'Power'), L(`整机 ${f(b.w_sys, 1)} W · P 核 ${f(b.w_p, 1)} · E 核 ${f(b.w_e, 1)}`, `total ${f(b.w_sys, 1)} W · P ${f(b.w_p, 1)} · E ${f(b.w_e, 1)}`)) +
+    row(L('温度', 'Temp'), L(`P 核 ${f(b.t_p, 0)} · E 核 ${f(b.t_e, 0)} · GPU ${f(b.t_gpu, 0)} · ANE ${f(b.t_ane, 0)} · TVS ${f(b.t_skin, 1)} · 掌托 ${f(b.t_palm, 1)} · 电池 ${f(b.t_batt, 1)} ℃`, `P ${f(b.t_p, 0)} · E ${f(b.t_e, 0)} · GPU ${f(b.t_gpu, 0)} · ANE ${f(b.t_ane, 0)} · TVS ${f(b.t_skin, 1)} · palm rest ${f(b.t_palm, 1)} · battery ${f(b.t_batt, 1)} ℃`)) + '</dl>';
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
@@ -1324,18 +1418,18 @@ async function thTick(){
 const PW = {rows: [], cols: {}, win: 3600, interval: 5, rails: null, railKeys: {}, memKeys: [], calib: null, energy: null, error: null, view: null, profile: (window.CHIP || {}).profile || null, chip: (window.CHIP || {}).info || null, pmp: null, keys: {total: [], main: 'PMVC'}};
 // 从下往上堆叠的顺序。tag：m 实测，d 差值，i 实测但归属是推断
 const PWL = [
-  {k: 'cpu_p', name: 'P 核', col: '--p', tag: 'i'},
-  {k: 'cpu_e', name: 'E 核', col: '--e', tag: 'i'},
-  {k: 'sram', name: 'CPU 缓存', col: '--sched', tag: 'i'},
+  {k: 'cpu_p', name: L('P 核', 'P cores'), col: '--p', tag: 'i'},
+  {k: 'cpu_e', name: L('E 核', 'E cores'), col: '--e', tag: 'i'},
+  {k: 'sram', name: L('CPU 缓存', 'CPU cache'), col: '--sched', tag: 'i'},
   {k: 'gpu', name: 'GPU', col: '--mem', tag: 'i'},
-  {k: 'dram', name: '内存', col: '--stall', tag: 'i'},
+  {k: 'dram', name: L('内存', 'Memory'), col: '--stall', tag: 'i'},
   {k: 'ssd', name: 'SSD (NAND)', short: 'SSD', col: '--ssd', tag: 'i'},
-  {k: 'rails_other', name: '其他有读数的部件', col: '--mixed', tag: 'm'},
-  {k: 'rest', name: '主轨其余', short: '主轨其余', col: '--idle', tag: 'd'},
-  {k: 'usb', name: 'USB-C 向外供电', col: '--light', tag: 'm'},
-  {k: 'off', name: '其他（主轨之外）', short: '其他', col: '--cpu', tag: 'd'},
+  {k: 'rails_other', name: L('其他有读数的部件', 'Other measured parts'), col: '--mixed', tag: 'm'},
+  {k: 'rest', name: L('主轨其余', 'Rest of main rail'), short: L('主轨其余', 'Rest of main rail'), col: '--idle', tag: 'd'},
+  {k: 'usb', name: L('USB-C 向外供电', 'USB-C power out'), col: '--light', tag: 'm'},
+  {k: 'off', name: L('其他（主轨之外）', 'Other (off the main rail)'), short: L('其他', 'Other'), col: '--cpu', tag: 'd'},
 ];
-const PWTAG = {m: '实测', d: '差值', i: '推断', x: '标定', e: '模型估算', g: '估算'};
+const PWTAG = {m: L('实测', 'measured'), d: L('差值', 'difference'), i: L('推断', 'inferred'), x: L('标定', 'calibrated'), e: L('模型估算', 'model'), g: L('估算', 'estimate')};
 const pwTag = t => `<span class="tag ${t}">${PWTAG[t]}</span>`;
 
 function pwBuckets(){
@@ -1365,13 +1459,13 @@ function pwExpect(b){
 }
 
 function pwDraw(){
-  const svg = $('pwChart'), W = Math.max(640, svg.clientWidth || 900), L = 40, R = 10, pw = W - L - R, H = 150, y0 = 8;
-  const B = pwBuckets(), x = t => L + (t - B.t0) / (B.t1 - B.t0) * pw;
+  const svg = $('pwChart'), W = Math.max(640, svg.clientWidth || 900), PLX = 40, R = 10, pw = W - PLX - R, H = 150, y0 = 8;
+  const B = pwBuckets(), x = t => PLX + (t - B.t0) / (B.t1 - B.t0) * pw;
   const raw = Math.max(5, ...B.pts.map(b => b ? b.total : 0)), step = [1, 2, 5, 10, 20].find(s => raw / s <= 5) || 20, hi = Math.ceil(raw / step) * step;
   const yy = v => y0 + H - Math.max(0, Math.min(hi, v)) / hi * H;
   let g = '';
-  for (let v = 0; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
-  g += `<text class="ax" x="${L + 4}" y="${y0 + 10}">W</text>`;
+  for (let v = 0; v <= hi + 1e-9; v += step) g += `<line class="grid" x1="${PLX}" x2="${W - R}" y1="${yy(v)}" y2="${yy(v)}"/><text class="ax" x="${PLX - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`;
+  g += `<text class="ax" x="${PLX + 4}" y="${y0 + 10}">W</text>`;
   // 连续有数据的格子画成一段，中间的空白（睡眠）断开
   let areas = '';
   for (let i = 0; i < B.n; ){
@@ -1393,10 +1487,10 @@ function pwDraw(){
   svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 22}`);
   svg.style.height = (bottom + 22) + 'px';
   // 选中的对比段（深）和它前面的基线段（浅）
-  const band = (t0, t1, op) => { const xa = Math.max(L, x(t0)), xb = Math.min(L + pw, x(t1)); return xb > xa ? `<rect x="${xa}" y="${y0}" width="${xb - xa}" height="${H}" fill="var(--text)" opacity="${op}"/>` : ''; };
+  const band = (t0, t1, op) => { const xa = Math.max(PLX, x(t0)), xb = Math.min(PLX + pw, x(t1)); return xb > xa ? `<rect x="${xa}" y="${y0}" width="${xb - xa}" height="${H}" fill="var(--text)" opacity="${op}"/>` : ''; };
   const sel = PW.sel ? band(PW.sel.b0, PW.sel.b1, .05) + band(PW.sel.a0, PW.sel.a1, .11) : '';
   svg.innerHTML = g + areas + sel + `<rect id="pwDrag" y="${y0}" height="${H}" fill="var(--text)" opacity=".12" style="display:none"/><line id="pwCur" class="guide" y1="${y0}" y2="${bottom}" style="display:none"/>`;
-  PW.view = {B, L, pw, W, x};
+  PW.view = {B, L: PLX, pw, W, x};
   pwJumps(B);
 }
 
@@ -1439,10 +1533,11 @@ function pwApplyProfile(){
   const T = prof('ui', 'tree') || {};
   // 图例里只留这款芯片有的块：曲线的浮窗、跳变归因的表也都按 PWL 列，没有的块不该出现一行 0
   for (let i = PWL.length - 1; i >= 0; i--) if (['cpu_p', 'cpu_e', 'sram', 'gpu', 'dram', 'ssd'].includes(PWL[i].k) && !profHas(PWL[i].k)) PWL.splice(i, 1);
-  if (T.restName) PWL.find(l => l.k === 'rest').name = T.restName;
-  if (!PW.profile) Object.assign(PWL.find(l => l.k === 'rails_other'), {name: '各路电源轨之和（还没归到部件）', short: '各路电源轨之和'});
+  if (txk(T, 'restName')) PWL.find(l => l.k === 'rest').name = txk(T, 'restName');
+  if (!PW.profile) Object.assign(PWL.find(l => l.k === 'rails_other'), {name: L('各路电源轨之和（还没归到部件）', 'Sum of power rails (not yet mapped to parts)'), short: L('各路电源轨之和', 'Sum of power rails')});
   const chip = PW.chip || {}, el = $('chipNote');
-  const who = `${esc(chip.brand || '未知芯片')}（平台 <code>${esc(chip.platform || '?')}</code>，机型 <code>${esc(chip.model || '?')}</code>）`;
+  const who = L(`${esc(chip.brand || '未知芯片')}（平台 <code>${esc(chip.platform || '?')}</code>，机型 <code>${esc(chip.model || '?')}</code>）`, `${esc(chip.brand || 'unknown chip')} (platform <code>${esc(chip.platform || '?')}</code>, model <code>${esc(chip.model || '?')}</code>)`);
+  if (LANG === 'en') return pwChipNoteEn(chip, el, who);
   if (chip.support === 'unsupported'){
     el.hidden = false;
     el.innerHTML = `<h4>这款芯片还没有适配：${who}</h4>` +
@@ -1465,6 +1560,30 @@ function pwApplyProfile(){
   if (chip.faked) el.hidden = false;
   if (chip.faked) el.innerHTML += `<div class="dim" style="margin-top:6px">（现在是用环境变量 DASH_PLATFORM / DASH_MODEL 冒充的芯片，只用来检查页面；传感器读的还是本机的。）</div>`;
 }
+// 上面芯片提示的英文版，和中文分支一一对应
+function pwChipNoteEn(chip, el, who){
+  if (chip.support === 'unsupported'){
+    el.hidden = false;
+    el.innerHTML = `<h4>This chip isn't supported yet: ${who}</h4>` +
+      `Power can only be shown for the whole Mac, the main power rail and the raw readings of each rail, not split into P cores, GPU, memory and so on: Apple doesn't publish which rail feeds which part, so every chip has to be measured once. ` +
+      `Overview, apps, thermal pressure and clocks use generic interfaces and work as usual. Existing configs: ${(chip.known || []).map(k => `<code>${esc(k)}</code>`).join(', ') || 'none'}.` +
+      `<ol><li>In the project folder run <code>python3 tools/chip_probe.py</code> (about 3 minutes; it loads the P cores, E cores, memory and disk in turn and records how each rail moves).</li>` +
+      `<li>It prints which rail follows which load and writes a draft to <code>chips/&lt;chip&gt;/profile.json</code> (for example <code>chips/m5-pro/</code>).</li>` +
+      `<li>Check the draft against <code>docs/porting.md</code> and restart the service. For the screen, also run <code>python3 power_calib.py</code>.</li></ol>`;
+  } else if (chip.support === 'unverified' && !(chip.verified_models || []).length){
+    el.hidden = false;
+    el.innerHTML = `<h4>Using an unchecked draft config: ${who}</h4>` +
+      `<code>chips/${esc(chip.profile_id || '')}/profile.json</code> is a draft written by the probe script${chip.draft_for ? ` (generated on <code>${esc(chip.draft_for)}</code>)` : ''}; which rail maps to which part is its guess. ` +
+      `Check it item by item against <code>docs/porting.md</code>, then add this model <code>${esc(chip.model || '')}</code> to <code>verifiedModels</code> in the config and run <code>python3 power_calib.py</code> once for the screen calibration.`;
+  } else if (chip.support === 'unverified'){
+    el.hidden = false;
+    el.innerHTML = `<h4>This Mac model hasn't been verified: ${who}</h4>` +
+      `It uses the ${esc(chip.profile_name || '')} config, which was matched on ${(chip.verified_models || []).map(k => `<code>${esc(k)}</code>`).join(', ')}. The same chip in a different Mac can have different board sensors and power rails, ` +
+      `so treat the breakdown below as a guide only; that model's screen calibration curve isn't used here. See <code>docs/porting.md</code> for how to check, and once it checks out add this model to <code>verifiedModels</code> in the config.`;
+  }
+  if (chip.faked) el.hidden = false;
+  if (chip.faked) el.innerHTML += `<div class="dim" style="margin-top:6px">(This chip is being faked with the DASH_PLATFORM / DASH_MODEL environment variables, just to check the page; the sensors are still this Mac's.)</div>`;
+}
 
 pwApplyProfile();
 
@@ -1472,7 +1591,7 @@ function pwSummary(){
   const c = PW.cols, tile = (b, s) => `<div class="tile"><b>${b}</b><span>${s}</span></div>`;
   // “现在”取最近 30 秒的平均，单个 5 秒的点跳得太厉害
   const last = PW.rows[PW.rows.length - 1], recent = PW.rows.filter(r => last && r[0] > last[0] - 30 && r[c.total] != null);
-  if (!recent.length){ $('pwTree').style.height = 'auto'; $('pwTree').innerHTML = `<div class="tiles">${tile('不可用', esc(PW.error || '还没有读数'))}</div>`; return; }
+  if (!recent.length){ $('pwTree').style.height = 'auto'; $('pwTree').innerHTML = `<div class="tiles">${tile(L('不可用', 'Unavailable'), esc(PW.error || L('还没有读数', 'No readings yet')))}</div>`; return; }
   const v = k => recent.reduce((s, r) => s + (r[c[k]] || 0), 0) / recent.length;
   const total = v('total'), ac = last[c.ac], bright = last[c.bright];
   // 可能整列都没有的量（比如片上能耗模型只有部分芯片有）：没有数时给 null，不当成 0
@@ -1492,7 +1611,7 @@ function pwSummary(){
   acLoss *= lossScale; usbLoss *= lossScale;
   const off = offRaw - acLoss - usbLoss;
   const chg = !!(TH.battery && TH.battery.charging);
-  const acLossName = chg ? '电源与充电损耗' : '电源输入损耗';
+  const acLossName = chg ? L('电源与充电损耗', 'Adapter & charging loss') : L('电源输入损耗', 'Adapter input loss');
   const io = v('disk_r') + v('disk_w');
   // 分解树：和 power.py 文档里那棵树一一对应。叶子的颜色和下面堆叠图一致。
   // 部件那一层按配置里有哪些块来画；没有配置时各路电源轨只给一个合计，不归到部件
@@ -1500,31 +1619,31 @@ function pwSummary(){
   const node = (name, w, tag, kids, extra) => Object.assign({name, w: Math.max(0, w), tag, kids: (kids || []).filter(Boolean)}, extra);
   const leaf = (k, name, extra) => node(name || (PWL.find(l => l.k === k) || {}).short || (PWL.find(l => l.k === k) || {}).name, v(k), (PWL.find(l => l.k === k) || {}).tag, null, Object.assign({col: col(k)}, extra));
   const rk = PW.railKeys || {};
-  const cpuKids = [profHas('cpu_p') && leaf('cpu_p'), profHas('cpu_e') && leaf('cpu_e'), profHas('sram') && leaf('sram', '缓存')].filter(Boolean);
+  const cpuKids = [profHas('cpu_p') && leaf('cpu_p'), profHas('cpu_e') && leaf('cpu_e'), profHas('sram') && leaf('sram', L('缓存', 'Cache'))].filter(Boolean);
   const sensed = PW.profile
-    ? node('有单独读数的部件', soc, 'm', [
+    ? node(L('有单独读数的部件', 'Parts with their own sensor'), soc, 'm', [
         cpuKids.length && node('CPU', v('cpu_p') + v('cpu_e') + v('sram'), 'i', cpuKids),
         profHas('gpu') && leaf('gpu'),
-        profHas('dram') && leaf('dram', '内存', {sub: (PW.memKeys || []).join('+')}),
+        profHas('dram') && leaf('dram', L('内存', 'Memory'), {sub: (PW.memKeys || []).join('+')}),
         profHas('ssd') && v('ssd') > 0.01 && leaf('ssd', 'SSD', {sub: rk.ssd}),
-        leaf('rails_other', '其他部件'),
-      ], {sub: 'CPU、GPU、内存……'})
-    : node('各路电源轨之和', soc, 'm', null, {col: col('rails_other'), sub: '还没有归到部件，逐路读数在下面折叠栏里'});
-  const tree = node('整机', total, 'm', !hasMain ? [] : [
-    node('主电源轨', v('main'), 'm', [
+        leaf('rails_other', L('其他部件', 'Other parts')),
+      ], {sub: L('CPU、GPU、内存……', 'CPU, GPU, memory…')})
+    : node(L('各路电源轨之和', 'Sum of power rails'), soc, 'm', null, {col: col('rails_other'), sub: L('还没有归到部件，逐路读数在下面折叠栏里', 'Not mapped to parts yet; per-rail readings are in the collapsed section below')});
+  const tree = node(L('整机', 'Whole Mac'), total, 'm', !hasMain ? [] : [
+    node(L('主电源轨', 'Main power rail'), v('main'), 'm', [
       sensed,
-      leaf('rest', '主轨其余', {sub: T.restSub || '主电源轨减去各路电源轨之和'}),
-    ], {sub: T.mainSub || PW.keys.main}),
+      leaf('rest', L('主轨其余', 'Rest of main rail'), {sub: txk(T, 'restSub') || L('主电源轨减去各路电源轨之和', 'Main rail minus all the sensed rails')}),
+    ], {sub: txk(T, 'mainSub') || PW.keys.main}),
     // 主轨之外的几块收在一个父格里：整机 − 主轨是实测的差值，下面再分 USB-C 供电（实测）、两份估算的损耗和剩下的“其他”。
     // 只有“其他”一块时（用电池、没接设备）不套这一层
-    (outside => outside.length > 1 ? node('主轨之外', v('usb') + usbLoss + acLoss + off, 'd', outside, {sub: '整机减去主电源轨'}) : outside[0])([
-      v('usb') > 0.05 && leaf('usb', 'USB-C 供电'),
-      usbLoss > 0.01 && node('USB-C 升压损耗', usbLoss, 'g', null, {col: col('usb'), sub: '给外设升压的损耗，按固定值估算'}),
-      acLoss > 0.01 && node(acLossName, acLoss, 'g', null, {col: col('off'), sub: chg ? '接电源充电时输入与充电电路转换损耗，按适配器总输入估算' : '接电源时输入端的转换损耗，按适配器输入功率估算'}),
+    (outside => outside.length > 1 ? node(L('主轨之外', 'Off the main rail'), v('usb') + usbLoss + acLoss + off, 'd', outside, {sub: L('整机减去主电源轨', 'Whole Mac minus the main rail')}) : outside[0])([
+      v('usb') > 0.05 && leaf('usb', L('USB-C 供电', 'USB-C power out')),
+      usbLoss > 0.01 && node(L('USB-C 升压损耗', 'USB-C boost loss'), usbLoss, 'g', null, {col: col('usb'), sub: L('给外设升压的损耗，按固定值估算', 'Loss from boosting voltage for devices, a fixed estimate')}),
+      acLoss > 0.01 && node(acLossName, acLoss, 'g', null, {col: col('off'), sub: chg ? L('接电源充电时输入与充电电路转换损耗，按适配器总输入估算', 'Conversion loss in the input and charging circuits while charging, estimated from total adapter input') : L('接电源时输入端的转换损耗，按适配器输入功率估算', 'Input conversion loss on power, estimated from adapter input power')}),
       // 屏幕按标定的估算不画成格子，写在下方脚注里，免得把估算和实测混在一层
-      node('其他', off, 'd', null, {col: col('off'), sub: T.offSub || '整机减去主电源轨和 USB-C 向外供电'}),
+      node(L('其他', 'Other'), off, 'd', null, {col: col('off'), sub: txk(T, 'offSub') || L('整机减去主电源轨和 USB-C 向外供电', 'Whole Mac minus the main rail and USB-C power out')}),
     ].filter(Boolean)),
-  ], {sub: `${totalKey}，最近 30 秒平均${ac ? '，接着电源' : ''}`});
+  ], {sub: L(`${totalKey}，最近 30 秒平均${ac ? '，接着电源' : ''}`, `${totalKey}, last 30 s average${ac ? ', on power' : ''}`)});
   // Overview 卡片里的“功率拆解”：同一组数，分成三段，加起来等于整机。
   // 底数：这个亮度下什么都不干也要的电；随负载：超过底数的部分，关掉 App 能省的就在这里；外部：给外设供电和电源输入损耗。
   // 各项的底数由后端算（apppower.py 的 _floors：日志够时按最近 7 天，不够时按最近 30 分钟，刚启动时用芯片配置里的默认值）
@@ -1534,7 +1653,13 @@ function pwSummary(){
   const flSrc = floorSrcText(flSrcCode);
   const flEl = document.getElementById('ovFloorNote');
   if (flEl){
-    const shortMap = {
+    const shortMap = LANG === 'en' ? {
+      log: 'Baseline: measured idle, 7 days',
+      recent: 'Baseline: measured recent idle',
+      mixed: 'Baseline: partly calibrated starting values (few idle samples)',
+      default: 'Baseline: calibrated starting values (not enough idle samples yet)',
+      zero: 'Baseline: no idle samples yet, using 0 (self-calibrates after about 2 idle minutes)',
+    } : {
       log: '底数：7 天空闲实测',
       recent: '底数：近期空闲实测',
       mixed: '底数：部分用标定初始值（空闲样本不足）',
@@ -1543,42 +1668,45 @@ function pwSummary(){
     };
     const parts = [];
     if (flSrcCode && shortMap[flSrcCode]) parts.push(shortMap[flSrcCode]);
-    if (chg && !lossAc) parts.push('充电中，屏幕等含输入/充电损耗');
+    if (chg && !lossAc) parts.push(L('充电中，屏幕等含输入/充电损耗', 'Charging; “Screen etc.” includes input/charging loss'));
     flEl.textContent = parts.join(' · ');
     flEl.className = 'fl-note' + ((chg && !lossAc) || ['mixed', 'default', 'zero'].includes(flSrcCode) ? ' warn' : '');
     const per = psObj && psObj.floor_per;
-    const rn = {cpu_p: 'P 核', cpu_e: 'E 核', sram: '缓存', gpu: 'GPU', dram: '内存', rails_other: '各路电源轨之和', rest: '主轨其余'};
-    const sn = {log: '7天日志', recent: '近期空闲', default: '标定初始值', zero: '0'};
-    flEl.dataset.tip = flSrc + (per ? '。逐路来源：' + Object.keys(per).map(k => `${rn[k] || k}（${sn[per[k]] || per[k] || '–'}）`).join('、') : '') + (chg && !lossAc ? '；当前正在充电，整机读数可能包含输入/充电损耗，使“屏幕等”偏高' : '');
+    const rn = {cpu_p: L('P 核', 'P cores'), cpu_e: L('E 核', 'E cores'), sram: L('缓存', 'cache'), gpu: 'GPU', dram: L('内存', 'memory'), rails_other: L('各路电源轨之和', 'sum of rails'), rest: L('主轨其余', 'rest of main rail')};
+    const sn = {log: L('7天日志', '7-day log'), recent: L('近期空闲', 'recent idle'), default: L('标定初始值', 'calibrated start'), zero: '0'};
+    flEl.dataset.tip = LANG === 'en'
+      ? 'Baseline ' + flSrc + (per ? '. Source per rail: ' + Object.keys(per).map(k => `${rn[k] || k} (${sn[per[k]] || per[k] || '–'})`).join(', ') : '') + (chg && !lossAc ? '; the battery is charging, so the total may include input/charging loss and “Screen etc.” reads high' : '')
+      : flSrc + (per ? '。逐路来源：' + Object.keys(per).map(k => `${rn[k] || k}（${sn[per[k]] || per[k] || '–'}）`).join('、') : '') + (chg && !lossAc ? '；当前正在充电，整机读数可能包含输入/充电损耗，使“屏幕等”偏高' : '');
   }
   const ane = vp('m_ane');
   const aneMax = (prof('peaks') || {}).aneModelW;
   // ANE 柱子：高度 = 模型功率 ÷ 满载功率（和 GPU 柱子一样放在核的柱子右边，颜色不同）
   const aneEl = document.getElementById('aneBar');
   aneRatio = ane != null && aneMax ? Math.min(1, ane / aneMax) : 0;
-  aneTitle = 'ANE 功率占满载（模型）: ' + (ane == null ? '没有读数' : (100 * aneRatio).toFixed(0) + '%');
+  aneTitle = L('ANE 功率占满载（模型）: ', 'ANE power vs. full load (model): ') + (ane == null ? L('没有读数', 'no reading') : (100 * aneRatio).toFixed(0) + '%');
   if (aneEl){ aneEl.firstChild.style.height = (100 * aneRatio).toFixed(1) + '%'; aneEl.title = aneTitle; }
   $('ovAne').textContent = ane == null ? '–' : (ane < 0.995 ? (1000 * ane).toFixed(0) + ' mW' : ane.toFixed(2) + ' W') +
-    (aneMax ? ` (功率占满载 ${(100 * ane / aneMax).toFixed(0)}%)` : '');
+    (aneMax ? L(` (功率占满载 ${(100 * ane / aneMax).toFixed(0)}%)`, ` (${(100 * ane / aneMax).toFixed(0)}% of full load)`) : '');
   const flPart = k => Math.min(FL[k] || 0, Math.max(0, v(k)));
   const cpuFloor = PW.profile ? ['cpu_p', 'cpu_e', 'sram', 'gpu'].filter(profHas).reduce((t, k) => t + flPart(k), 0) : flPart('rails_other');
   const restFloor = flPart('rest'), dramFloor = profHas('dram') ? flPart('dram') : 0;
   const compute = v('cpu_p') + v('cpu_e') + v('sram') + v('gpu') + v('ssd') + v('rails_other');
-  const SEG = {base: ['底数', 'var(--seg-base)'], load: ['随负载', 'var(--seg-load)'], ext: ['外部', 'var(--seg-ext)']};
+  const SEG = {base: [L('底数', 'Baseline'), 'var(--seg-base)'], load: [L('随负载', 'Load'), 'var(--seg-load)'], ext: [L('外部', 'External'), 'var(--seg-ext)']};
   const sec = (k, t) => [t, null, null, k];
+  const flWhy = L('底数' + flSrc, 'Baseline ' + flSrc);
   const baseRows = [
-    sec('base', '底数（这个亮度下不干活也要的电）'),
-    ['计算', cpuFloor, 'CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。空闲的簇基本断电，所以很小。底数' + flSrc],
-    profHas('dram') && ['内存', dramFloor, '三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新）。底数' + flSrc],
-    ['SSD、无线、转换', restFloor, '主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数。底数' + flSrc],
-    ['屏幕等', off, '整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光。只随亮度变，不随负载变，这里给当前值'],
-    sec('load', '随负载（关掉 App 能省的在这里）'),
-    ['计算', compute - cpuFloor, 'CPU、GPU、ANE 等各路芯片电源轨超过底数的部分。App 干活时主要涨这一块；下面 App 表的“功耗”就是把它分给各个 App'],
-    profHas('dram') && ['内存', v('dram') - dramFloor, '内存电源轨超过底数的部分，跟着内存读写带宽走'],
-    ['SSD、无线、转换', v('rest') - restFloor, '主轨其余超过底数的部分：读写 SSD、联网，以及负载大时降压转换的损耗也跟着变大'],
-    (v('usb') > 0.05 || acLoss > 0.01) && sec('ext', '外部'),
-    v('usb') > 0.05 && ['USB-C 对外供电', v('usb') + usbLoss, '给插着的设备供电（含升压损耗估算）'],
-    acLoss > 0.01 && [acLossName, acLoss, chg ? '接电源充电时输入端与充电电路的转换损耗，按适配器总输入估算' : '接着电源时输入端的转换损耗，按适配器输入功率估算'],
+    sec('base', L('底数（这个亮度下不干活也要的电）', 'Baseline (what the Mac draws at this brightness doing nothing)')),
+    [L('计算', 'Compute'), cpuFloor, L('CPU、GPU、ANE 等芯片部件不干活时的电：P 核、E 核、CPU 缓存、GPU 各自的空闲底数之和。空闲的簇基本断电，所以很小。', 'Power of the CPU, GPU, ANE and other chip parts while idle: the sum of the idle baselines of the P cores, E cores, CPU cache and GPU. Idle clusters mostly power off, so it\'s small. ') + flWhy],
+    profHas('dram') && [L('内存', 'Memory'), dramFloor, L('三路内存电源轨在屏幕亮着、机器最闲时的读数（保持数据、自刷新）。', 'Reading of the three memory rails with the screen on and the Mac at its quietest (keeping data, self-refresh). ') + flWhy],
+    [L('SSD、无线、转换', 'SSD, wireless, conversion'), restFloor, L('主轨其余（SSD、无线芯片、主板其他芯片、降压转换损耗）在屏幕亮着、机器最闲时的读数。', 'Rest of the main rail (SSD, wireless chip, other board chips, voltage conversion loss) with the screen on and the Mac at its quietest. ') + flWhy],
+    [L('屏幕等', 'Screen etc.'), off, L('整机 − 主轨 − USB-C，主要是屏幕（当前亮度 ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '），也含键盘背光。只随亮度变，不随负载变，这里给当前值', 'Whole Mac − main rail − USB-C: mostly the screen (brightness now ' + (bright != null ? Math.round(100 * bright) + '%' : '–') + '), plus keyboard backlight. Changes with brightness, not with load; this is the current value')],
+    sec('load', L('随负载（关掉 App 能省的在这里）', 'Load (what closing apps can save)')),
+    [L('计算', 'Compute'), compute - cpuFloor, L('CPU、GPU、ANE 等各路芯片电源轨超过底数的部分。App 干活时主要涨这一块；下面 App 表的“功耗”就是把它分给各个 App', 'Chip rails (CPU, GPU, ANE…) above their baseline. This is what goes up when apps do work; the “Power” column in the app table splits it among apps')],
+    profHas('dram') && [L('内存', 'Memory'), v('dram') - dramFloor, L('内存电源轨超过底数的部分，跟着内存读写带宽走', 'Memory rails above baseline; follows memory read/write bandwidth')],
+    [L('SSD、无线、转换', 'SSD, wireless, conversion'), v('rest') - restFloor, L('主轨其余超过底数的部分：读写 SSD、联网，以及负载大时降压转换的损耗也跟着变大', 'Rest of the main rail above baseline: SSD reads/writes, networking, and the voltage conversion loss that grows with load')],
+    (v('usb') > 0.05 || acLoss > 0.01) && sec('ext', L('外部', 'External')),
+    v('usb') > 0.05 && [L('USB-C 对外供电', 'USB-C power out'), v('usb') + usbLoss, L('给插着的设备供电（含升压损耗估算）', 'Power for plugged-in devices (incl. estimated boost loss)')],
+    acLoss > 0.01 && [acLossName, acLoss, chg ? L('接电源充电时输入端与充电电路的转换损耗，按适配器总输入估算', 'Conversion loss in the input and charging circuits while charging, estimated from total adapter input') : L('接着电源时输入端的转换损耗，按适配器输入功率估算', 'Input conversion loss on power, estimated from adapter input power')],
   ].filter(Boolean);
   // 每段的小计写在段标题右边；最上面一条横条按三段的小计占整机的比例画，颜色和段标题前的色块一致
   const segSum = {}; let cur = null;
@@ -1604,7 +1732,7 @@ function pwSummary(){
     el.style.width = (100 * f).toFixed(2) + '%';
     // 色块里写段名和百分比，窄到放不下时只写百分比，再窄就不写
     el.textContent = f > 0.16 ? `${SEG[k][0]} ${pct(w)}` : f > 0.06 ? pct(w) : '';
-    el.dataset.tip = `${SEG[k][0]} ${w.toFixed(2)} W，占整机 ${pct(w)}`;
+    el.dataset.tip = L(`${SEG[k][0]} ${w.toFixed(2)} W，占整机 ${pct(w)}`, `${SEG[k][0]} ${w.toFixed(2)} W, ${pct(w)} of the total`);
   }
   // 三段各一列：标题（色块、名字、当前瓦数和占比）、时间窗里的用电量，再列各项
   const segCols = []; let sc = null;
@@ -1613,7 +1741,7 @@ function pwSummary(){
   }
   $('ovBase').innerHTML = segCols.map(({k, title, rows}) => `<div>
     <h3 data-tip="${esc(title)}"><i style="background:${SEG[k][1]}"></i>${SEG[k][0]}<b>${segSum[k].toFixed(2)} W <small class="dim">${pct(segSum[k])}</small></b></h3>
-    <div class="wh">${whTot > 0 ? `用了 ${segWh[k].toFixed(2)} Wh，占 ${(100 * segWh[k] / whTot).toFixed(0)}%` : '&nbsp;'}</div>
+    <div class="wh">${whTot > 0 ? L(`用了 ${segWh[k].toFixed(2)} Wh，占 ${(100 * segWh[k] / whTot).toFixed(0)}%`, `Used ${segWh[k].toFixed(2)} Wh, ${(100 * segWh[k] / whTot).toFixed(0)}%`) : '&nbsp;'}</div>
     <dl class="kv">${rows.map(([n, w, tip]) => `<dt data-tip="${esc(tip)}">${n}</dt><dd class="num">${Math.max(0, w).toFixed(2)} W <small class="dim">${pct(Math.max(0, w))}</small></dd>`).join('')}</dl>
   </div>`).join('');
   const depth = t => 1 + Math.max(0, ...t.kids.map(depth)), D = depth(tree), RH = 40;
@@ -1642,7 +1770,7 @@ function pwSummary(){
   $('ioDisk').textContent = `${rate(v('disk_r'))} / ${rate(v('disk_w'))} MB/s`;
   $('ioNet').textContent = `${rate(v('net_in'))} / ${rate(v('net_out'))} MB/s`;
   const pills = [
-    `<span class="hint">鼠标停在格子上看完整数值</span>`,
+    `<span class="hint">${L('鼠标停在格子上看完整数值', 'Hover a block for exact values')}</span>`,
   ].filter(Boolean).join('');
   // 说明文字里要填的当前值
   const rest = v('rest'), pmp = ['pmp_soc', 'pmp_disp', 'pmp_gsram', 'pmp_media'].map(vp);
@@ -1659,16 +1787,24 @@ function pwSummary(){
   if (hasMain && base != null && exp != null) {
     // “其他”和亮度标定的对照：各款芯片一个算法，扣掉的损耗和不确定度配置里有才写
     const gap = off - exp, gcls = Math.abs(gap) < 0.15 ? '' : (gap > 0 ? 'gap-hi' : 'gap-lo'), unc = prof('totalUncertaintyWatts');
-    noteRows +=
-      `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>${totalKey}</code> 减去主电源轨与 USB-C 向外供电${acLoss + usbLoss > 0.01 ? `，再扣掉估算的${[acLoss > 0.01 ? `电源输入损耗 <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C 升压损耗 <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' 和 ')}` : ''}，当前 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。${unc ? `整机读数本身有约 ±${unc} W 的不确定度（库仑计对照）。` : ''}</div></div>`;
+    noteRows += LANG === 'en'
+      ? `<div class="row"><span class="k">“Other” defined</span><div>Whole Mac <code>${totalKey}</code> minus the main rail and USB-C power out${acLoss + usbLoss > 0.01 ? `, minus the estimated ${[acLoss > 0.01 ? `adapter input loss <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C boost loss <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' and ')}` : ''}. Now <b>${off.toFixed(2)} W</b>, <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b> off the <b>${exp.toFixed(2)} W</b> expected from the brightness calibration (dimmest <b>${base.toFixed(2)} W</b> + brightness <b>${(exp - base).toFixed(2)} W</b>). ${unc ? `The total reading itself is uncertain by about ±${unc} W (checked against the battery's coulomb counter).` : ''}</div></div>`
+      : `<div class="row"><span class="k">「其他」口径</span><div>整机 <code>${totalKey}</code> 减去主电源轨与 USB-C 向外供电${acLoss + usbLoss > 0.01 ? `，再扣掉估算的${[acLoss > 0.01 ? `电源输入损耗 <b>${acLoss.toFixed(2)} W</b>` : '', usbLoss > 0.01 ? `USB-C 升压损耗 <b>${usbLoss.toFixed(2)} W</b>` : ''].filter(Boolean).join(' 和 ')}` : ''}，当前 <b>${off.toFixed(2)} W</b>，较亮度标定预期 <b>${exp.toFixed(2)} W</b> 偏差 <b class="${gcls}">${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)} W</b>（最暗档 <b>${base.toFixed(2)} W</b> + 亮度增量 <b>${(exp - base).toFixed(2)} W</b>）。${unc ? `整机读数本身有约 ±${unc} W 的不确定度（库仑计对照）。` : ''}</div></div>`;
   }
   // 各块的构成说明是每款芯片自己的，写在配置的 ui.notes 里
   for (const n of prof('ui', 'notes') || [])
-    noteRows += `<div class="row"><span class="k">${esc(n.k)}</span><div>${n.lead ? pwFill(n.lead, vals) : ''}<ul class="parts">${(n.items || []).map(t => `<li>${pwFill(t, vals)}</li>`).join('')}</ul></div></div>`;
+    noteRows += `<div class="row"><span class="k">${esc(txk(n, 'k'))}</span><div>${txk(n, 'lead') ? pwFill(txk(n, 'lead'), vals) : ''}<ul class="parts">${(txk(n, 'items') || []).map(t => `<li>${pwFill(t, vals)}</li>`).join('')}</ul></div></div>`;
   if (!PW.profile && hasMain)
-    noteRows += `<div class="row"><span class="k">还没有适配</span><div>这款芯片没有配置，所以“各路电源轨之和”没有拆到部件，“主轨其余”和“其他”里各有什么也没有实测过。适配步骤见上面的提示和 <code>docs/porting.md</code>。</div></div>`;
+    noteRows += L(`<div class="row"><span class="k">还没有适配</span><div>这款芯片没有配置，所以“各路电源轨之和”没有拆到部件，“主轨其余”和“其他”里各有什么也没有实测过。适配步骤见上面的提示和 <code>docs/porting.md</code>。</div></div>`,
+      `<div class="row"><span class="k">Not supported yet</span><div>This chip has no config, so the “sum of power rails” isn't split into parts, and what's inside “rest of main rail” and “other” hasn't been measured. See the notice above and <code>docs/porting.md</code> for how to add it.</div></div>`);
   const acInNow = mean(acIn);
-  const acNote = !ac ? '' : chg
+  const acNote = !ac ? '' : LANG === 'en' ? (chg
+    ? (lossAc
+      ? `<div class="ac">On power and the battery is charging (adapter input about <b>${acInNow.toFixed(1)} W</b>, system <code>${totalKey}</code> <b>${total.toFixed(1)} W</b>): <code>${totalKey}</code> excludes the power going into the battery cells but includes heat lost in input conversion and charging. That loss is estimated from total adapter input (ignored below ${lossAc.freeBelowWatts} W, then about ${lossAc.perWatt} W per extra watt), shown as “${acLossName}” and taken out of “Other”.</div>`
+      : `<div class="ac">On power and the battery is charging: the total <code>${totalKey}</code> includes heat lost in the input and charging circuits. This chip has no loss coefficient configured, so “Other” reads high against the brightness calibration.</div>`)
+    : lossAc ? `<div class="ac">On power, battery neither charging nor discharging: the total reads <code>${totalKey}</code> (adapter input side). The extra input conversion loss is its own “Adapter input loss” block, estimated from adapter input (ignored below ${lossAc.freeBelowWatts} W, then about ${lossAc.perWatt} W per extra watt), and already taken out of “Other”.</div>`
+    : `<div class="ac">${txk(prof('ui') || {}, 'acNote') || `On power: the total reads <code>${totalKey}</code> (adapter input side), so “Other” also holds an input conversion loss that hasn't been estimated on this chip.`}</div>`)
+    : chg
     ? (lossAc
       ? `<div class="ac">当前接电源且电池正在充电（适配器输入约 <b>${acInNow.toFixed(1)} W</b>，系统 <code>${totalKey}</code> <b>${total.toFixed(1)} W</b>）：<code>${totalKey}</code> 不含充进电芯的功率，但包含输入降压与充电电路热损耗，已按适配器总输入估算（${lossAc.freeBelowWatts} W 以下忽略，之后每多 1 W 约多 ${lossAc.perWatt} W）拆到“${acLossName}”一格并从“其他”里扣掉。</div>`
       : `<div class="ac">当前接电源且电池正在充电：整机读数 <code>${totalKey}</code> 包含输入端与充电电路的热损耗，这款芯片没有配置损耗系数，“其他”和亮度标定的偏差偏高。</div>`)
@@ -1679,17 +1815,22 @@ function pwSummary(){
   $('pwCtx').innerHTML = `<div class="pwmeta">${pills}</div>` + ((noteRows || acNote) ? `<div class="pwnote">${noteRows}${acNote}</div>` : '');
 
   // “每一块是怎么来的”：有配置的块用配置里的说明，其余用通用的
-  const blockNote = id => { const b = (prof('blocks') || []).find(x => x.id === id); return b && b.note ? pwFill(b.note, vals) : null; };
-  const generic = {
+  const blockNote = id => { const b = (prof('blocks') || []).find(x => x.id === id); return b && txk(b, 'note') ? pwFill(txk(b, 'note'), vals) : null; };
+  const generic = LANG === 'en' ? {
+    rails_other: `Sum of ${rails.length} power rails (<code>PP?b</code>, <code>PP?l</code>, <code>PR??</code>); each reading is listed below. ${PW.profile ? '' : 'This chip has no config yet and which rail feeds which part hasn\'t been matched, so they\'re all lumped here'}`,
+    rest: `Main power rail <code>${PW.keys.main}</code> minus all the rails above. It has no sensor of its own; it usually holds voltage conversion loss and parts without their own reading`,
+    usb: 'Power drawn by devices on the USB-C ports, read from the battery chip\'s <code>PowerOutDetails</code> (<code>ioreg -rn AppleSmartBattery</code>); 0 with nothing connected',
+    off: 'Whole Mac minus the main rail and USB-C power out: whatever doesn\'t go through the main rail, usually mostly the screen',
+  } : {
     rails_other: `${rails.length} 路电源轨（<code>PP?b</code>、<code>PP?l</code>、<code>PR??</code>）的和，逐个读数见下。${PW.profile ? '' : '这款芯片还没有配置，哪一路给哪个部件供电没有对过，所以全部合在这里'}`,
     rest: `主电源轨 <code>${PW.keys.main}</code> 减去上面所有电源轨。没有单独的传感器，里面通常有降压转换的损耗和没有单独读数的部件`,
     usb: 'USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0',
     off: '整机减去主电源轨，再减去 USB-C 向外供电：不走主电源轨的部分，通常主要是屏幕',
   };
-  const how = k => blockNote(k) || (prof('notes', k) ? pwFill(prof('notes', k), vals) : null) || generic[k] || '';
+  const how = k => blockNote(k) || (txk(prof('notes'), k) ? pwFill(txk(prof('notes'), k), vals) : null) || generic[k] || '';
   const shown = PWL.filter(l => !['cpu_p', 'cpu_e', 'sram', 'gpu', 'dram', 'ssd'].includes(l.k) || profHas(l.k));
-  $('pwTable').innerHTML = '<thead><tr><th>模块</th><th>现在</th><th>占整机</th><th class="l">来源和依据</th></tr></thead><tbody>' +
-    `<tr><td>整机</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} ${prof('notes', 'total') ? pwFill(prof('notes', 'total'), vals) : `<code>${totalKey}</code>，系统总功率。这款芯片上没有拿别的参照核对过它`}</td></tr>` +
+  $('pwTable').innerHTML = `<thead><tr><th>${L('模块', 'Block')}</th><th>${L('现在', 'Now')}</th><th>${L('占整机', 'Share')}</th><th class="l">${L('来源和依据', 'Source and basis')}</th></tr></thead><tbody>` +
+    `<tr><td>${L('整机', 'Whole Mac')}</td><td class="num">${total.toFixed(2)} W</td><td></td><td class="l">${pwTag('m')} ${txk(prof('notes'), 'total') ? pwFill(txk(prof('notes'), 'total'), vals) : L(`<code>${totalKey}</code>，系统总功率。这款芯片上没有拿别的参照核对过它`, `<code>${totalKey}</code>, total system power. Not checked against another reference on this chip`)}</td></tr>` +
     shown.map(l => `<tr><td><b style="background:var(${l.col})"></b>${l.short || l.name}</td><td class="num">${v(l.k).toFixed(2)} W</td><td class="num">${(100 * v(l.k) / total).toFixed(0)}%</td><td class="l">${pwTag(PW.profile || !['rails_other'].includes(l.k) ? l.tag : 'm')} ${how(l.k)}</td></tr>`).join('') + '</tbody>';
 
   if (PW.calib){
@@ -1700,16 +1841,18 @@ function pwSummary(){
       `<polyline fill="none" stroke="var(--cpu)" stroke-width="1.6" points="${p.map(q => X(q[0]) + ',' + Y(q[1])).join(' ')}"/>` +
       p.map(q => `<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="2.5" fill="var(--cpu)"/>`).join('') +
       (bright == null ? '' : `<line class="guide" x1="${X(bright)}" x2="${X(bright)}" y1="10" y2="96"/><circle cx="${X(bright)}" cy="${Y(Math.min(mx, off))}" r="4" fill="none" stroke="var(--text)" stroke-width="1.5"/>`) +
-      `</svg><div class="note" style="margin-top:0">${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} ${PW.calib.source === 'local' ? '在本机' : '在同机型的另一台机器上（随配置带的参考曲线）'}扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以${PW.calib.source === 'local' ? '重做' : '在本机重做一遍'}）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数${T.calibStep ? '；' + T.calibStep : ''}。</div>`;
-  } else $('pwCalib').innerHTML = '<span class="dim">这个机型还没有屏幕标定。用电池、拔掉外设时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>';
+      `</svg><div class="note" style="margin-top:0">${L(`${new Date(PW.calib.ts * 1000).toLocaleDateString('zh-CN')} ${PW.calib.source === 'local' ? '在本机' : '在同机型的另一台机器上（随配置带的参考曲线）'}扫描 11 档亮度、来回 ${PW.calib.passes} 遍得到（<code>python3 power_calib.py</code> 可以${PW.calib.source === 'local' ? '重做' : '在本机重做一遍'}）。空心圆是现在的读数。横轴是系统的亮度滑块，不是尼特数${txk(T, 'calibStep') ? '；' + txk(T, 'calibStep') : ''}。`,
+        `Swept 11 brightness steps, ${PW.calib.passes} passes each way, ${PW.calib.source === 'local' ? 'on this Mac' : 'on another Mac of the same model (reference curve shipped with the config)'} on ${new Date(PW.calib.ts * 1000).toLocaleDateString(LOC)} (<code>python3 power_calib.py</code> ${PW.calib.source === 'local' ? 'redoes it' : 'redoes it on this Mac'}). The hollow circle is the current reading. The horizontal axis is the system brightness slider, not nits${txk(T, 'calibStep') ? '; ' + txk(T, 'calibStep') : ''}.`)}</div>`;
+  } else $('pwCalib').innerHTML = L('<span class="dim">这个机型还没有屏幕标定。用电池、拔掉外设时运行 <code>python3 power_calib.py</code>（约 4 分钟，期间屏幕亮度会变）。</span>', '<span class="dim">No screen calibration for this model yet. On battery with nothing plugged in, run <code>python3 power_calib.py</code> (about 4 minutes; the screen brightness changes meanwhile).</span>');
 
-  $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· 另外 ${rails.length - 8} 路合计 ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
+  $('pwRails').innerHTML = rails.slice(0, 8).map(([k, w]) => `<code>${k}</code> <span class="num">${w.toFixed(3)} W</span>`).join(' · ') + (rails.length > 8 ? ` <span class="dim">· ${L(`另外 ${rails.length - 8} 路合计`, `${rails.length - 8} more rails total`)} ${rails.slice(8).reduce((s, r) => s + r[1], 0).toFixed(3)} W</span>` : '');
 
   const e = PW.energy;
-  const pmpLine = PW.pmp ? '片上各域的能耗模型（IOReport 的 PMP / Energy Counters，不需要 root，是芯片自己的估算，只作对照）：' + Object.entries(PW.pmp).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ') + '<br>' : '';
-  $('pwEnergy').innerHTML = pmpLine + (!e ? 'IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在 macOS 27 上读不到：不带 root、带 root 计数器都是冻结的，需要私有 entitlement。CLPC 那一组隐藏通道只在有通道号的芯片上能读，只作对照。'
-    : e.frozen ? `<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`
-    : 'IOReport 能耗模型（是芯片内部的估算，不是传感器）：' + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · '));
+  const pmpLine = PW.pmp ? L('片上各域的能耗模型（IOReport 的 PMP / Energy Counters，不需要 root，是芯片自己的估算，只作对照）：', "The chip's energy model for each on-chip domain (IOReport PMP / Energy Counters, no root needed; the chip's own estimate, for comparison only): ") + Object.entries(PW.pmp).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · ') + '<br>' : '';
+  $('pwEnergy').innerHTML = pmpLine + (!e ? L('IOReport 的 Energy Model 组（<code>powermetrics</code> 用的那套，还有显示引擎 DISP 等通道）在 macOS 27 上读不到：不带 root、带 root 计数器都是冻结的，需要私有 entitlement。CLPC 那一组隐藏通道只在有通道号的芯片上能读，只作对照。',
+      "IOReport's Energy Model group (the one <code>powermetrics</code> uses, including channels like the display engine DISP) can't be read on macOS 27: its counters are frozen with or without root and need a private entitlement. The hidden CLPC channels can only be read on chips whose channel numbers are known, and are for comparison only.")
+    : e.frozen ? L(`<code>power_helper --energy</code> 在跑（uid ${e.uid}），但能耗模型的计数器没有在走，读不到。macOS 27 上刷新它们需要私有 entitlement，root 不够，可以把它停掉。`, `<code>power_helper --energy</code> is running (uid ${e.uid}), but the energy model counters aren't moving, so nothing can be read. On macOS 27 refreshing them needs a private entitlement; root isn't enough, so you can stop it.`)
+    : L('IOReport 能耗模型（是芯片内部的估算，不是传感器）：', "IOReport energy model (the chip's internal estimate, not a sensor): ") + Object.entries(e.watts).filter(([, w]) => w >= 0.005).sort((a, b) => b[1] - a[1]).map(([k, w]) => `${esc(k)} <span class="num">${w.toFixed(2)} W</span>`).join(' · '));
 }
 
 function pwTreeHover(ev){
@@ -1719,12 +1862,12 @@ function pwTreeHover(ev){
   const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
   tip.className = '';
   tip.innerHTML = `<h4>${esc(n.name)} ${n.tag ? pwTag(n.tag) : ''}</h4>` + (n.parent ? `<div class="tp">${esc(n.path)}</div>` : '') + '<dl>' +
-    row('功率', `${n.w.toFixed(3)} W`) +
-    row('占整机', `${(100 * n.w / PW.total).toFixed(1)}%`) +
-    (n.parent && n.parent.path && n.parent.path.includes('›') ? row(`占“${esc(n.parent.name)}”`, `${(100 * n.w / Math.max(1e-9, n.parent.w)).toFixed(1)}%`) : '') +
-    (n.sub ? row('包括', esc(n.sub)) : '') +
-    (n.tag ? row('来源', {m: '传感器实测', d: '两个实测量相减', i: '功率实测，这一路给谁供电是按负载推断的', x: '亮度标定', e: '芯片自报的模型值', g: '没有传感器，按实测过的规律估算'}[n.tag] || '') : '') +
-    '</dl><div class="tp" style="margin:6px 0 0">最近 30 秒的平均，每 5 秒更新</div>';
+    row(L('功率', 'Power'), `${n.w.toFixed(3)} W`) +
+    row(L('占整机', 'Share of total'), `${(100 * n.w / PW.total).toFixed(1)}%`) +
+    (n.parent && n.parent.path && n.parent.path.includes('›') ? row(L(`占“${esc(n.parent.name)}”`, `Share of “${esc(n.parent.name)}”`), `${(100 * n.w / Math.max(1e-9, n.parent.w)).toFixed(1)}%`) : '') +
+    (n.sub ? row(L('包括', 'Includes'), esc(n.sub)) : '') +
+    (n.tag ? row(L('来源', 'Source'), (LANG === 'en' ? {m: 'Measured by a sensor', d: 'One measurement minus another', i: 'Power is measured; which part this rail feeds was inferred from loads', x: 'Brightness calibration', e: "The chip's own model value", g: 'No sensor; estimated from measured behavior'} : {m: '传感器实测', d: '两个实测量相减', i: '功率实测，这一路给谁供电是按负载推断的', x: '亮度标定', e: '芯片自报的模型值', g: '没有传感器，按实测过的规律估算'})[n.tag] || '') : '') +
+    `</dl><div class="tp" style="margin:6px 0 0">${L('最近 30 秒的平均，每 5 秒更新', 'Average of the last 30 seconds, updated every 5 seconds')}</div>`;
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
@@ -1753,9 +1896,9 @@ function pwJumps(B){
   }
   const ev = cand.filter(e => !cand.some(o => o !== e && Math.abs(o.t - e.t) <= 300 && Math.abs(o.d) > Math.abs(e.d))).slice(-6);
   PW.jumps = ev;
-  $('pwJumps').innerHTML = (ev.length ? '自动找到的跳变（点一下看是谁）：' + ev.map((e, i) => `<button data-j="${i}" class="${PW.sel && PW.sel.a0 === e.t ? 'on' : ''}">${hm(e.t)} <span class="${e.d > 0 ? 'up' : 'down'}">${e.d > 0 ? '+' : '−'}${Math.abs(e.d).toFixed(1)} W</span></button>`).join('')
-    : '当前时间窗里没有找到明显的跳变（前后 4 分钟平均相差 0.8 W 以上）。') +
-    ' <span>· 也可以在曲线上按住鼠标拖出一段，和它前面同样长的一段比</span>';
+  $('pwJumps').innerHTML = (ev.length ? L('自动找到的跳变（点一下看是谁）：', 'Power jumps found (click one to see who caused it): ') + ev.map((e, i) => `<button data-j="${i}" class="${PW.sel && PW.sel.a0 === e.t ? 'on' : ''}">${hm(e.t)} <span class="${e.d > 0 ? 'up' : 'down'}">${e.d > 0 ? '+' : '−'}${Math.abs(e.d).toFixed(1)} W</span></button>`).join('')
+    : L('当前时间窗里没有找到明显的跳变（前后 4 分钟平均相差 0.8 W 以上）。', 'No clear power jumps in this time range (a change of 0.8 W or more between the 4 minutes before and after).')) +
+    L(' <span>· 也可以在曲线上按住鼠标拖出一段，和它前面同样长的一段比</span>', ' <span>· You can also drag across the chart to compare a stretch with the same length just before it</span>');
 }
 $('pwJumps').addEventListener('click', e => {
   const b = e.target.closest('button[data-j]');
@@ -1769,15 +1912,15 @@ async function pwCompare(b0, b1, a0, a1){
   pwDraw();
   const box = $('pwAttrib');
   box.hidden = false;
-  box.innerHTML = '<span class="dim">正在比较…</span>';
+  box.innerHTML = `<span class="dim">${L('正在比较…', 'Comparing…')}</span>`;
   let d;
   try {
     const r = await fetch(`/api/attrib?b0=${b0}&b1=${b1}&a0=${a0}&a1=${a1}`);
     if (!r.ok) throw new Error(r.status);
     d = await r.json();
-  } catch (e) { box.innerHTML = '<span class="dim">后端还没有这个接口：重启 python3 server.py 之后才能用。</span>'; return; }
+  } catch (e) { box.innerHTML = `<span class="dim">${L('后端还没有这个接口：重启 python3 server.py 之后才能用。', "The backend doesn't have this yet: restart python3 server.py to use it.")}</span>`; return; }
   const B = d.blocks, tot = B.total;
-  if (tot[0] == null || tot[1] == null){ box.innerHTML = '<span class="dim">这两段里有一段没有功耗读数（机器在睡眠，或者服务刚启动）。</span>'; return; }
+  if (tot[0] == null || tot[1] == null){ box.innerHTML = `<span class="dim">${L('这两段里有一段没有功耗读数（机器在睡眠，或者服务刚启动）。', 'One of the two stretches has no power readings (the Mac was asleep, or the service had just started).')}</span>`; return; }
   const fmt = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
   const cls = v => v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : 'dim';
   // 分块：和分解树、堆叠图同一套块，按变化的大小排
@@ -1789,23 +1932,26 @@ async function pwCompare(b0, b1, a0, a1){
   const both = k => d[k].n[0] > 0 && d[k].n[1] > 0;
   const gpuTop = both('gpu') ? d.gpu.items.filter(x => (x[2] - x[1]) * sg >= 2).slice(0, 2) : [];
   const cpuTop = both('cpu') ? d.cpu.items.filter(x => (x[2] - x[1]) * sg >= 3).slice(0, 3) : [];
-  let why = `整机从 ${tot[0].toFixed(2)} W ${dt >= 0 ? '升到' : '降到'} ${tot[1].toFixed(2)} W（${fmt(dt)} W）。`;
-  if (top.length) why += `主要来自 ${top.map(p => `${p.name} ${fmt(p.d)} W`).join('、')}。`;
-  if (gpuTop.length) why += `同一段时间 GPU 时间变化最多的是 ${gpuTop.map(x => `${esc(x[0])}（${x[1].toFixed(0)}% → ${x[2].toFixed(0)}%）`).join('、')}。`;
-  if (cpuTop.length) why += `CPU 变化最多的是 ${cpuTop.map(x => `${esc(x[0])}（${x[1].toFixed(0)}% → ${x[2].toFixed(0)}%）`).join('、')}。`;
-  if (B.bright[0] != null && B.bright[1] != null && Math.abs(B.bright[1] - B.bright[0]) >= 0.03) why += `亮度从 ${Math.round(B.bright[0] * 100)}% 变到 ${Math.round(B.bright[1] * 100)}%，“其他”里的屏幕功率会跟着变。`;
-  if ((B.usb[1] || 0) - (B.usb[0] || 0) >= 0.3) why += 'USB-C 口上接了设备在取电。';
-  if (!top.length && !gpuTop.length && !cpuTop.length) why += '没有哪一块或哪个进程单独变化明显。';
+  const who = x => `${esc(dn(x[0]))}${L('（', ' (')}${x[1].toFixed(0)}% → ${x[2].toFixed(0)}%${L('）', ')')}`, sepL = L('、', ', ');
+  let why = L(`整机从 ${tot[0].toFixed(2)} W ${dt >= 0 ? '升到' : '降到'} ${tot[1].toFixed(2)} W（${fmt(dt)} W）。`, `The whole Mac went ${dt >= 0 ? 'up' : 'down'} from ${tot[0].toFixed(2)} W to ${tot[1].toFixed(2)} W (${fmt(dt)} W). `);
+  if (top.length) why += L(`主要来自 ${top.map(p => `${p.name} ${fmt(p.d)} W`).join('、')}。`, `Mostly from ${top.map(p => `${p.name} ${fmt(p.d)} W`).join(', ')}. `);
+  if (gpuTop.length) why += L(`同一段时间 GPU 时间变化最多的是 ${gpuTop.map(who).join(sepL)}。`, `Over the same time, the biggest GPU-time changes were ${gpuTop.map(who).join(sepL)}. `);
+  if (cpuTop.length) why += L(`CPU 变化最多的是 ${cpuTop.map(who).join(sepL)}。`, `The biggest CPU changes were ${cpuTop.map(who).join(sepL)}. `);
+  if (B.bright[0] != null && B.bright[1] != null && Math.abs(B.bright[1] - B.bright[0]) >= 0.03) why += L(`亮度从 ${Math.round(B.bright[0] * 100)}% 变到 ${Math.round(B.bright[1] * 100)}%，“其他”里的屏幕功率会跟着变。`, `Brightness changed from ${Math.round(B.bright[0] * 100)}% to ${Math.round(B.bright[1] * 100)}%, which moves the screen power inside “Other”. `);
+  if ((B.usb[1] || 0) - (B.usb[0] || 0) >= 0.3) why += L('USB-C 口上接了设备在取电。', 'A device on USB-C started drawing power. ');
+  if (!top.length && !gpuTop.length && !cpuTop.length) why += L('没有哪一块或哪个进程单独变化明显。', 'No single block or process changed noticeably.');
   const tbl = (head, rows) => `<table><thead><tr>${head.map((h, i) => `<th${i ? '' : ' class="l"'}>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
-  const na = '<span class="dim">无记录</span>';
-  const procRows = (items, n) => !n[0] && !n[1] ? '<tr><td colspan="4" class="dim">两段都没有逐进程记录（那时服务还没开始记，或者选的段太短）</td></tr>'
-    : !items.length ? '<tr><td colspan="4" class="dim">两段都没有明显占用</td></tr>'
-    : items.slice(0, 8).map(x => `<tr><td>${esc(x[0])}</td><td class="num">${n[0] ? x[1].toFixed(1) + '%' : na}</td><td class="num">${n[1] ? x[2].toFixed(1) + '%' : na}</td><td class="num ${n[0] && n[1] ? cls(x[2] - x[1]) : 'dim'}">${n[0] && n[1] ? fmt(x[2] - x[1]) : '–'}</td></tr>`).join('');
-  box.innerHTML = `<h4>基线 ${hm(b0)}–${hm(b1)} 对比 ${hm(a0)}–${hm(a1)}</h4><p class="why">${why}</p><div class="cols3">` +
-    `<div>${tbl(['功耗分解的各块（W）', '基线', '对比', '变化'], parts.map(p => `<tr><td><b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${p.col})"></b>${p.name}</td><td class="num">${p.b.toFixed(2)}</td><td class="num">${p.a.toFixed(2)}</td><td class="num ${cls(p.d)}">${fmt(p.d)}</td></tr>`).join(''))}</div>` +
-    `<div>${tbl(['GPU 时间（App）', '基线', '对比', '变化'], procRows(d.gpu.items, d.gpu.n))}</div>` +
-    `<div>${tbl(['CPU（App）', '基线', '对比', '变化'], procRows(d.cpu.items, d.cpu.n))}</div></div>` +
-    `<p class="note" style="margin:6px 0 0">各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个 App 干活的时间占比，就是 App 表的 GPU 列（内核给每个应用组记的累计 GPU 时间），和 CPU 一起按 App 表的采样间隔记一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。<a href="#" id="pwAttribClose">收起</a></p>`;
+  const na = `<span class="dim">${L('无记录', 'no data')}</span>`;
+  const procRows = (items, n) => !n[0] && !n[1] ? `<tr><td colspan="4" class="dim">${L('两段都没有逐进程记录（那时服务还没开始记，或者选的段太短）', 'Neither stretch has per-process records (the service wasn\'t recording yet, or the stretch is too short)')}</td></tr>`
+    : !items.length ? `<tr><td colspan="4" class="dim">${L('两段都没有明显占用', 'Nothing noticeable in either stretch')}</td></tr>`
+    : items.slice(0, 8).map(x => `<tr><td>${esc(dn(x[0]))}</td><td class="num">${n[0] ? x[1].toFixed(1) + '%' : na}</td><td class="num">${n[1] ? x[2].toFixed(1) + '%' : na}</td><td class="num ${n[0] && n[1] ? cls(x[2] - x[1]) : 'dim'}">${n[0] && n[1] ? fmt(x[2] - x[1]) : '–'}</td></tr>`).join('');
+  const hd = [L('基线', 'Before'), L('对比', 'After'), L('变化', 'Change')];
+  box.innerHTML = `<h4>${L(`基线 ${hm(b0)}–${hm(b1)} 对比 ${hm(a0)}–${hm(a1)}`, `Before ${hm(b0)}–${hm(b1)} vs. after ${hm(a0)}–${hm(a1)}`)}</h4><p class="why">${why}</p><div class="cols3">` +
+    `<div>${tbl([L('功耗分解的各块（W）', 'Power blocks (W)'), ...hd], parts.map(p => `<tr><td><b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${p.col})"></b>${p.name}</td><td class="num">${p.b.toFixed(2)}</td><td class="num">${p.a.toFixed(2)}</td><td class="num ${cls(p.d)}">${fmt(p.d)}</td></tr>`).join(''))}</div>` +
+    `<div>${tbl([L('GPU 时间（App）', 'GPU time (apps)'), ...hd], procRows(d.gpu.items, d.gpu.n))}</div>` +
+    `<div>${tbl([L('CPU（App）', 'CPU (apps)'), ...hd], procRows(d.cpu.items, d.cpu.n))}</div></div>` +
+    `<p class="note" style="margin:6px 0 0">${L('各块是两段各自的平均功率。“主轨其余”里有降压转换的损耗，SoC 里哪块一涨它也跟着涨。GPU 时间是 GPU 在为这个 App 干活的时间占比，就是 App 表的 GPU 列（内核给每个应用组记的累计 GPU 时间），和 CPU 一起按 App 表的采样间隔记一次；它不是功率，GPU 在低频下干同样的活时间会更长。CPU 和 App 表同一个口径，100% 等于跑满一个核，按 App 表的采样间隔记一次，选的段太短时可能只有一两个点。',
+      'Each block is the average power over each stretch. “Rest of main rail” holds voltage conversion loss, so it rises whenever any part of the chip does. GPU time is the share of time the GPU worked for the app, the same as the GPU column in the app table (GPU time the kernel keeps per app group), recorded once per app-table sampling interval together with CPU. It isn\'t power: the GPU takes longer for the same work at a low clock. CPU uses the same measure as the app table, 100% = one core fully busy, recorded once per sampling interval, so a very short stretch may only have one or two points.')} <a href="#" id="pwAttribClose">${L('收起', 'Close')}</a></p>`;
   $('pwAttribClose').onclick = e => { e.preventDefault(); PW.sel = null; box.hidden = true; pwDraw(); };
 }
 
@@ -1830,7 +1976,7 @@ async function pwCompare(b0, b1, a0, a1){
     const r = document.getElementById('pwDrag'); if (r) r.style.display = 'none';
     if (a1 - a0 < 60){
       // 很短的拖动当作单击，不提示；拖出了一段但不到 60 秒时提示：各 App 的数每个采样周期（默认 30 秒）才一个点，不够比
-      if (Math.abs(V_px(ev) - downPx) > 4){ const box = $('pwAttrib'); box.hidden = false; box.innerHTML = `<span class="dim">选的区间只有 ${Math.round(a1 - a0)} 秒，太短，归因不准：各 App 的 CPU、GPU 每 ${secs()} 秒才一个点。请拖出至少 60 秒。</span>`; }
+      if (Math.abs(V_px(ev) - downPx) > 4){ const box = $('pwAttrib'); box.hidden = false; box.innerHTML = `<span class="dim">${L(`选的区间只有 ${Math.round(a1 - a0)} 秒，太短，归因不准：各 App 的 CPU、GPU 每 ${secs()} 秒才一个点。请拖出至少 60 秒。`, `The selection is only ${Math.round(a1 - a0)} s, too short to attribute reliably: per-app CPU and GPU only get a point every ${secs()} s. Drag across at least 60 seconds.`)}</span>`; }
       return;
     }
     pwCompare(a0 - (a1 - a0), a0, a0, a1);
@@ -1848,11 +1994,11 @@ function pwHover(ev){
   cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.style.display = '';
   const row = (k, v) => `<dt>${k}</dt><dd class="num">${v}</dd>`;
   tip.className = '';
-  tip.innerHTML = `<h4>${hm(b.ts, true)}　整机 ${b.total.toFixed(1)} W</h4><dl>` +
+  tip.innerHTML = `<h4>${hm(b.ts, true)}　${L('整机', 'Total')} ${b.total.toFixed(1)} W</h4><dl>` +
     // 按占整机的比例从大到小排；没接设备时 USB-C 那一项是 0，不列
     PWL.filter(l => l.k !== 'usb' || (b.usb || 0) > 0.05).slice().sort((x, y) => (b[y.k] || 0) - (b[x.k] || 0)).map(l => row(`<b style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(${l.col})"></b>${l.short || l.name}`,
       `${(b[l.k] || 0).toFixed(2)} W <span class="dim">${b.total > 0 ? (100 * (b[l.k] || 0) / b.total).toFixed(0) : 0}%</span>`)).join('') +
-    row('亮度', Math.round(b.bright * 100) + '%') + row('磁盘 读 / 写', `${b.disk_r.toFixed(1)} / ${b.disk_w.toFixed(1)} MB/s`) + row('网络', b.net.toFixed(2) + ' MB/s') + '</dl>';
+    row(L('亮度', 'Brightness'), Math.round(b.bright * 100) + '%') + row(L('磁盘 读 / 写', 'Disk read / write'), `${b.disk_r.toFixed(1)} / ${b.disk_w.toFixed(1)} MB/s`) + row(L('网络', 'Network'), b.net.toFixed(2) + ' MB/s') + '</dl>';
   tip.style.display = 'block';
   const r = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(ev.clientX + 14, window.innerWidth - r.width - 12)) + 'px';
@@ -1901,7 +2047,7 @@ async function tick(){
     const s = await (await fetch('/api/snapshot')).json();
     if (!lastSnap || s.ts !== lastSnap.ts || s.ready !== lastSnap.ready) render(s);     // 和上次同一份就不重画，走势里也不重复记点
   }
-  catch (e) { $('status').textContent = '后端没有响应'; }
+  catch (e) { $('status').textContent = L('后端没有响应', 'The backend is not responding'); }
 }
 (async function loop(){ await tick(); setTimeout(loop, period); })();
 // 页面顶部那一行：Overview 里的整机功率大字滚出视野后，在页头显示同一个数
