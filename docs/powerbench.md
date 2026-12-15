@@ -1,3 +1,5 @@
+**简体中文** | [English](en/powerbench.md)
+
 # 整机功耗实验脚本（powerbench）
 
 在 M1、M5 上用同一套负载、同样的条件测整机和各路电源轨的功率，结果可以直接对比。不需要 root。回到 [README](../README.md)。

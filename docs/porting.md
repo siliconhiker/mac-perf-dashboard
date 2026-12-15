@@ -1,3 +1,5 @@
+**简体中文** | [English](en/porting.md)
+
 # 给一款新芯片写配置
 
 回到 [README](../README.md)。
@@ -73,7 +75,7 @@ chips/m5/
 | `blocks` | 每一块对应哪些 SMC 键：`cpu_p`、`cpu_e`、`sram`、`gpu`、`ssd` 各一个键，`dram` 可以多个 | 这一块不画，它的功率留在“其他部件”里 |
 | `blocks[].note`、`notes.*` | “每一块是怎么来的”那张表里的说明 | 用通用的一句话 |
 | `screen.<机型>.points` | 屏幕标定曲线，`[亮度, 瓦]` | 不显示亮度对照 |
-| `acInputLoss` | 接电源时输入端损耗的估算：`freeBelowWatts` 以下为 0，之后每瓦 `perWatt` | 不画“电源输入损耗”一格 |
+| `acInputLoss` | 接电源时输入端及充电转换损耗的估算：`freeBelowWatts` 以下为 0，之后按 `max(PSTR, PDTR)` 每瓦 `perWatt`（M5 取 0.07、M1 取 0.08）；充电时依托记录的适配器输入 `ac_in`（`PDTR`）一并估算充电电路转换损耗并拆入“外部” | 不画“电源输入 / 充电损耗”一格 |
 | `usbBoostLossWatts` | USB-C 向外供电时的升压损耗 | 不画“USB-C 升压损耗”一格 |
 | `restBaseWatts` | “主轨其余”里不随负载变的基础开销 | 说明里不拆 |
 | `totalUncertaintyWatts` | 整机读数的不确定度 | 不写 |
