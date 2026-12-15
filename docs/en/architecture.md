@@ -91,10 +91,10 @@ Static rail floors — used both in the Overview Floor/Load/External breakdown a
    - `sram`: `p_cores < 0.20` and `e_cores < 0.80`
    - `gpu`: `gpu_use` (or `gpu_busy`) `< 0.12`
    - `rails_other` (unprofiled chips): `p_cores < 0.25`, `e_cores < 0.90`, and `gpu < 0.12`
-   - `rest` and `dram`: **display must be on** (`off > 1.5 W`, so display-sleep lows don't depress active-display floors) AND CPU/GPU idle (`p_cores < 0.25`, `e_cores < 0.90`, `gpu < 0.12`)
+   - `rest` and `dram`: **display must be on** (`screen_on`: some display is awake; older logs without it fall back to `off > 1.5 W`, which alone misreads low brightness on M5 as display off) AND CPU/GPU idle (`p_cores < 0.25`, `e_cores < 0.90`, `gpu < 0.12`)
 2. **Per-rail 4-tier fallback chain (`_floors`)**:
-   - **`log` (preferred)**: 25th percentile across qualifying idle minutes in the last 7 days of daily logs (requires **≥ 10 idle minutes**).
-   - **`recent`**: 20th percentile across qualifying idle 5-second points in the last 6 hours of in-memory history, timestamp-matched to `thermal` (requires **≥ 24 idle points**, ~2 min).
+   - **`log` (preferred)**: 25th percentile, weighted by awake seconds (capped at 60 per minute), across qualifying idle minutes in the last 7 days of daily logs (requires **≥ 10 idle minutes** in total).
+   - **`recent`**: 20th percentile, weighted by each point's duration, across qualifying idle 5-second points in the last 6 hours of in-memory history, timestamp-matched to `thermal` (requires **≥ 2 min** of idle points in total).
    - **`default`**: Chip profile `floorDefaults` (measured display-on idle levels for that chip).
    - **`zero`**: `0` W on unprofiled chips until ~2 min of idle samples accumulate.
 3. **Refresh & UI indicator**: Recomputed every 60 s (or every 3600 s once every active rail is backed by `log`). The aggregate status (`log` / `recent` / `mixed` / `default` / `zero`) appears in the Overview Power Breakdown header; hover it to inspect the exact source of each rail.
