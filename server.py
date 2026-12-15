@@ -214,7 +214,7 @@ def loop(interval):
             clamp = thermal.clamp()
             snap["clamp"] = clamp
             for app in snap["apps"]:
-                app["verdict"], app["tone"], app["why"] = classify(app, pressure, clamp)
+                app["verdict"], app["tone"], app["why"], app["verdict_en"], app["why_en"] = classify(app, pressure, clamp)
             apppower.split(snap, dt)       # 在截断之前算，累计能耗才不漏掉排在后面的 App
             # 页面能按下面这些指标排序。每个指标都从全部 App 里取前 60，合在一起发给页面（按 CPU 的原顺序），
             # 这样不管选哪种排序，看到的都是全部 App 里这一项最高的，不会因为 CPU 低被提前截掉

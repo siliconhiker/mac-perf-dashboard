@@ -198,7 +198,7 @@ def _system_row(name, c, clamp=None):
             "ghz": None, "disk_mb_s": c["disk_r_mb_s"] + c["disk_w_mb_s"]}
     # P 核时间占比用 P 核周期 ÷ 总周期近似，只给判定用；表里的 p_share 仍是 None（页面按它画 P/E 条）
     p_cyc = c["pcyc"] / c["cyc"] if c["cyc"] > 1e6 else None
-    row["verdict"], row["tone"], row["why"] = classify.classify_group(dict(row, p_share=p_cyc), clamp)
+    row["verdict"], row["tone"], row["why"], row["verdict_en"], row["why_en"] = classify.classify_group(dict(row, p_share=p_cyc), clamp)
     return row
 
 

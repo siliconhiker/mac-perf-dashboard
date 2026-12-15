@@ -80,19 +80,92 @@ SYSTEM = {
     "esbuild": "JavaScript 打包工具 esbuild，通常由前端开发服务器启动",
 }
 
+# 上面那张表的英文版，页面切到英文时用。键和 SYSTEM 一一对应
+SYSTEM_EN = {
+    "cfprefsd": "Preferences service. Every app reads and writes its settings (defaults / plist) through it, so it gets busy when many apps are running",
+    "mds": "Spotlight's metadata server, which maintains the search index for all disks",
+    "mds_stores": "Spotlight's index store; busy while building or updating the index",
+    "mdworker_shared": "Spotlight indexing worker that reads file contents one by one to build the search index; shows up in swarms right after many files are copied in",
+    "mdworker": "Spotlight indexing worker that reads file contents one by one to build the search index",
+    "corespotlightd": "Spotlight's app content indexer, covering content that apps like Mail, Notes and Messages provide",
+    "WindowServer": "The window server, which composites every window onto the screen. Busy with many windows, external displays or lots of animation",
+    "kernel_task": "The kernel itself. High usage usually means I/O or memory compression, or the Mac deliberately occupying the CPU to cool down when it's too hot",
+    "launchd": "Process 1, which starts and looks after every other background service",
+    "loginwindow": "The login window, which manages the user session; it handles lock screen, log out and Force Quit",
+    "trustd": "Certificate trust service, which checks HTTPS certificates and code-signing certificate chains",
+    "securityd": "Keychain and cryptography service",
+    "secd": "Keychain sync service (iCloud Keychain)",
+    "accountsd": "Accounts service, which manages sign-in state for iCloud, mail and other accounts on behalf of apps",
+    "sharingd": "Background service for Continuity features: AirDrop, Handoff and Universal Clipboard",
+    "rapportd": "Keeps in touch with nearby Apple devices for Handoff, AirPlay and similar features",
+    "remotepairingd": "Pairs with devices like iPhone and iPad (for example Xcode wireless debugging, iPhone Mirroring)",
+    "fileproviderd": "File Provider service; iCloud Drive and other cloud drives sync in Finder through it",
+    "bird": "iCloud Drive sync daemon",
+    "cloudd": "CloudKit service, which syncs data with iCloud on behalf of apps",
+    "nsurlsessiond": "Background transfer service; it takes over downloads and uploads that continue after an app quits",
+    "UserEventAgent": "System event agent, which listens for events like devices plugging in or network changes and triggers background tasks",
+    "universalaccessd": "Accessibility service (Zoom, Reduce Motion, Pointer Control and so on)",
+    "distnoted": "Distributed notification service, used by processes to broadcast messages to each other",
+    "logd": "Unified logging service, which collects the logs every process writes",
+    "powerd": "Power management service, which decides when to sleep, wake and save power",
+    "coreaudiod": "Core Audio service; all sound input and output goes through it",
+    "bluetoothd": "Bluetooth service",
+    "airportd": "Wi-Fi service, which scans for and joins wireless networks",
+    "locationd": "Location Services",
+    "mDNSResponder": "DNS resolution and Bonjour local network discovery service",
+    "configd": "System configuration service, which keeps network settings and similar state",
+    "runningboardd": "Process lifecycle service, which decides when each app may run and when it's suspended",
+    "lsd": "Launch Services, which records which app opens which kind of file",
+    "tccd": "Privacy permissions service, the process behind the camera, microphone and file access prompts",
+    "syspolicyd": "System security policy service; Gatekeeper checks of where an app came from and whether it's notarized",
+    "apsd": "The long-lived connection for Apple Push Notification service",
+    "identityservicesd": "Account and device identity service for iMessage and FaceTime",
+    "imagent": "Background agent of the Messages app, which sends and receives iMessages",
+    "softwareupdated": "Software Update service",
+    "backupd": "Time Machine backup process",
+    "fseventsd": "File system events service, which tells other processes which files have changed",
+    "diskarbitrationd": "Disk Arbitration service, which mounts and ejects disks",
+    "contactsd": "Contacts background service, which syncs contacts and provides contact data to other apps",
+    "suggestd": "Siri Suggestions service, which picks contact and event suggestions out of mail, messages and other content",
+    "mediaanalysisd": "Content analysis for photos and videos (people, scenes, text); usually runs when on power and idle",
+    "photoanalysisd": "People and scene analysis for the Photos app",
+    "photolibraryd": "Photos library background service, which manages the library database and iCloud Photos sync",
+    "chronod": "Timeline refresh service for desktop widgets",
+    "VTDecoderXPCService": "System hardware video decoding service; it decodes for whichever app is playing video",
+    "VTEncoderXPCService": "System hardware video encoding service, used for screen recording, video calls and exporting video",
+    "MTLCompilerService": "Metal shader compiler service, which compiles a graphics effect the first time an app uses it",
+    "com.apple.WebKit.WebContent": "WebKit web content process. Safari and every app that embeds web pages (Mail, help windows and so on) get one per page",
+    "com.apple.WebKit.GPU": "WebKit graphics process, which draws pages and plays video for them",
+    "com.apple.WebKit.Networking": "WebKit networking process, which makes every network request for web pages",
+    "com.apple.appkit.xpc.openAndSavePanelService": "Separate process for the Open and Save dialogs; for sandboxing, the file picker doesn't run inside the app's own process",
+    "WindowManager": "Manages Stage Manager and window tiling",
+    "ControlCenter": "Control Center on the right of the menu bar",
+    "Dock": "The Dock, which also handles Mission Control and Launchpad",
+    "Finder": "Finder, the file manager and desktop",
+    "SystemUIServer": "System status icons in the menu bar",
+    "NotificationCenter": "The Notification Center and desktop widgets interface",
+    "UniversalControl": "Universal Control, which uses one keyboard and mouse across a Mac and an iPad",
+    "WiFiAgent": "The Wi-Fi icon and menu in the menu bar",
+    "node": "Node.js runtime. Another program started it; what it's running depends on who started it",
+    "python3.10": "Python interpreter. Another program started it; this dashboard's own backend is a Python process too",
+    "claude": "Claude Code, Anthropic's command-line coding assistant. The shell, git, node and other child processes it starts are counted in this row too",
+    "esbuild": "The esbuild JavaScript bundler, usually started by a front-end dev server",
+}
+assert SYSTEM_EN.keys() == SYSTEM.keys()
+
 _DIR_HINT = [
-    ("/System/Applications/", "macOS 自带的 App"),
-    ("/System/Library/CoreServices/", "macOS 核心服务，随系统自带"),
-    ("/System/Library/PrivateFrameworks/", "macOS 私有框架里的辅助进程，随系统自带"),
-    ("/System/Library/Frameworks/", "macOS 系统框架里的辅助进程，随系统自带"),
-    ("/System/", "macOS 系统组件，随系统自带"),
-    ("/usr/libexec/", "macOS 后台守护进程，随系统自带"),
-    ("/usr/sbin/", "macOS 系统管理程序，随系统自带"),
-    ("/usr/bin/", "macOS 自带的命令行工具"),
-    ("/Library/Input Methods/", "第三方输入法"),
-    ("/Library/Apple/", "Apple 提供的系统附加组件"),
-    ("/opt/homebrew/", "通过 Homebrew 安装的程序"),
-    ("/Library/", "安装在系统级目录的第三方组件"),
+    ("/System/Applications/", "macOS 自带的 App", "App that comes with macOS"),
+    ("/System/Library/CoreServices/", "macOS 核心服务，随系统自带", "macOS core service, comes with the system"),
+    ("/System/Library/PrivateFrameworks/", "macOS 私有框架里的辅助进程，随系统自带", "Helper process in a private macOS framework, comes with the system"),
+    ("/System/Library/Frameworks/", "macOS 系统框架里的辅助进程，随系统自带", "Helper process in a macOS system framework, comes with the system"),
+    ("/System/", "macOS 系统组件，随系统自带", "macOS system component, comes with the system"),
+    ("/usr/libexec/", "macOS 后台守护进程，随系统自带", "macOS background daemon, comes with the system"),
+    ("/usr/sbin/", "macOS 系统管理程序，随系统自带", "macOS system administration program, comes with the system"),
+    ("/usr/bin/", "macOS 自带的命令行工具", "Command-line tool that comes with macOS"),
+    ("/Library/Input Methods/", "第三方输入法", "Third-party input method"),
+    ("/Library/Apple/", "Apple 提供的系统附加组件", "System add-on provided by Apple"),
+    ("/opt/homebrew/", "通过 Homebrew 安装的程序", "Program installed with Homebrew"),
+    ("/Library/", "安装在系统级目录的第三方组件", "Third-party component installed in a system-wide folder"),
 ]
 
 _cache = {}
@@ -102,7 +175,7 @@ def _mdls(path):
     try:
         out = subprocess.run(
             ["mdls", "-name", "kMDItemDisplayName", "-name", "kMDItemCFBundleIdentifier",
-             "-name", "kMDItemAppStoreCategory", "-name", "kMDItemCopyright", "-name", "kMDItemVersion", path],
+             "-name", "kMDItemAppStoreCategory", "-name", "kMDItemAppStoreCategoryType", "-name", "kMDItemCopyright", "-name", "kMDItemVersion", path],
             capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return {}
@@ -133,7 +206,9 @@ def describe(key, path):
     ck = (key, path)
     if ck in _cache:
         return _cache[ck]
+    # *_en 是页面切到英文时用的；显示名、版权方是 App 自己给的文字，不翻
     info = {"display": None, "what": None, "source": None, "vendor": None, "category": None,
+            "what_en": None, "source_en": None, "category_en": None,
             "bundle_id": None, "path": path or None}
     base = os.path.basename(path) if path else key
     if path and path.endswith(".app"):
@@ -143,22 +218,30 @@ def describe(key, path):
             info["display"] = name[:-4] if name.endswith(".app") else name
         info["bundle_id"] = md.get("kMDItemCFBundleIdentifier")
         info["category"] = md.get("kMDItemAppStoreCategory")
+        ctype = md.get("kMDItemAppStoreCategoryType")      # public.app-category.developer-tools，不随系统语言变
+        if ctype:
+            info["category_en"] = ctype.rsplit(".", 1)[-1].replace("-", " ").capitalize()
         info["vendor"] = md.get("kMDItemCopyright")
         base = base[:-4]
     proc = key if key in SYSTEM else base
     if proc in SYSTEM:
         info["what"], info["source"] = SYSTEM[proc], "内置说明"
+        info["what_en"], info["source_en"] = SYSTEM_EN[proc], "Built-in description"
     elif not (path and path.endswith(".app")):
         man = _man_name(base) if base and re.fullmatch(r"[\w.+-]+", base) else None
         if man and man.lower() != base.lower():       # 有些手册的 NAME 只是把名字重复一遍，等于没说
             info["what"], info["source"] = man, "man 手册（英文原文）"
+            info["what_en"], info["source_en"] = man, "man page"
     if not info["what"] and path:
-        for prefix, hint in _DIR_HINT:
+        for prefix, hint, hint_en in _DIR_HINT:
             if path.startswith(prefix):
                 info["what"], info["source"] = hint, "按所在目录判断"
+                info["what_en"], info["source_en"] = hint_en, "Judged by its folder"
                 break
     if not info["what"] and path and path.endswith(".app"):
         info["what"] = (info["category"] + "类应用") if info["category"] else "应用程序"
         info["source"] = "App 自己的包信息"
+        info["what_en"] = (info["category_en"] + " app") if info["category_en"] else "Application"
+        info["source_en"] = "The app's own bundle info"
     _cache[ck] = info
     return info
