@@ -10,7 +10,9 @@
 
 A rootless local hardware power-decomposition and microarchitecture profiler for Apple Silicon Macs. Instead of relying on chip energy models that drift or freeze, it reads actual board-level SMC power rails to attribute every watt to hardware blocks and individual apps while automatically diagnosing execution bottlenecks.
 
-![Dashboard screenshot](docs/screenshot.png)
+![Dashboard screenshot](docs/screenshot.en.png)
+
+The page comes in English and Chinese: it follows your browser language, and the button in the top right switches and remembers the choice.
 
 ## Why This Dashboard
 
