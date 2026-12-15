@@ -1,181 +1,189 @@
+<!-- 双语：短文字用 data-en（页面加载时整段换成英文），长段落写两份 <p lang="zh"> / <p lang="en">，见 static/index.html 开头的说明 -->
 <details class="card arch" id="arch">
-  <summary><span class="sumt">4.1 系统和微架构（前置知识）</span><span class="sub">点开展开；每个数字都标了来源</span></summary>
+  <summary><span class="sumt" data-en="4.1 System and core architecture (background)">4.1 系统和微架构（前置知识）</span><span class="sub" data-en="Click to expand; every number shows its source">点开展开；每个数字都标了来源</span></summary>
 
   <div class="srcs">
-    <span><i class="src s-m"></i>本机读出（sysctl、system_profiler、设备树、实测）</span>
-    <span><i class="src s-a"></i>Apple 公布</span>
-    <span><i class="src s-t"></i>第三方测量（M1 论文 / 逆向）</span>
-    <span><i class="src s-u"></i>未公开</span>
+    <span><i class="src s-m"></i><span data-en="Read on this Mac (sysctl, system_profiler, device tree, measurements)">本机读出（sysctl、system_profiler、设备树、实测）</span></span>
+    <span><i class="src s-a"></i><span data-en="Published by Apple">Apple 公布</span></span>
+    <span><i class="src s-t"></i><span data-en="Third-party measurements (M1 papers / reverse engineering)">第三方测量（M1 论文 / 逆向）</span></span>
+    <span><i class="src s-u"></i><span data-en="Not public">未公开</span></span>
   </div>
 
-  <h3>系统：谁和谁相连</h3>
+  <h3 data-en="System: what connects to what">系统：谁和谁相连</h3>
   <div class="svgwrap">
-  <svg viewBox="0 0 1100 512" role="img" aria-label="Apple M1 系统架构图">
+  <svg viewBox="0 0 1100 512" role="img" aria-label="Apple M1 系统架构图" data-aria-en="Apple M1 system architecture">
     <rect x="8" y="26" width="836" height="478" rx="12" class="soc"/>
-    <text x="24" y="50" class="th"><tspan data-hw="chip">Apple M1</tspan> SoC</text><text x="148" y="50" class="ts">TSMC 5 nm 工艺 · 单封装</text>
+    <text x="24" y="50" class="th"><tspan data-hw="chip">Apple M1</tspan> SoC</text><text x="148" y="50" class="ts" data-en="TSMC 5 nm · single package">TSMC 5 nm 工艺 · 单封装</text>
 
     <g class="gp">
       <rect x="28" y="66" width="278" height="196" rx="8" class="blk"/>
-      <text x="42" y="90" class="th">P 簇 · <tspan data-hw="n_p">4</tspan> 个 Firestorm 核</text>
+      <text x="42" y="90" class="th" data-en="P cluster · &lt;tspan data-hw=&quot;n_p&quot;&gt;4&lt;/tspan&gt; Firestorm cores">P 簇 · <tspan data-hw="n_p">4</tspan> 个 Firestorm 核</text>
       <g class="core"><rect x="42" y="102" width="56" height="40" rx="5"/><rect x="106" y="102" width="56" height="40" rx="5"/><rect x="170" y="102" width="56" height="40" rx="5"/><rect x="234" y="102" width="56" height="40" rx="5"/></g>
       <text x="70" y="127" class="tc">P4</text><text x="134" y="127" class="tc">P5</text><text x="198" y="127" class="tc">P6</text><text x="262" y="127" class="tc">P7</text>
-      <text x="42" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_p_kb">192</tspan> KB · L1D <tspan data-hw="l1d_p_kb">128</tspan> KB</text>
-      <text x="42" y="182" class="ts">调频 <tspan data-hw="fp_range">0.60–3.20</tspan> GHz，跑满时 3.20</text>
+      <text x="42" y="164" class="ts" data-en="Per core: L1I &lt;tspan data-hw=&quot;l1i_p_kb&quot;&gt;192&lt;/tspan&gt; KB · L1D &lt;tspan data-hw=&quot;l1d_p_kb&quot;&gt;128&lt;/tspan&gt; KB">每核私有 L1I <tspan data-hw="l1i_p_kb">192</tspan> KB · L1D <tspan data-hw="l1d_p_kb">128</tspan> KB</text>
+      <text x="42" y="182" class="ts" data-en="Clock &lt;tspan data-hw=&quot;fp_range&quot;&gt;0.60–3.20&lt;/tspan&gt; GHz; 3.20 at full load">调频 <tspan data-hw="fp_range">0.60–3.20</tspan> GHz，跑满时 3.20</text>
       <rect x="42" y="196" width="248" height="50" rx="6" class="cache"/>
-      <text x="166" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_p_mb">12</tspan> MB</text>
-      <text x="166" y="236" class="tcs"><tspan data-hw="n_p">4</tspan> 个核共用一份</text>
+      <text x="166" y="218" class="tcm" data-en="Shared L2 · &lt;tspan data-hw=&quot;l2_p_mb&quot;&gt;12&lt;/tspan&gt; MB">整簇共享 L2 · <tspan data-hw="l2_p_mb">12</tspan> MB</text>
+      <text x="166" y="236" class="tcs" data-en="One copy for all &lt;tspan data-hw=&quot;n_p&quot;&gt;4&lt;/tspan&gt; cores"><tspan data-hw="n_p">4</tspan> 个核共用一份</text>
     </g>
 
     <g class="ge">
       <rect x="320" y="66" width="278" height="196" rx="8" class="blk"/>
-      <text x="334" y="90" class="th">E 簇 · <tspan data-hw="n_e">4</tspan> 个 Icestorm 核</text>
+      <text x="334" y="90" class="th" data-en="E cluster · &lt;tspan data-hw=&quot;n_e&quot;&gt;4&lt;/tspan&gt; Icestorm cores">E 簇 · <tspan data-hw="n_e">4</tspan> 个 Icestorm 核</text>
       <g class="core"><rect x="334" y="102" width="56" height="40" rx="5"/><rect x="398" y="102" width="56" height="40" rx="5"/><rect x="462" y="102" width="56" height="40" rx="5"/><rect x="526" y="102" width="56" height="40" rx="5"/></g>
       <text x="362" y="127" class="tc">E0</text><text x="426" y="127" class="tc">E1</text><text x="490" y="127" class="tc">E2</text><text x="554" y="127" class="tc">E3</text>
-      <text x="334" y="164" class="ts">每核私有 L1I <tspan data-hw="l1i_e_kb">128</tspan> KB · L1D <tspan data-hw="l1d_e_kb">64</tspan> KB</text>
-      <text x="334" y="182" class="ts">调频 <tspan data-hw="fe_range">0.60–2.06</tspan> GHz，日常约 1.0–1.5</text>
+      <text x="334" y="164" class="ts" data-en="Per core: L1I &lt;tspan data-hw=&quot;l1i_e_kb&quot;&gt;128&lt;/tspan&gt; KB · L1D &lt;tspan data-hw=&quot;l1d_e_kb&quot;&gt;64&lt;/tspan&gt; KB">每核私有 L1I <tspan data-hw="l1i_e_kb">128</tspan> KB · L1D <tspan data-hw="l1d_e_kb">64</tspan> KB</text>
+      <text x="334" y="182" class="ts" data-en="Clock &lt;tspan data-hw=&quot;fe_range&quot;&gt;0.60–2.06&lt;/tspan&gt; GHz; usually about 1.0–1.5">调频 <tspan data-hw="fe_range">0.60–2.06</tspan> GHz，日常约 1.0–1.5</text>
       <rect x="334" y="196" width="248" height="50" rx="6" class="cache"/>
-      <text x="458" y="218" class="tcm">整簇共享 L2 · <tspan data-hw="l2_e_mb">4</tspan> MB</text>
-      <text x="458" y="236" class="tcs"><tspan data-hw="n_e">4</tspan> 个核共用一份</text>
+      <text x="458" y="218" class="tcm" data-en="Shared L2 · &lt;tspan data-hw=&quot;l2_e_mb&quot;&gt;4&lt;/tspan&gt; MB">整簇共享 L2 · <tspan data-hw="l2_e_mb">4</tspan> MB</text>
+      <text x="458" y="236" class="tcs" data-en="One copy for all &lt;tspan data-hw=&quot;n_e&quot;&gt;4&lt;/tspan&gt; cores"><tspan data-hw="n_e">4</tspan> 个核共用一份</text>
     </g>
 
     <g class="gx">
       <rect x="612" y="66" width="214" height="92" rx="8" class="blk"/>
-      <text x="626" y="90" class="th">GPU · <tspan data-hw="gpu_cores">7</tspan> 核</text>
-      <text x="626" y="110" class="ts">支持 Metal 3 · 0.40–1.28 GHz</text>
-      <text x="626" y="128" class="ts">设备树无 DART（gpu,t8103）</text>
-      <text x="626" y="146" class="ts">读内存会填进 SLC，与 CPU 一致</text>
+      <text x="626" y="90" class="th" data-en="GPU · &lt;tspan data-hw=&quot;gpu_cores&quot;&gt;7&lt;/tspan&gt; cores">GPU · <tspan data-hw="gpu_cores">7</tspan> 核</text>
+      <text x="626" y="110" class="ts" data-en="Metal 3 · 0.40–1.28 GHz">支持 Metal 3 · 0.40–1.28 GHz</text>
+      <text x="626" y="128" class="ts" data-en="No DART in device tree (gpu,t8103)">设备树无 DART（gpu,t8103）</text>
+      <text x="626" y="146" class="ts" data-en="Reads fill the SLC, coherent with CPU">读内存会填进 SLC，与 CPU 一致</text>
       <rect x="612" y="170" width="176" height="92" rx="8" class="blk"/>
-      <text x="624" y="194" class="th">Neural Engine · 16 核</text>
-      <text x="624" y="214" class="ts">只能经 Core ML 使用</text>
-      <text x="624" y="232" class="ts">经独立 dart-ane 访问内存</text>
-      <text x="624" y="250" class="ts">是否进 SLC：未公开</text>
+      <text x="624" y="194" class="th" data-en="Neural Engine · 16 cores">Neural Engine · 16 核</text>
+      <text x="624" y="214" class="ts" data-en="Only usable via Core ML">只能经 Core ML 使用</text>
+      <text x="624" y="232" class="ts" data-en="Reaches memory via dart-ane">经独立 dart-ane 访问内存</text>
+      <text x="624" y="250" class="ts" data-en="Uses the SLC? Not public">是否进 SLC：未公开</text>
     </g>
 
     <path class="wire coh" d="M166 262V340 M458 262V340 M808 158V340"/>
-    <text x="174" y="306" class="ts">在缓存一致性域内</text><text x="466" y="306" class="ts">在缓存一致性域内</text>
+    <text x="174" y="306" class="ts" data-en="Cache-coherent">在缓存一致性域内</text><text x="466" y="306" class="ts" data-en="Cache-coherent">在缓存一致性域内</text>
     <path class="wire dma" d="M700 262V282 M700 306V340"/>
-    <rect x="648" y="282" width="104" height="24" rx="12" class="dart"/><text x="700" y="298" class="tcs">DART（IOMMU）</text>
+    <rect x="648" y="282" width="104" height="24" rx="12" class="dart"/><text x="700" y="298" class="tcs" data-en="DART (IOMMU)">DART（IOMMU）</text>
     <rect x="28" y="340" width="798" height="52" rx="8" class="bus"/>
-    <text x="427" y="362" class="tcm">片上互连 + 系统级缓存（SLC，约 8 MB）+ 内存控制器</text>
-    <text x="427" y="380" class="tcs">物理内存只有一份，谁都不用拷贝；但只有 CPU 两个簇和 GPU 确认共用 SLC 并保持缓存一致</text>
+    <text x="427" y="362" class="tcm" data-en="On-chip fabric + system level cache (SLC, about 8 MB) + memory controller">片上互连 + 系统级缓存（SLC，约 8 MB）+ 内存控制器</text>
+    <text x="427" y="380" class="tcs" data-en="One copy of physical memory, nothing gets copied; only the CPU clusters and GPU are confirmed to share the SLC coherently">物理内存只有一份，谁都不用拷贝；但只有 CPU 两个簇和 GPU 确认共用 SLC 并保持缓存一致</text>
 
     <path class="wire dma" d="M122 392V424 M324 392V424 M526 392V424"/>
     <path class="wire" d="M730 392V424"/>
     <g class="gx">
-      <rect x="28" y="424" width="188" height="62" rx="8" class="blk"/><text x="122" y="450" class="tcm">显示引擎</text><text x="122" y="469" class="tcs">内屏 + 外接显示器 · 经 DART</text>
-      <rect x="230" y="424" width="188" height="62" rx="8" class="blk"/><text x="324" y="450" class="tcm">媒体引擎</text><text x="324" y="469" class="tcs">视频编解码 · 经 DART</text>
-      <rect x="432" y="424" width="188" height="62" rx="8" class="blk"/><text x="526" y="450" class="tcm">Thunderbolt / USB</text><text x="526" y="469" class="tcs">外设 · 经 DART</text>
-      <rect x="634" y="424" width="192" height="62" rx="8" class="blk"/><text x="730" y="450" class="tcm">SSD 控制器</text><text x="730" y="469" class="tcs">NVMe，主控在 SoC 里</text>
+      <rect x="28" y="424" width="188" height="62" rx="8" class="blk"/><text x="122" y="450" class="tcm" data-en="Display engine">显示引擎</text><text x="122" y="469" class="tcs" data-en="Internal + external · via DART">内屏 + 外接显示器 · 经 DART</text>
+      <rect x="230" y="424" width="188" height="62" rx="8" class="blk"/><text x="324" y="450" class="tcm" data-en="Media engine">媒体引擎</text><text x="324" y="469" class="tcs" data-en="Video encode/decode · via DART">视频编解码 · 经 DART</text>
+      <rect x="432" y="424" width="188" height="62" rx="8" class="blk"/><text x="526" y="450" class="tcm">Thunderbolt / USB</text><text x="526" y="469" class="tcs" data-en="Peripherals · via DART">外设 · 经 DART</text>
+      <rect x="634" y="424" width="192" height="62" rx="8" class="blk"/><text x="730" y="450" class="tcm" data-en="SSD controller">SSD 控制器</text><text x="730" y="469" class="tcs" data-en="NVMe, controller inside the SoC">NVMe，主控在 SoC 里</text>
     </g>
 
     <path class="wire coh" d="M826 366H872"/>
     <g class="gm">
       <rect x="872" y="66" width="220" height="326" rx="8" class="blk"/>
-      <text x="886" y="90" class="th">统一内存</text>
+      <text x="886" y="90" class="th" data-en="Unified memory">统一内存</text>
       <text x="886" y="116" class="tbig"><tspan data-hw="mem_gb">16</tspan> GB</text>
       <text x="886" y="140" class="ts"><tspan data-hw="mem_type">LPDDR4</tspan>X · <tspan data-hw="mem_vendor">Hynix</tspan></text>
-      <text x="886" y="170" class="ts">8 通道 × 16 位（128 位总线）</text>
-      <text x="886" y="188" class="ts">带宽上限 68.25 GB/s（Apple 公布）</text>
-      <text x="886" y="218" class="ts">页大小 <tspan data-hw="page_kb">16</tspan> KB</text>
-      <text x="886" y="236" class="ts">缓存行 <tspan data-hw="cacheline">128</tspan> 字节</text>
-      <text x="886" y="254" class="ts">虚拟地址 <tspan data-hw="va_bits">47</tspan> 位</text>
-      <text x="886" y="296" class="ts">内存颗粒和 SoC 封装在一起，</text>
-      <text x="886" y="314" class="ts">走线短，功耗与延时更低</text>
+      <text x="886" y="170" class="ts" data-en="8 channels × 16 bits (128-bit bus)">8 通道 × 16 位（128 位总线）</text>
+      <text x="886" y="188" class="ts" data-en="Up to 68.25 GB/s (Apple figure)">带宽上限 68.25 GB/s（Apple 公布）</text>
+      <text x="886" y="218" class="ts" data-en="Page size &lt;tspan data-hw=&quot;page_kb&quot;&gt;16&lt;/tspan&gt; KB">页大小 <tspan data-hw="page_kb">16</tspan> KB</text>
+      <text x="886" y="236" class="ts" data-en="Cache line &lt;tspan data-hw=&quot;cacheline&quot;&gt;128&lt;/tspan&gt; bytes">缓存行 <tspan data-hw="cacheline">128</tspan> 字节</text>
+      <text x="886" y="254" class="ts" data-en="Virtual address &lt;tspan data-hw=&quot;va_bits&quot;&gt;47&lt;/tspan&gt; bits">虚拟地址 <tspan data-hw="va_bits">47</tspan> 位</text>
+      <text x="886" y="296" class="ts" data-en="Memory sits in the SoC package:">内存颗粒和 SoC 封装在一起，</text>
+      <text x="886" y="314" class="ts" data-en="short wires, less power and delay">走线短，功耗与延时更低</text>
     </g>
-    <g class="gm"><rect x="872" y="424" width="220" height="62" rx="8" class="blk"/><text x="982" y="450" class="tcm">NAND 闪存 · <tspan data-hw="disk_label">512 GB</tspan></text><text x="982" y="469" class="tcs">由 SoC 里的 SSD 控制器直接管理</text></g>
+    <g class="gm"><rect x="872" y="424" width="220" height="62" rx="8" class="blk"/><text x="982" y="450" class="tcm" data-en="NAND flash · &lt;tspan data-hw=&quot;disk_label&quot;&gt;512 GB&lt;/tspan&gt;">NAND 闪存 · <tspan data-hw="disk_label">512 GB</tspan></text><text x="982" y="469" class="tcs" data-en="Managed by the SoC&#x27;s SSD controller">由 SoC 里的 SSD 控制器直接管理</text></g>
     <path class="wire" d="M826 455H872"/>
   </svg>
   </div>
   <div class="legend" style="margin:6px 0 4px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--text)" stroke-width="2.6"/></svg> 在缓存层次里：共用 SLC，硬件保持缓存一致（CPU 两个簇、GPU）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/></svg> 按外设方式接入：经各自的 DART（IOMMU）读写内存</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6"/></svg> 设备树里没看到对应的 DART</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--text)" stroke-width="2.6"/></svg> <span data-en="In the cache hierarchy: share the SLC, hardware keeps caches coherent (both CPU clusters, GPU)">在缓存层次里：共用 SLC，硬件保持缓存一致（CPU 两个簇、GPU）</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/></svg> <span data-en="Attached like a peripheral: reads and writes memory through its own DART (IOMMU)">按外设方式接入：经各自的 DART（IOMMU）读写内存</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--muted)" stroke-width="1.6"/></svg> <span data-en="No matching DART found in the device tree">设备树里没看到对应的 DART</span></span>
   </div>
 
   <div class="tablewrap"><table class="spec">
-    <thead><tr><th>模块</th><th class="l">关键参数</th><th class="l">来源</th></tr></thead>
+    <thead><tr><th data-en="Block">模块</th><th class="l" data-en="Key figures">关键参数</th><th class="l" data-en="Source">来源</th></tr></thead>
     <tbody>
-      <tr><td>P 核（Firestorm）</td><td class="l"><span data-hw="n_p">4</span> 个，L1I <span data-hw="l1i_p_kb">192</span> KB、L1D <span data-hw="l1d_p_kb">128</span> KB 每核私有；L2 <span data-hw="l2_p_mb">12</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>E 核（Icestorm）</td><td class="l"><span data-hw="n_e">4</span> 个，L1I <span data-hw="l1i_e_kb">128</span> KB、L1D <span data-hw="l1d_e_kb">64</span> KB 每核私有；L2 <span data-hw="l2_e_mb">4</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>工作频率</td><td class="l">P 簇有 <span data-hw="fp_n">15</span> 档，<span data-hw="fp_range">0.60–3.20</span> GHz；E 簇有 <span data-hw="fe_n">5</span> 档，<span data-hw="fe_range">0.60–2.06</span> GHz。实测：P 核满载稳定在 3.1–3.2 GHz（无风扇机身热降频前）；E 核日常在 0.97–1.6 GHz，后台满载约 0.95–1.6 GHz，高优先级挤入时可达 2.06 GHz</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>L2 之后</td><td class="l">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。SLAC、EXAM 两篇侧信道论文在 M1 上逆向测出 SLC 约 8 MB（比 P 簇 12 MB 的 L2 还小）。延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i>论文（M1）</td></tr>
-      <tr><td>内存</td><td class="l"><span data-hw="mem_gb">16</span> GB <span data-hw="mem_type">LPDDR4</span>X-4266（<span data-hw="mem_vendor">Hynix</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i>本机</td></tr>
-      <tr><td>内存带宽</td><td class="l">68.25 GB/s（Apple 公布）。本机实测单个 P 核即可吃满：顺序读持续 62.7 GB/s（控制器实测 62.1 GB/s）、拷贝持续 60.1 GB/s、顺序写突发 69–70 GB/s（持续约 34–37 GB/s）</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i>实测</td></tr>
-      <tr><td>内存控制器</td><td class="l">设备树 <code>dcs-num-channels</code> = 8，共 8 个 16 位通道、合计 128 位总线。LPDDR4X-4266 每根数据线 4266.67 Mb/s，128 × 4266.67 ÷ 8 = 68.27 GB/s，正好对应 Apple 公布的 68.25 GB/s</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-a"></i>带宽</td></tr>
-      <tr><td>GPU</td><td class="l"><span data-hw="gpu_cores">7</span> 核（MacBook Air 基础版），6 档调频（0.40–1.28 GHz），支持 Metal 3</td><td class="l"><i class="src s-m"></i>本机　<i class="src s-a"></i>Metal</td></tr>
-      <tr><td>Neural Engine</td><td class="l">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
-      <tr><td>GPU 与 Neural Engine 怎么接内存</td><td class="l">GPU（设备树 <code>sgx</code>，<code>gpu,t8103</code>）：没有对应的 DART；论文在 M1 上测到它的读操作会填进 SLC，CPU 的 L2 里有的数据它直接取，和 CPU 保持缓存一致。Neural Engine（<code>ane,t8020</code>）：前面挂着专属的 <code>dart-ane</code>，和显示、视频编解码、USB 一样按外设方式接入；它是否经过 SLC、是否和 CPU 保持硬件缓存一致，没有公开资料</td><td class="l"><i class="src s-m"></i>设备树<br><i class="src s-t"></i>SLC 行为<br><i class="src s-u"></i>ANE 一致性</td></tr>
-      <tr><td>指令集扩展</td><td class="l">ARMv8.4-A，支持指针认证（PAuth）、DotProd、FP16、LSE/LSE2、SHA3/SHA512/AES（不含 SME、MTE、BTI）；另带苹果私有 AMX 矩阵协处理器</td><td class="l"><i class="src s-m"></i>本机 sysctl</td></tr>
-      <tr><td>工艺</td><td class="l">TSMC 5 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+      <tr><td data-en="P cores (Firestorm)">P 核（Firestorm）</td><td class="l" data-en="&lt;span data-hw=&quot;n_p&quot;&gt;4&lt;/span&gt; cores; L1I &lt;span data-hw=&quot;l1i_p_kb&quot;&gt;192&lt;/span&gt; KB and L1D &lt;span data-hw=&quot;l1d_p_kb&quot;&gt;128&lt;/span&gt; KB private to each core; L2 &lt;span data-hw=&quot;l2_p_mb&quot;&gt;12&lt;/span&gt; MB shared by the cluster"><span data-hw="n_p">4</span> 个，L1I <span data-hw="l1i_p_kb">192</span> KB、L1D <span data-hw="l1d_p_kb">128</span> KB 每核私有；L2 <span data-hw="l2_p_mb">12</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i><span data-en="This Mac">本机</span></td></tr>
+      <tr><td data-en="E cores (Icestorm)">E 核（Icestorm）</td><td class="l" data-en="&lt;span data-hw=&quot;n_e&quot;&gt;4&lt;/span&gt; cores; L1I &lt;span data-hw=&quot;l1i_e_kb&quot;&gt;128&lt;/span&gt; KB and L1D &lt;span data-hw=&quot;l1d_e_kb&quot;&gt;64&lt;/span&gt; KB private to each core; L2 &lt;span data-hw=&quot;l2_e_mb&quot;&gt;4&lt;/span&gt; MB shared by the cluster"><span data-hw="n_e">4</span> 个，L1I <span data-hw="l1i_e_kb">128</span> KB、L1D <span data-hw="l1d_e_kb">64</span> KB 每核私有；L2 <span data-hw="l2_e_mb">4</span> MB 整簇共享</td><td class="l"><i class="src s-m"></i><span data-en="This Mac">本机</span></td></tr>
+      <tr><td data-en="Clock speeds">工作频率</td><td class="l" data-en="P cluster: &lt;span data-hw=&quot;fp_n&quot;&gt;15&lt;/span&gt; steps, &lt;span data-hw=&quot;fp_range&quot;&gt;0.60–3.20&lt;/span&gt; GHz; E cluster: &lt;span data-hw=&quot;fe_n&quot;&gt;5&lt;/span&gt; steps, &lt;span data-hw=&quot;fe_range&quot;&gt;0.60–2.06&lt;/span&gt; GHz. Measured: a fully loaded P core holds 3.1–3.2 GHz (until the fanless body throttles); E cores run 0.97–1.6 GHz day to day, about 0.95–1.6 GHz under full background load, and up to 2.06 GHz when high-priority work spills onto them">P 簇有 <span data-hw="fp_n">15</span> 档，<span data-hw="fp_range">0.60–3.20</span> GHz；E 簇有 <span data-hw="fe_n">5</span> 档，<span data-hw="fe_range">0.60–2.06</span> GHz。实测：P 核满载稳定在 3.1–3.2 GHz（无风扇机身热降频前）；E 核日常在 0.97–1.6 GHz，后台满载约 0.95–1.6 GHz，高优先级挤入时可达 2.06 GHz</td><td class="l"><i class="src s-m"></i><span data-en="This Mac">本机</span></td></tr>
+      <tr><td data-en="After L2">L2 之后</td><td class="l" data-en="There&#x27;s a system level cache (SLC) shared by both CPU clusters and the GPU. It&#x27;s exclusive with L2: a line is never in L2 and the SLC at the same time; CPU data only lands in the SLC after being evicted from L2. Two side-channel papers, SLAC and EXAM, reverse-engineered it on M1 at about 8 MB (smaller than the P cluster&#x27;s 12 MB L2). The latency curve shows no separate step because a small exclusive cache just extends L2&#x27;s capacity a little">有一层系统级缓存（SLC），两个 CPU 簇和 GPU 共用。它和 L2 是互斥的：一条数据不会同时在 L2 和 SLC 里，CPU 这边的数据是被挤出 L2 之后才落进 SLC。SLAC、EXAM 两篇侧信道论文在 M1 上逆向测出 SLC 约 8 MB（比 P 簇 12 MB 的 L2 还小）。延时曲线上看不出单独的台阶，因为互斥的小缓存只是把 L2 的容量往外延了一截</td><td class="l"><i class="src s-t"></i><span data-en="Papers (M1)">论文（M1）</span></td></tr>
+      <tr><td data-en="Memory">内存</td><td class="l" data-en="&lt;span data-hw=&quot;mem_gb&quot;&gt;16&lt;/span&gt; GB &lt;span data-hw=&quot;mem_type&quot;&gt;LPDDR4&lt;/span&gt;X-4266 (&lt;span data-hw=&quot;mem_vendor&quot;&gt;Hynix&lt;/span&gt;), &lt;span data-hw=&quot;page_kb&quot;&gt;16&lt;/span&gt; KB pages, &lt;span data-hw=&quot;cacheline&quot;&gt;128&lt;/span&gt;-byte cache lines"><span data-hw="mem_gb">16</span> GB <span data-hw="mem_type">LPDDR4</span>X-4266（<span data-hw="mem_vendor">Hynix</span>），页 <span data-hw="page_kb">16</span> KB，缓存行 <span data-hw="cacheline">128</span> 字节</td><td class="l"><i class="src s-m"></i><span data-en="This Mac">本机</span></td></tr>
+      <tr><td data-en="Memory bandwidth">内存带宽</td><td class="l" data-en="68.25 GB/s (Apple figure). On this Mac a single P core nearly saturates it: sequential read sustains 62.7 GB/s (62.1 GB/s at the controller), copy sustains 60.1 GB/s, sequential write bursts to 69–70 GB/s (about 34–37 GB/s sustained)">68.25 GB/s（Apple 公布）。本机实测单个 P 核即可吃满：顺序读持续 62.7 GB/s（控制器实测 62.1 GB/s）、拷贝持续 60.1 GB/s、顺序写突发 69–70 GB/s（持续约 34–37 GB/s）</td><td class="l"><i class="src s-a"></i>Apple　<i class="src s-m"></i><span data-en="Measured">实测</span></td></tr>
+      <tr><td data-en="Memory controller">内存控制器</td><td class="l" data-en="Device tree &lt;code&gt;dcs-num-channels&lt;/code&gt; = 8: eight 16-bit channels, a 128-bit bus in total. LPDDR4X-4266 runs 4266.67 Mb/s per data line, and 128 × 4266.67 ÷ 8 = 68.27 GB/s, matching Apple&#x27;s 68.25 GB/s">设备树 <code>dcs-num-channels</code> = 8，共 8 个 16 位通道、合计 128 位总线。LPDDR4X-4266 每根数据线 4266.67 Mb/s，128 × 4266.67 ÷ 8 = 68.27 GB/s，正好对应 Apple 公布的 68.25 GB/s</td><td class="l"><i class="src s-m"></i><span data-en="Device tree">设备树</span><br><i class="src s-a"></i><span data-en="Bandwidth">带宽</span></td></tr>
+      <tr><td>GPU</td><td class="l" data-en="&lt;span data-hw=&quot;gpu_cores&quot;&gt;7&lt;/span&gt; cores (base MacBook Air), 6 clock steps (0.40–1.28 GHz), Metal 3"><span data-hw="gpu_cores">7</span> 核（MacBook Air 基础版），6 档调频（0.40–1.28 GHz），支持 Metal 3</td><td class="l"><i class="src s-m"></i><span data-en="This Mac">本机</span>　<i class="src s-a"></i>Metal</td></tr>
+      <tr><td>Neural Engine</td><td class="l" data-en="16 cores">16 核</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
+      <tr><td data-en="How the GPU and Neural Engine reach memory">GPU 与 Neural Engine 怎么接内存</td><td class="l" data-en="GPU (device tree &lt;code&gt;sgx&lt;/code&gt;, &lt;code&gt;gpu,t8103&lt;/code&gt;): no matching DART; papers measured on M1 that its reads fill the SLC and it takes data straight from the CPU&#x27;s L2, staying coherent with the CPU. Neural Engine (&lt;code&gt;ane,t8020&lt;/code&gt;): sits behind its own &lt;code&gt;dart-ane&lt;/code&gt;, attached like a peripheral the same way as display, video and USB; whether it goes through the SLC or is hardware-coherent with the CPU isn&#x27;t documented anywhere public">GPU（设备树 <code>sgx</code>，<code>gpu,t8103</code>）：没有对应的 DART；论文在 M1 上测到它的读操作会填进 SLC，CPU 的 L2 里有的数据它直接取，和 CPU 保持缓存一致。Neural Engine（<code>ane,t8020</code>）：前面挂着专属的 <code>dart-ane</code>，和显示、视频编解码、USB 一样按外设方式接入；它是否经过 SLC、是否和 CPU 保持硬件缓存一致，没有公开资料</td><td class="l"><i class="src s-m"></i><span data-en="Device tree">设备树</span><br><i class="src s-t"></i><span data-en="SLC behavior">SLC 行为</span><br><i class="src s-u"></i><span data-en="ANE coherence">ANE 一致性</span></td></tr>
+      <tr><td data-en="Instruction set extensions">指令集扩展</td><td class="l" data-en="ARMv8.4-A with pointer authentication (PAuth), DotProd, FP16, LSE/LSE2, SHA3/SHA512/AES (no SME, MTE or BTI); plus Apple&#x27;s private AMX matrix coprocessor">ARMv8.4-A，支持指针认证（PAuth）、DotProd、FP16、LSE/LSE2、SHA3/SHA512/AES（不含 SME、MTE、BTI）；另带苹果私有 AMX 矩阵协处理器</td><td class="l"><i class="src s-m"></i><span data-en="This Mac (sysctl)">本机 sysctl</span></td></tr>
+      <tr><td data-en="Process">工艺</td><td class="l">TSMC 5 nm</td><td class="l"><i class="src s-a"></i>Apple</td></tr>
     </tbody>
   </table></div>
 
-  <h3>核内部：一条指令走过的路</h3>
-  <p class="note" style="margin-top:0">图里带“/周期”和“周期”的数字都是在这台 Apple M1 上用微基准实测出来的（<code>bench/uarch.c</code>、<code>bench/membench.c</code>），不是照搬公开资料。</p>
+  <h3 data-en="Inside a core: the path of one instruction">核内部：一条指令走过的路</h3>
+  <p class="note" style="margin-top:0" lang="zh">图里带“/周期”和“周期”的数字都是在这台 Apple M1 上用微基准实测出来的（<code>bench/uarch.c</code>、<code>bench/membench.c</code>），不是照搬公开资料。</p>
+  <p class="note" style="margin-top:0" lang="en">Every number with “/cycle” or “cycles” in these diagrams was measured on this Apple M1 with microbenchmarks (<code>bench/uarch.c</code>, <code>bench/membench.c</code>), not copied from public sources.</p>
   <div class="svgwrap" id="coreP"></div>
   <div class="svgwrap" id="coreE" style="margin-top:14px"></div>
 
-  <h3>P 核与 E 核对比（本机实测）</h3>
+  <h3 data-en="P core vs. E core (measured on this Mac)">P 核与 E 核对比（本机实测）</h3>
   <div class="tablewrap"><table class="spec" id="uarchTable"></table></div>
-  <p class="note">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限。它反映的是整条流水线里最窄的那一环，所以“整数加法 6 条/周期”说明 P 核有 6 个整数 ALU，E 核 3 个。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
+  <p class="note" lang="zh">测法：每类指令写一段手写汇编循环，循环体是几千条互不依赖的同类指令，稳定后每周期能过几条就是这一类的吞吐上限。它反映的是整条流水线里最窄的那一环，所以“整数加法 6 条/周期”说明 P 核有 6 个整数 ALU，E 核 3 个。乱序窗口的测法是让两次必定 miss 的访存之间隔 N 条填充指令：窗口装得下时两次 miss 重叠着等，装不下时只能一前一后，耗时翻倍。</p>
+  <p class="note" lang="en">How it's measured: for each kind of instruction, a hand-written assembly loop of thousands of independent instructions of that kind; how many get through per cycle once it settles is that kind's throughput limit. It reflects the narrowest point of the whole pipeline, so “integer add 6 per cycle” means the P core has 6 integer ALUs and the E core 3. The out-of-order window is measured by putting N filler instructions between two memory accesses that are sure to miss: if the window holds them all, the two misses wait in parallel; if not, they go one after the other and the time doubles.</p>
 
   <div class="tablewrap"><table class="spec">
-    <thead><tr><th>看板上的指标</th><th class="l">对应图里的哪一段</th><th class="l">数字偏高时意味着什么</th></tr></thead>
+    <thead><tr><th data-en="Dashboard metric">看板上的指标</th><th class="l" data-en="Part of the diagram">对应图里的哪一段</th><th class="l" data-en="What a high number means">数字偏高时意味着什么</th></tr></thead>
     <tbody>
-      <tr><td>前端停顿</td><td class="l">分支预测、取指、译码</td><td class="l">后端有空位，前端却送不出指令。常见原因是代码体量大造成 L1I 或指令 TLB 缺失</td></tr>
-      <tr><td>L1I MPKI</td><td class="l">取指</td><td class="l">热代码装不进 <span data-hw="l1i_p_kb">192</span> KB 的指令缓存</td></tr>
-      <tr><td>误预测、分支 MPKI</td><td class="l">分支预测，以及回到取指的那条虚线</td><td class="l">每次预测错都要冲刷流水线，乱序窗口越深浪费越多</td></tr>
-      <tr><td>后端停顿</td><td class="l">乱序窗口、执行单元、Load / Store 单元</td><td class="l">窗口被一条迟迟完不成的指令堵住，多数情况是在等访存</td></tr>
-      <tr><td>L1D、L2 MPKI</td><td class="l">L1D 和 L2</td><td class="l">数据局部性差。L2 缺失之后要去共享缓存或内存取，代价是上百个周期</td></tr>
-      <tr><td>dTLB MPKI</td><td class="l">数据 TLB</td><td class="l">访问的页太分散。页是 16 KB，同样的条目数能覆盖 x86 上 4 KB 页的 4 倍地址范围</td></tr>
-      <tr><td>IPC</td><td class="l">退休</td><td class="l">偏低才是问题。它是以上所有环节的综合结果</td></tr>
+      <tr><td data-en="Front-end stall">前端停顿</td><td class="l" data-en="Branch prediction, fetch, decode">分支预测、取指、译码</td><td class="l" data-en="The back end has room but the front end can&#x27;t deliver instructions. Usually large code causing L1I or instruction TLB misses">后端有空位，前端却送不出指令。常见原因是代码体量大造成 L1I 或指令 TLB 缺失</td></tr>
+      <tr><td>L1I MPKI</td><td class="l" data-en="Fetch">取指</td><td class="l" data-en="Hot code doesn&#x27;t fit in the &lt;span data-hw=&quot;l1i_p_kb&quot;&gt;192&lt;/span&gt; KB instruction cache">热代码装不进 <span data-hw="l1i_p_kb">192</span> KB 的指令缓存</td></tr>
+      <tr><td data-en="Bad speculation, branch MPKI">误预测、分支 MPKI</td><td class="l" data-en="Branch prediction, and the dashed line back to fetch">分支预测，以及回到取指的那条虚线</td><td class="l" data-en="Every misprediction flushes the pipeline; the deeper the out-of-order window, the more is wasted">每次预测错都要冲刷流水线，乱序窗口越深浪费越多</td></tr>
+      <tr><td data-en="Back-end stall">后端停顿</td><td class="l" data-en="Out-of-order window, execution units, load / store unit">乱序窗口、执行单元、Load / Store 单元</td><td class="l" data-en="The window is blocked by an instruction that won&#x27;t finish, usually one waiting on memory">窗口被一条迟迟完不成的指令堵住，多数情况是在等访存</td></tr>
+      <tr><td data-en="L1D, L2 MPKI">L1D、L2 MPKI</td><td class="l" data-en="L1D and L2">L1D 和 L2</td><td class="l" data-en="Poor data locality. After an L2 miss the data comes from the shared cache or memory, costing hundreds of cycles">数据局部性差。L2 缺失之后要去共享缓存或内存取，代价是上百个周期</td></tr>
+      <tr><td>dTLB MPKI</td><td class="l" data-en="Data TLB">数据 TLB</td><td class="l" data-en="Accesses spread over too many pages. Pages are 16 KB, so the same number of entries covers 4× the address range of 4 KB pages on x86">访问的页太分散。页是 16 KB，同样的条目数能覆盖 x86 上 4 KB 页的 4 倍地址范围</td></tr>
+      <tr><td>IPC</td><td class="l" data-en="Retire">退休</td><td class="l" data-en="Low is the problem. It&#x27;s the combined result of everything above">偏低才是问题。它是以上所有环节的综合结果</td></tr>
     </tbody>
   </table></div>
 
-  <p class="note">本机实测与 Dougall Johnson 对 Apple M1 的逆向高度一致：P 核（Firestorm）译码与退休宽度 8 条/周期（6 ALU / 2 MUL / 4 FP / 3 Load / 2 Store），整数物理寄存器窗口约 352–368 条（<code>nop</code> 在退休队列里会被折叠合并，因此 <code>nop</code> 填充测试下界超过 1536 条，实际非 <code>nop</code> 乱序窗口约 630 条）；E 核（Icestorm）宽度 4 条/周期（3 ALU / 1 MUL / 2 FP / 2 Load / 1 Store），窗口约 72–80 条。M1 没有 ARM SME 引擎，矩阵运算由苹果私有 AMX 协处理器（通过 Accelerate 框架调用）承担。</p>
+  <p class="note" lang="zh">本机实测与 Dougall Johnson 对 Apple M1 的逆向高度一致：P 核（Firestorm）译码与退休宽度 8 条/周期（6 ALU / 2 MUL / 4 FP / 3 Load / 2 Store），整数物理寄存器窗口约 352–368 条（<code>nop</code> 在退休队列里会被折叠合并，因此 <code>nop</code> 填充测试下界超过 1536 条，实际非 <code>nop</code> 乱序窗口约 630 条）；E 核（Icestorm）宽度 4 条/周期（3 ALU / 1 MUL / 2 FP / 2 Load / 1 Store），窗口约 72–80 条。M1 没有 ARM SME 引擎，矩阵运算由苹果私有 AMX 协处理器（通过 Accelerate 框架调用）承担。</p>
+  <p class="note" lang="en">Measurements on this Mac closely match Dougall Johnson's reverse engineering of Apple M1: the P core (Firestorm) decodes and retires 8 per cycle (6 ALU / 2 MUL / 4 FP / 3 Load / 2 Store), with an integer physical register window of about 352–368 (<code>nop</code>s are folded together in the retire queue, so the <code>nop</code>-filler test's lower bound exceeds 1536; the real non-<code>nop</code> out-of-order window is about 630); the E core (Icestorm) is 4 wide (3 ALU / 1 MUL / 2 FP / 2 Load / 1 Store) with a window of about 72–80. M1 has no ARM SME engine; matrix work goes to Apple's private AMX coprocessor (called through the Accelerate framework).</p>
 </details>
 
 <details class="card arch" id="mem">
-  <summary><span class="sumt">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen">点开展开</span></summary>
+  <summary><span class="sumt" data-en="4.2 Memory latency and bandwidth benchmark (measured on this Mac)">4.2 内存延时与带宽 benchmark（本机实测）</span><span class="sub" id="memWhen" data-en="Click to expand">点开展开</span></summary>
   <div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:14px">
-    <button id="memRun">重新测量</button>
-    <span class="sub" id="memMsg">约 1.5 分钟，延时、带宽、并发三张图一起重测，期间会占满 CPU 并用掉约 2 GB 内存</span>
+    <button id="memRun" data-en="Measure again">重新测量</button>
+    <span class="sub" id="memMsg" data-en="About 1.5 minutes; re-measures latency, bandwidth and concurrency together, maxing out the CPU and using about 2 GB of memory meanwhile">约 1.5 分钟，延时、带宽、并发三张图一起重测，期间会占满 CPU 并用掉约 2 GB 内存</span>
   </div>
 
-  <h3>延时：一次访存要等多久</h3>
+  <h3 data-en="Latency: how long one memory access waits">延时：一次访存要等多久</h3>
   <div class="tiles" id="memTiles"></div>
-  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化"></svg></div>
+  <div class="svgwrap"><svg id="latChart" viewBox="0 0 1100 400" role="img" aria-label="访存延时随工作集大小变化" data-aria-en="Memory access latency vs. working set size"></svg></div>
   <div class="legend" style="margin-top:6px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核，全随机（含 TLB 缺失）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> P 核，页内随机（TLB 命中）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，全随机</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> E 核，页内随机</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> <span data-en="P core, fully random (with TLB misses)">P 核，全随机（含 TLB 缺失）</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> <span data-en="P core, random within a page (TLB hits)">P 核，页内随机（TLB 命中）</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> <span data-en="E core, fully random">E 核，全随机</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2" stroke-dasharray="5 4"/></svg> <span data-en="E core, random within a page">E 核，页内随机</span></span>
   </div>
-  <p class="note">测法是追指针：每个节点占一整条 128 字节的缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和常规步长预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失和 DRAM 换行；虚线在一页（16 KB）之内随机跳完再换页，TLB 基本命中且更容易命中同一 DRAM 行缓冲（M1 P 核 512 MB 下页内随机约 30 ns、全随机约 110 ns）。两条线之间的差距包含页表遍历与行缓冲缺失的代价。纵轴是对数刻度，每个点取多段里最快的一段。</p>
+  <p class="note" lang="zh">测法是追指针：每个节点占一整条 128 字节的缓存行，下一个地址要等这一次 load 回来才知道，所以乱序执行和常规步长预取都帮不上忙，测到的是单次访存的完整延时。实线在整个工作集里随机跳，工作集一大每次都伴随 TLB 缺失和 DRAM 换行；虚线在一页（16 KB）之内随机跳完再换页，TLB 基本命中且更容易命中同一 DRAM 行缓冲（M1 P 核 512 MB 下页内随机约 30 ns、全随机约 110 ns）。两条线之间的差距包含页表遍历与行缓冲缺失的代价。纵轴是对数刻度，每个点取多段里最快的一段。</p>
+  <p class="note" lang="en">The method is pointer chasing: each node fills a whole 128-byte cache line, and the next address is only known once this load returns, so out-of-order execution and regular stride prefetching can't help; what's measured is the full latency of one access. Solid lines jump randomly across the whole working set, so once it's large every access also misses the TLB and opens a new DRAM row. Dashed lines jump randomly within one page (16 KB) before moving to the next, so the TLB mostly hits and the same DRAM row buffer is hit more often (on M1's P core at 512 MB: about 30 ns random within a page, about 110 ns fully random). The gap between the two includes the cost of page-table walks and row-buffer misses. The vertical axis is logarithmic; each point is the fastest of several runs.</p>
 
-  <h3>核降频时，谁跟着降</h3>
+  <h3 data-en="When a core slows down, what slows with it">核降频时，谁跟着降</h3>
   <div class="tablewrap"><table class="spec">
-    <thead><tr><th>访存落在哪一层</th><th class="l">P 核</th><th class="l">E 核</th><th class="l">结论</th></tr></thead>
+    <thead><tr><th data-en="Where the access lands">访存落在哪一层</th><th class="l" data-en="P core">P 核</th><th class="l" data-en="E core">E 核</th><th class="l" data-en="Takeaway">结论</th></tr></thead>
     <tbody>
-      <tr><td>L1</td><td class="l num">6.1 周期，0.83 到 3.10 GHz 下不变</td><td class="l num">5.1 周期，0.97 到 2.06 GHz 下不变</td><td class="l" style="white-space:normal">跟核同一个时钟。核降一半频率，L1 延时按纳秒算就长一倍</td></tr>
-      <tr><td>L2</td><td class="l num">18.5 周期，0.91 到 2.77 GHz 下不变</td><td class="l num">14.0 周期，0.97 到 2.06 GHz 下基本不变</td><td class="l" style="white-space:normal">也跟着簇的时钟走。L2 是整簇共用的，整簇又是同一个频率</td></tr>
-      <tr><td>内存</td><td class="l num">约 66 周期 + 8 ns（连续跑 35–48 ns，歇 10–30 ms 后 64–70 ns）</td><td class="l num">约 54 周期 + 92 ns（123–138 ns）</td><td class="l" style="white-space:normal">分成两段：核这边的几十个周期跟着核降频；内存接口和 DRAM 那边有独立调频与省电状态，不随核频线性变化</td></tr>
+      <tr><td>L1</td><td class="l num" data-en="6.1 cycles, unchanged from 0.83 to 3.10 GHz">6.1 周期，0.83 到 3.10 GHz 下不变</td><td class="l num" data-en="5.1 cycles, unchanged from 0.97 to 2.06 GHz">5.1 周期，0.97 到 2.06 GHz 下不变</td><td class="l" style="white-space:normal" data-en="Same clock as the core. Halve the core clock and L1 latency in nanoseconds doubles">跟核同一个时钟。核降一半频率，L1 延时按纳秒算就长一倍</td></tr>
+      <tr><td>L2</td><td class="l num" data-en="18.5 cycles, unchanged from 0.91 to 2.77 GHz">18.5 周期，0.91 到 2.77 GHz 下不变</td><td class="l num" data-en="14.0 cycles, nearly unchanged from 0.97 to 2.06 GHz">14.0 周期，0.97 到 2.06 GHz 下基本不变</td><td class="l" style="white-space:normal" data-en="Also follows the cluster&#x27;s clock. L2 is shared by the cluster, and the whole cluster runs at one clock">也跟着簇的时钟走。L2 是整簇共用的，整簇又是同一个频率</td></tr>
+      <tr><td data-en="Memory">内存</td><td class="l num" data-en="About 66 cycles + 8 ns (35–48 ns running continuously, 64–70 ns after a 10–30 ms rest)">约 66 周期 + 8 ns（连续跑 35–48 ns，歇 10–30 ms 后 64–70 ns）</td><td class="l num" data-en="About 54 cycles + 92 ns (123–138 ns)">约 54 周期 + 92 ns（123–138 ns）</td><td class="l" style="white-space:normal" data-en="Two parts: the few dozen cycles on the core&#x27;s side slow with the core; the memory interface and DRAM have their own clock and power states and don&#x27;t scale linearly with the core clock">分成两段：核这边的几十个周期跟着核降频；内存接口和 DRAM 那边有独立调频与省电状态，不随核频线性变化</td></tr>
     </tbody>
   </table></div>
-  <p class="note">测法（<code>bench/fscale.c</code>，M1 本机实测）：同一段追指针，中间插不同长度的休眠（0–30 ms），让系统把核调到不同频率，每一小段记下频率和每次访存的周期数，再拟合成“周期数 = 固定周期 + 固定纳秒 × 频率”。P 核短间隔（0.3–1 ms）活跃时页内随机访存约 35 ns，歇 10–30 ms 再访问升到 64–70 ns；E 核在后台 QoS 下一直在 123–138 ns，说明内存接口有独立的调频和省电状态。</p>
+  <p class="note" lang="zh">测法（<code>bench/fscale.c</code>，M1 本机实测）：同一段追指针，中间插不同长度的休眠（0–30 ms），让系统把核调到不同频率，每一小段记下频率和每次访存的周期数，再拟合成“周期数 = 固定周期 + 固定纳秒 × 频率”。P 核短间隔（0.3–1 ms）活跃时页内随机访存约 35 ns，歇 10–30 ms 再访问升到 64–70 ns；E 核在后台 QoS 下一直在 123–138 ns，说明内存接口有独立的调频和省电状态。</p>
+  <p class="note" lang="en">How it's measured (<code>bench/fscale.c</code>, on this M1): the same pointer chase with sleeps of different lengths in between (0–30 ms), so the system moves the core to different clocks; each short run records the clock and cycles per access, then everything is fitted to “cycles = fixed cycles + fixed nanoseconds × clock”. With short gaps (0.3–1 ms) a P core's random-within-page access takes about 35 ns, rising to 64–70 ns after a 10–30 ms rest; E cores under background QoS stay at 123–138 ns throughout, which shows the memory interface has its own clock and power states.</p>
 
-  <h3>带宽：每秒能搬多少数据</h3>
+  <h3 data-en="Bandwidth: how much data moves per second">带宽：每秒能搬多少数据</h3>
   <div class="tablewrap"><table class="spec" id="bwTable"></table></div>
   <p class="note" id="bwIdle"></p>
-  <p class="note">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 68.25 GB/s（LPDDR4X-4266 × 128 位总线 ÷ 8 = 68.27 GB/s）。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（M1 来自 IOReport <code>PMP / DRAM Bandwidth</code> 的精确字节计数，不截顶），和本程序的记账无关，可直接对照：P 核纯读（62 GB/s）与拷贝（读 30 + 写 30 GB/s）两侧吻合；纯写持续受限于约 34 GB/s 的单向写入上限（单次突发可借缓存吸收冲到 69–70 GB/s）；E 核拷贝时控制器读是写的 2 倍、triad 是 3 倍（P 核是 1 倍和 2 倍），多出来的是写分配（RFO）——E 核写缓存行前会先从内存读入，P 核跳过读入，所以 STREAM 口径在 E 核上低估了真实流量。“全部 8 核”的峰值略低，因为峰值要等最慢的线程（E 核）跑完一遍。E 核分两种测法：“后台”用后台 QoS，E 簇停在约 0.9–1.0 GHz；“高频”先用空转线程占满 4 个 P 核，再起 utility 线程挤到 E 核上（高频 4 线程会有少量时间落到 P 核上，标 ⚠，峰值因此偏高，看持续值更可靠）。</p>
-  <h3>并发：一个核能同时挂住几个 cache miss</h3>
-  <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化"></svg></div>
+  <p class="note" lang="zh">每个线程在自己的三个 64 MB 数组上做顺序访问，取 8 次里最快的一次，按 STREAM 的口径计字节（读算 1 个数组，拷贝算 2 个，triad 算 3 个）。条的满格是 Apple 公布的 68.25 GB/s（LPDDR4X-4266 × 128 位总线 ÷ 8 = 68.27 GB/s）。每格大字和条是峰值；小字“持续”是同一个内核连跑约 1 秒、按跑完的遍数算的带宽，“控制器”是同一秒里内存控制器自己统计的读加写（M1 来自 IOReport <code>PMP / DRAM Bandwidth</code> 的精确字节计数，不截顶），和本程序的记账无关，可直接对照：P 核纯读（62 GB/s）与拷贝（读 30 + 写 30 GB/s）两侧吻合；纯写持续受限于约 34 GB/s 的单向写入上限（单次突发可借缓存吸收冲到 69–70 GB/s）；E 核拷贝时控制器读是写的 2 倍、triad 是 3 倍（P 核是 1 倍和 2 倍），多出来的是写分配（RFO）——E 核写缓存行前会先从内存读入，P 核跳过读入，所以 STREAM 口径在 E 核上低估了真实流量。“全部 8 核”的峰值略低，因为峰值要等最慢的线程（E 核）跑完一遍。E 核分两种测法：“后台”用后台 QoS，E 簇停在约 0.9–1.0 GHz；“高频”先用空转线程占满 4 个 P 核，再起 utility 线程挤到 E 核上（高频 4 线程会有少量时间落到 P 核上，标 ⚠，峰值因此偏高，看持续值更可靠）。</p>
+  <p class="note" lang="en">Each thread streams through its own three 64 MB arrays, taking the fastest of 8 runs, with bytes counted the STREAM way (read counts 1 array, copy 2, triad 3). A full bar is Apple's 68.25 GB/s (LPDDR4X-4266 × 128-bit bus ÷ 8 = 68.27 GB/s). The big number and the bar are the peak; the small “sustained” figure is the same kernel run for about 1 second, counted by completed passes, and “ctrl” is what the memory controller itself counted for reads plus writes in that second (on M1, exact byte counts from IOReport's <code>PMP / DRAM Bandwidth</code>, not capped), independent of this program's bookkeeping, so it serves as a direct cross-check. On P cores pure read (62 GB/s) and copy (30 read + 30 write GB/s) agree on both sides; pure write is limited to about 34 GB/s one-way sustained (a single burst can be absorbed by the caches and reach 69–70 GB/s). On E cores the controller shows reads at 2× writes for copy and 3× for triad (versus 1× and 2× on P cores); the extra is write-allocate (RFO): an E core reads a cache line from memory before writing it, a P core skips that read, so the STREAM count underestimates the real traffic on E cores. “All 8 cores” peaks a bit lower, because the peak waits for the slowest threads (the E cores) to finish a pass. E cores are measured two ways: “background” uses background QoS, with the E cluster around 0.9–1.0 GHz; “high clock” first fills the 4 P cores with spinning threads, then starts utility threads that get pushed onto E cores (the 4-thread high-clock run spends a little time on P cores, marked ⚠, which inflates the peak, so the sustained value is more reliable).</p>
+  <h3 data-en="Concurrency: how many cache misses one core keeps in flight">并发：一个核能同时挂住几个 cache miss</h3>
+  <div class="svgwrap"><svg id="mlpChart" viewBox="0 0 1100 360" role="img" aria-label="每秒完成的访存数随独立指针链条数的变化" data-aria-en="Memory accesses completed per second vs. number of independent pointer chains"></svg></div>
   <div class="legend" style="margin-top:6px">
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> P 核（3.1–3.2 GHz）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> E 核，高频（P 核被占满时挤过来，约 2.1 GHz）</span>
-    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--idle)" stroke-width="2.2"/></svg> E 核，后台 QoS（约 1.7–1.9 GHz）</span>
-    <span>实线全随机，虚线页内随机</span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--p)" stroke-width="2.2"/></svg> <span data-en="P core (3.1–3.2 GHz)">P 核（3.1–3.2 GHz）</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--e)" stroke-width="2.2"/></svg> <span data-en="E core, high clock (pushed over when P cores are full, about 2.1 GHz)">E 核，高频（P 核被占满时挤过来，约 2.1 GHz）</span></span>
+    <span><svg width="28" height="8"><path d="M0 4H28" stroke="var(--idle)" stroke-width="2.2"/></svg> <span data-en="E core, background QoS (about 1.7–1.9 GHz)">E 核，后台 QoS（约 1.7–1.9 GHz）</span></span>
+    <span data-en="Solid: fully random; dashed: random within a page">实线全随机，虚线页内随机</span>
   </div>
-  <p class="note">测法（<code>bench/mlp.c</code>，本机实测）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。M1 上 P 核全随机单链约 109 ns，在 K = 48–64 附近饱和到约 2.31 亿次/秒，按 Little 定律（吞吐 × 单链延时）折合约 25 个 miss 同时在途；E 核后台全随机单链约 220 ns，K = 24 饱和到约 0.93 亿次/秒（约 20 个在途）。注意 M1 上“E 核高频”受调度器影响仍有 20%–45% 周期落在 P 核上，仅作参考。把鼠标移到图上看每一点的读数。</p>
+  <p class="note" lang="zh">测法（<code>bench/mlp.c</code>，本机实测）：在 512 MB 的工作集里同时追 K 条互不相干的指针链。一条链内部是串行的，链和链之间可以重叠，所以 K 小的时候每秒完成的访存数跟着 K 线性涨，涨不动的地方就是一个核能同时挂住的 miss 数的上限。M1 上 P 核全随机单链约 109 ns，在 K = 48–64 附近饱和到约 2.31 亿次/秒，按 Little 定律（吞吐 × 单链延时）折合约 25 个 miss 同时在途；E 核后台全随机单链约 220 ns，K = 24 饱和到约 0.93 亿次/秒（约 20 个在途）。注意 M1 上“E 核高频”受调度器影响仍有 20%–45% 周期落在 P 核上，仅作参考。把鼠标移到图上看每一点的读数。</p>
+  <p class="note" lang="en">How it's measured (<code>bench/mlp.c</code>, on this Mac): follow K unrelated pointer chains at once in a 512 MB working set. Each chain is serial, but chains can overlap, so for small K the accesses per second grow linearly with K; where it stops growing is the limit on misses one core can keep in flight. On M1 a P core's single fully random chain takes about 109 ns and saturates around K = 48–64 at about 231 million accesses per second, which by Little's law (throughput × single-chain latency) is about 25 misses in flight; an E core under background QoS takes about 220 ns per chain and saturates at K = 24 at about 93 million per second (about 20 in flight). Note that on M1 the “E core, high clock” case still spends 20%–45% of its cycles on P cores because of the scheduler, so treat it as a rough reference. Hover the chart to read each point.</p>
 
 </details>

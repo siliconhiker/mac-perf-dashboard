@@ -46,7 +46,8 @@
    ],
    "group": "CPU",
    "source": "inferred",
-   "note": "{{keys:cpu_p}}。CLPC 模型给整个 CPU {{m_cpu|2}} W（P 核、E 核、缓存三路实测合计 {{cpu_sum|2}} W）。M1 实测 1 个 / 4 个 P 核纯计算跑满时 3.1 / 6.2 W（0.94–0.95 V），统一负载 <code>load_cpu.c</code> 全核跑满时 P 核 4.09 W；只跑 E 核或 GPU 时不动。Neural Engine 也共用这一路（2026-12-14 实测：Core ML 单独跑满 ANE 时 P 核仅占约 0.2 个核，<code>PP0b</code> 升至 4.91 W、CLPC/PMP ANE 为 6.09 W）"
+   "note": "{{keys:cpu_p}}。CLPC 模型给整个 CPU {{m_cpu|2}} W（P 核、E 核、缓存三路实测合计 {{cpu_sum|2}} W）。M1 实测 1 个 / 4 个 P 核纯计算跑满时 3.1 / 6.2 W（0.94–0.95 V），统一负载 <code>load_cpu.c</code> 全核跑满时 P 核 4.09 W；只跑 E 核或 GPU 时不动。Neural Engine 也共用这一路（2026-12-14 实测：Core ML 单独跑满 ANE 时 P 核仅占约 0.2 个核，<code>PP0b</code> 升至 4.91 W、CLPC/PMP ANE 为 6.09 W）",
+   "note_en": "{{keys:cpu_p}}. The CLPC model puts the whole CPU at {{m_cpu|2}} W (the measured P core, E core and cache rails add up to {{cpu_sum|2}} W). Measured on M1: 3.1 / 6.2 W with 1 / 4 P cores fully loaded on pure compute (0.94–0.95 V); 4.09 W on the P cores with the standard load <code>load_cpu.c</code> on all cores; it doesn't move when only E cores or the GPU run. The Neural Engine shares this rail too (measured 2026-12-14: with Core ML maxing out the ANE alone, the P cores were only about 0.2 cores busy, yet <code>PP0b</code> rose to 4.91 W, with CLPC/PMP ANE at 6.09 W)"
   },
   {
    "id": "cpu_e",
@@ -56,7 +57,8 @@
    ],
    "group": "CPU",
    "source": "inferred",
-   "note": "{{keys:cpu_e}}。M1 实测 4 个后台 QoS 线程（低频）0.38 W（0.67 V），8 线程跑满（4 个落在高频 E 核 2.06 GHz）时 0.52–0.91 W（0.86 V）；只跑 P 核或 GPU 时几乎不动"
+   "note": "{{keys:cpu_e}}。M1 实测 4 个后台 QoS 线程（低频）0.38 W（0.67 V），8 线程跑满（4 个落在高频 E 核 2.06 GHz）时 0.52–0.91 W（0.86 V）；只跑 P 核或 GPU 时几乎不动",
+   "note_en": "{{keys:cpu_e}}. Measured on M1: 0.38 W (0.67 V) with 4 background-QoS threads (low clock); 0.52–0.91 W (0.86 V) with 8 threads fully loaded (4 of them on E cores at the high 2.06 GHz clock); barely moves when only P cores or the GPU run"
   },
   {
    "id": "sram",
@@ -66,7 +68,8 @@
    ],
    "group": "CPU",
    "source": "inferred",
-   "note": "{{keys:sram}}。电压最低停在 0.84 V 附近，P 核满载时升到 1.08 V，符合缓存 SRAM 的单独供电特征。M1 空闲时 0 W，全核 <code>load_cpu.c</code> 0.35 W，4 个 P 核高强度计算 0.50 W，流式访存时 0.57–0.68 W（换页高峰可达 1.9 W）"
+   "note": "{{keys:sram}}。电压最低停在 0.84 V 附近，P 核满载时升到 1.08 V，符合缓存 SRAM 的单独供电特征。M1 空闲时 0 W，全核 <code>load_cpu.c</code> 0.35 W，4 个 P 核高强度计算 0.50 W，流式访存时 0.57–0.68 W（换页高峰可达 1.9 W）",
+   "note_en": "{{keys:sram}}. Its voltage bottoms out near 0.84 V and rises to 1.08 V with P cores fully loaded, typical of a separate supply for cache SRAM. On M1: 0 W idle, 0.35 W with <code>load_cpu.c</code> on all cores, 0.50 W with 4 P cores on heavy compute, 0.57–0.68 W when streaming memory (up to 1.9 W at paging peaks)"
   },
   {
    "id": "gpu",
@@ -75,7 +78,8 @@
     "PP1b"
    ],
    "source": "inferred",
-   "note": "{{keys:gpu}}。M1 上统一负载 Core ML 跑满 GPU 时 90 秒稳定 7.61 W（1.28 GHz 全程不降频，电压 ~0.90 V；短时热态可达 8.2 W），Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.03 W（纯空闲）或 0.9–1.0 W（轻度桌面）[[。CLPC 模型现在给 GPU {{gpu_model|2}} W（跑满时约实测轨的 1.10 倍），堆叠图用实测的轨]]"
+   "note": "{{keys:gpu}}。M1 上统一负载 Core ML 跑满 GPU 时 90 秒稳定 7.61 W（1.28 GHz 全程不降频，电压 ~0.90 V；短时热态可达 8.2 W），Metal 计算跑满时 6.06 W（0.91 V），其余负载下停在 0.03 W（纯空闲）或 0.9–1.0 W（轻度桌面）[[。CLPC 模型现在给 GPU {{gpu_model|2}} W（跑满时约实测轨的 1.10 倍），堆叠图用实测的轨]]",
+   "note_en": "{{keys:gpu}}. On M1, with the standard Core ML load maxing out the GPU: a steady 7.61 W for 90 seconds (1.28 GHz with no throttling, about 0.90 V; briefly up to 8.2 W when hot); 6.06 W (0.91 V) with Metal compute maxed out; otherwise 0.03 W (fully idle) or 0.9–1.0 W (light desktop use)[[. The CLPC model now puts the GPU at {{gpu_model|2}} W (about 1.10× the measured rail at full load); the stacked chart uses the measured rail]]"
   },
   {
    "id": "dram",
@@ -86,7 +90,8 @@
     "PP9b"
    ],
    "source": "inferred",
-   "note": "{{keys:dram}}，三路都是 SMC 的功率传感器。按控制器实测带宽（<code>PMP / DRAM Bandwidth</code>）做过受控阶梯（2026-12-14，见 <code>data/m1/20261214_membw.md</code>）：空闲约 0.03 W，2.6–60.0 GB/s 范围内斜率约每 GB/s 43–45 mW，满带宽 60 GB/s 时三路合计 2.45–2.58 W（<code>PR4b</code> 1.43–1.48 W，恒压 1.05–1.06 V 对应 LPDDR4X 颗粒供电 VDD2；<code>PP2b</code> 0.82–0.89 W；<code>PP9b</code> 0.20–0.21 W）。CLPC 模型（DRAM + DCS）现在给 {{m_dram|2}} W，只作对照"
+   "note": "{{keys:dram}}，三路都是 SMC 的功率传感器。按控制器实测带宽（<code>PMP / DRAM Bandwidth</code>）做过受控阶梯（2026-12-14，见 <code>data/m1/20261214_membw.md</code>）：空闲约 0.03 W，2.6–60.0 GB/s 范围内斜率约每 GB/s 43–45 mW，满带宽 60 GB/s 时三路合计 2.45–2.58 W（<code>PR4b</code> 1.43–1.48 W，恒压 1.05–1.06 V 对应 LPDDR4X 颗粒供电 VDD2；<code>PP2b</code> 0.82–0.89 W；<code>PP9b</code> 0.20–0.21 W）。CLPC 模型（DRAM + DCS）现在给 {{m_dram|2}} W，只作对照",
+   "note_en": "{{keys:dram}}, all three are SMC power sensors. A controlled step test against the controller's measured bandwidth (<code>PMP / DRAM Bandwidth</code>, 2026-12-14, see <code>data/m1/20261214_membw.md</code>): about 0.03 W idle; from 2.6 to 60.0 GB/s the slope is about 43–45 mW per GB/s; at the full 60 GB/s the three add up to 2.45–2.58 W (<code>PR4b</code> 1.43–1.48 W at a constant 1.05–1.06 V, matching the LPDDR4X chips' VDD2 supply; <code>PP2b</code> 0.82–0.89 W; <code>PP9b</code> 0.20–0.21 W). The CLPC model (DRAM + DCS) now says {{m_dram|2}} W, for comparison only"
   },
   {
    "id": "ssd",
@@ -95,15 +100,21 @@
     "PR6b"
    ],
    "source": "inferred",
-   "note": "{{keys:ssd}}（2.59 V，NAND 闪存颗粒供电 VCC）。M1 实测空闲恒为 0.00 W，CPU/GPU 满载时不动；持续直写 2.63 GB/s 时 1.12 W，直读 2.97 GB/s 时 1.02 W（SSD 控制器与转换损耗另约 1.8 W，留在「主轨其余」里）"
+   "note": "{{keys:ssd}}（2.59 V，NAND 闪存颗粒供电 VCC）。M1 实测空闲恒为 0.00 W，CPU/GPU 满载时不动；持续直写 2.63 GB/s 时 1.12 W，直读 2.97 GB/s 时 1.02 W（SSD 控制器与转换损耗另约 1.8 W，留在「主轨其余」里）",
+   "note_en": "{{keys:ssd}} (2.59 V, the NAND flash chips' VCC supply). Measured on M1: always 0.00 W idle, unmoved by full CPU/GPU load; 1.12 W writing directly at a sustained 2.63 GB/s, 1.02 W reading directly at 2.97 GB/s (the SSD controller and conversion loss add about 1.8 W more, which stays in “Rest of main rail”)"
   }
  ],
  "notes": {
   "rails_other": "其余 {{n_other_rails}} 路电源轨的和，逐个读数见下，平时合计约 0.1–0.2 W。CLPC 模型现在给 Neural Engine {{m_ane|2}} W（跑满时 6.09 W，与 P 核共用 <code>PP0b</code>）",
+  "rails_other_en": "Sum of the other {{n_other_rails}} power rails, each listed below; usually about 0.1–0.2 W in total. The CLPC model now puts the Neural Engine at {{m_ane|2}} W (6.09 W fully loaded; it shares <code>PP0b</code> with the P cores)",
   "rest": "主电源轨 <code>PMVC</code>（3.8 V）减去上面所有已测电源轨。亮屏空闲时约 1.0 W（基础开销），实测拆解由四部分组成：① 主板/PMIC 静态底座约 0.35–0.45 W（系统仍在运行、仅关闭显示器 Display Sleep 时实测，非合盖睡眠）；② 亮屏常驻的片上未传感 SoC 模块（<code>PMP / Energy Counters</code> 实时显示 <code>SOC_REST</code>、<code>DISP</code>、<code>GPU SRAM</code> 与媒体引擎，连降压损耗约 0.5–0.6 W）；③ VRM 降压转换损耗与未传感辅域（随已测各路增长，CPU/GPU 单路阶跃斜率 25.9% / 24.6%，混合负载约 25–40%）；④ SSD 持续满速读写时除 <code>PR6b</code> 外另约 1.8 W 的控制器与转换损耗（M1 实测 Wi-Fi/蓝牙不走主轨）",
+  "rest_en": "Main rail <code>PMVC</code> (3.8 V) minus all the measured rails above. About 1.0 W with the screen on and idle (base overhead). The measured breakdown has four parts: ① a board/PMIC static floor of about 0.35–0.45 W (measured with the Mac still running and only the display off via Display Sleep, not lid-closed sleep); ② on-chip SoC blocks without sensors that stay on while the screen is on (<code>PMP / Energy Counters</code> shows <code>SOC_REST</code>, <code>DISP</code>, <code>GPU SRAM</code> and the media engine live; about 0.5–0.6 W including step-down loss); ③ VRM step-down conversion loss and unsensed auxiliary domains (growing with the measured rails; single-rail step slopes of 25.9% for CPU and 24.6% for GPU, about 25–40% under mixed load); ④ during sustained full-speed SSD reads and writes, about 1.8 W of controller and conversion loss beyond <code>PR6b</code> (measured on M1: Wi-Fi/Bluetooth are not on the main rail)",
   "usb": "USB-C 口上的设备从本机取的电，读自电池管理芯片的 <code>PowerOutDetails</code>（<code>ioreg -rn AppleSmartBattery</code>），没接设备时是 0",
+  "usb_en": "Power drawn from this Mac by devices on the USB-C ports, read from the battery management chip's <code>PowerOutDetails</code> (<code>ioreg -rn AppleSmartBattery</code>); 0 with nothing plugged in",
   "off": "整机（<code>PSTR</code>）减去主电源轨，再减去 USB-C 向外供电，主要是屏幕背光/面板驱动与无线模块。M1 实测 Broadcom <code>BCM4378</code>（Wi-Fi 6 + 蓝牙 5.0 复合芯片）走主轨之外：双开空闲约 0.60 W、仅开 Wi-Fi 约 0.56 W、仅开蓝牙约 0.27 W（双开时单关蓝牙仅省 ~0.04 W，双关才能省掉 0.60 W），活跃下载（9.4 MB/s）约 0.88 W。0% 亮度（1.40 W，含无线 ~0.60 W）只是关背光、TCON/驱动 IC 仍在 60 Hz 工作（约 0.80 W；系统未睡眠仅关闭显示器 Display Sleep 后驱动一并断电，整机降至 0.68–0.83 W、主轨之外 0.31–0.33 W 为 Wi-Fi 省电待机）；接电源时还含适配器输入端的转换损耗",
-  "total": "<code>PSTR</code>，系统总功率。M1 上用电池时它和电量计的电压 × 电流相差 0.07 W 以内，接电源时和适配器输入 <code>PDTR</code> 相差 0.06 W 以内；电池放电功率 <code>PPBR</code> 在这台机器上有约 1.5–2.5 W 的零点偏置，所以不用"
+  "off_en": "Whole Mac (<code>PSTR</code>) minus the main rail, minus USB-C power out: mostly screen backlight/panel drivers and the wireless module. Measured on M1, the Broadcom <code>BCM4378</code> (Wi-Fi 6 + Bluetooth 5.0 combo chip) is off the main rail: about 0.60 W idle with both on, about 0.56 W with only Wi-Fi, about 0.27 W with only Bluetooth (with both on, turning off just Bluetooth saves only ~0.04 W; only turning off both saves the 0.60 W), about 0.88 W while actively downloading (9.4 MB/s). At 0% brightness (1.40 W, including ~0.60 W of wireless) only the backlight is off; the TCON/driver ICs still run at 60 Hz (about 0.80 W; once the display turns off via Display Sleep with the Mac still awake, the drivers lose power too, the whole Mac drops to 0.68–0.83 W, and the 0.31–0.33 W left off the main rail is Wi-Fi power-save standby). On power it also holds the adapter's input conversion loss",
+  "total": "<code>PSTR</code>，系统总功率。M1 上用电池时它和电量计的电压 × 电流相差 0.07 W 以内，接电源时和适配器输入 <code>PDTR</code> 相差 0.06 W 以内；电池放电功率 <code>PPBR</code> 在这台机器上有约 1.5–2.5 W 的零点偏置，所以不用",
+  "total_en": "<code>PSTR</code>, total system power. On M1 it's within 0.07 W of the fuel gauge's voltage × current on battery, and within 0.06 W of the adapter input <code>PDTR</code> on power; the battery discharge power <code>PPBR</code> has a zero offset of about 1.5–2.5 W on this Mac, so it isn't used"
  },
  "screen": {
   "MacBookAir10,1": {
@@ -192,29 +203,49 @@
   "memBandwidthGBs": 68.25,
   "tree": {
    "mainSub": "SoC、内存、SSD",
+   "mainSub_en": "SoC, memory, SSD",
    "restName": "主轨其余（SoC 辅域、转换损耗、SSD 控制器）",
+   "restName_en": "Rest of main rail (SoC auxiliary, conversion loss, SSD controller)",
    "restSub": "SoC 辅域、转换损耗、SSD 控制器",
+   "restSub_en": "SoC auxiliary, conversion loss, SSD controller",
    "offSub": "不走主轨（屏幕、无线等）",
-   "calibStep": "40%–50% 之间有一个台阶"
+   "offSub_en": "Off the main rail (screen, wireless, etc.)",
+   "calibStep": "40%–50% 之间有一个台阶",
+   "calibStep_en": "there's a step between 40% and 50%"
   },
   "notes": [
    {
     "k": "「其他」构成",
+    "k_en": "What “Other” holds",
     "items": [
      "<b>无线芯片</b>（<code>BCM4378</code>，走主轨之外）：Wi-Fi + 蓝牙双开空闲约 <b>0.60 W</b>，仅开 Wi-Fi 约 <b>0.56 W</b>，仅开蓝牙约 <b>0.27 W</b>（双关归零），活跃下载约 <b>0.88 W</b>。",
      "<b>面板驱动</b>（TCON 与行列驱动 IC）：60 Hz 刷像素的常驻电子功耗，约 <b>0.80 W</b>（0% 亮度仍在工作，此时“其他”合计 <b>{{base|2}} W</b>；仅系统关闭显示器 Display Sleep 才断电，此时主轨之外降至 0.31–0.33 W 为 Wi-Fi 省电待机）。",
      "<b>屏幕发光</b>（背光 LED）：随亮度滑块变化，当前亮度下较 0% 增加约 <b>{{bright_delta|2}} W</b>（0% → 100% 增幅约 <b>{{span|1}} W</b>，40%–50% 之间有一个台阶；键盘背光等不走主轨的小部件也落在此处）。",
      "<b>整机睡眠 / 合盖</b>：全部暂停，看板曲线断成空白；按 <code>pmset -g log</code> 过夜睡眠电量变化折算，平均约 <b>0.05–0.07 W</b>（13.8 小时掉 2%、10.9 小时掉 1%，含定时暗唤醒）。"
+    ],
+    "items_en": [
+     "<b>Wireless chip</b> (<code>BCM4378</code>, off the main rail): about <b>0.60 W</b> idle with Wi-Fi + Bluetooth both on, about <b>0.56 W</b> with only Wi-Fi, about <b>0.27 W</b> with only Bluetooth (zero with both off), about <b>0.88 W</b> while actively downloading.",
+     "<b>Panel drivers</b> (TCON and row/column driver ICs): the constant electronics power of refreshing pixels at 60 Hz, about <b>0.80 W</b> (still running at 0% brightness, when “Other” totals <b>{{base|2}} W</b>; they only lose power when the system turns the display off via Display Sleep, and then what's left off the main rail drops to 0.31–0.33 W, which is Wi-Fi power-save standby).",
+     "<b>Screen light</b> (backlight LEDs): changes with the brightness slider; at the current brightness about <b>{{bright_delta|2}} W</b> above 0% (0% → 100% adds about <b>{{span|1}} W</b>, with a step between 40% and 50%; keyboard backlight and other small parts off the main rail land here too).",
+     "<b>Sleep / lid closed</b>: everything pauses and the dashboard curves go blank; from overnight battery changes in <code>pmset -g log</code> it averages about <b>0.05–0.07 W</b> (2% over 13.8 hours, 1% over 10.9 hours, including scheduled dark wakes)."
     ]
    },
    {
     "k": "「主轨其余」构成",
+    "k_en": "What “Rest of main rail” holds",
     "lead": "主电源轨减去各路有读数的部件，当前 <b>{{rest|2}} W</b> = 亮屏基础开销约 <b>{{rest_base|1}} W</b> + 随负载部分约 <b>{{rest_load|2}} W</b>：",
+    "lead_en": "Main rail minus every part with a reading, now <b>{{rest|2}} W</b> = screen-on base overhead of about <b>{{rest_base|1}} W</b> + a load-dependent part of about <b>{{rest_load|2}} W</b>:",
     "items": [
      "<b>主板/PMIC 底座</b>：约 <b>0.35–0.45 W</b>（系统仍在运行、仅关闭显示器 Display Sleep 时主轨 <code>PMVC</code> 降至 0.36–0.45 W，非合盖睡眠；含 SoC 外板载芯片/PMIC 静态电流、SSD 待机与内存自刷新）。",
      "[[<b>片上未单列模块</b>（<code>PMP</code> 免 root 实时模型，当前合计 <b>{{pmp_sum|2}} W</b>）：片上互连 <code>SOC_REST</code> <b>{{pmp_soc|2}} W</b> · SoC 显示引擎 <code>DISP</code> <b>{{pmp_disp|2}} W</b> · GPU 缓存 <b>{{pmp_gsram|2}} W</b> · 媒体引擎 <b>{{pmp_media|2}} W</b>（亮屏常驻，连降压损耗约 0.5–0.6 W）。||<b>片上未单列模块</b>：亮屏常驻约 <b>0.45–0.55 W</b>（含片上互连 <code>SOC_REST</code>、SoC 显示引擎 <code>DISP</code>、GPU 缓存与媒体引擎，连降压损耗约 0.5–0.6 W）。]]",
      "<b>VRM 降压损耗与未传感域</b>：<code>PMVC</code>（3.8 V）降压到 CPU/GPU（0.4–1.0 V）的转换损耗，随已测各路（<b>{{soc|2}} W</b>）增长，单路阶跃约 <b>25%</b>、混合负载约 <b>25–40%</b>（当前估算约 <b>{{soc_x025|2}}–{{soc_x040|2}} W</b>）。",
      "<b>SSD 未单列部分</b>：{{keys:ssd}}（2.59 V，当前 <b>{{ssd|2}} W</b>）已单列为 <code>SSD (NAND)</code> 闪存轨；持续满速读写（~2.6–3.0 GB/s）时 SSD 控制器与转换损耗还会在此多出约 <b>1.8 W</b>（空闲 ≈ 0 W）。"
+    ],
+    "items_en": [
+     "<b>Board/PMIC floor</b>: about <b>0.35–0.45 W</b> (with the Mac still running and only the display off via Display Sleep, the main rail <code>PMVC</code> drops to 0.36–0.45 W; this isn't lid-closed sleep; includes quiescent current of board chips/PMIC outside the SoC, SSD standby and memory self-refresh).",
+     "[[<b>On-chip blocks without their own rail</b> (<code>PMP</code> live model, no root needed, now <b>{{pmp_sum|2}} W</b> in total): on-chip fabric <code>SOC_REST</code> <b>{{pmp_soc|2}} W</b> · SoC display engine <code>DISP</code> <b>{{pmp_disp|2}} W</b> · GPU cache <b>{{pmp_gsram|2}} W</b> · media engine <b>{{pmp_media|2}} W</b> (always on while the screen is on; about 0.5–0.6 W including step-down loss).||<b>On-chip blocks without their own rail</b>: about <b>0.45–0.55 W</b> while the screen is on (on-chip fabric <code>SOC_REST</code>, SoC display engine <code>DISP</code>, GPU cache and media engine; about 0.5–0.6 W including step-down loss).]]",
+     "<b>VRM step-down loss and unsensed domains</b>: the conversion loss of stepping <code>PMVC</code> (3.8 V) down to CPU/GPU (0.4–1.0 V), growing with the measured rails (<b>{{soc|2}} W</b>); about <b>25%</b> for a single-rail step and <b>25–40%</b> under mixed load (now estimated at about <b>{{soc_x025|2}}–{{soc_x040|2}} W</b>).",
+     "<b>SSD parts without their own rail</b>: {{keys:ssd}} (2.59 V, now <b>{{ssd|2}} W</b>) is already listed separately as the <code>SSD (NAND)</code> flash rail; during sustained full-speed reads and writes (~2.6–3.0 GB/s) the SSD controller and conversion loss add about <b>1.8 W</b> more here (≈ 0 W idle)."
     ]
    }
   ]
