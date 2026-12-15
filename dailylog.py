@@ -115,7 +115,7 @@ def _power(t0, t1):
     with power.lock:
         rows = [r for r in power.history if t0 <= r[0] < t1]
         prev = [r[0] for r in power.history if r[0] < t0][-1:]
-    d = _mean_rows(rows, power.COLS)
+    d = _mean_rows(rows, power.COLS, skip=("ts", "dt"))
     d["n"] = len(rows)
     # 这一分钟醒着的秒数：每个点覆盖它和上一个点之间的那段，超过两个采样间隔的空档（睡眠）不算
     iv = power.state.get("interval") or 5
@@ -128,7 +128,7 @@ def _power(t0, t1):
 def _thermal(t0, t1):
     with thermal.lock:
         rows = [r for r in thermal.history if t0 <= r[0] < t1]
-    d = {k: v for k, v in _mean_rows(rows, thermal.COLS).items() if k != "level"}      # 2026-12-14 起记全部列，之前只有一部分
+    d = {k: v for k, v in _mean_rows(rows, thermal.COLS, skip=("ts", "dt")).items() if k != "level"}      # 2026-12-14 起记全部列，之前只有一部分
     li = thermal.COLS.index("level")
     lv = [r[li] for r in rows if isinstance(r[li], int)]
     if lv:
@@ -138,40 +138,38 @@ def _thermal(t0, t1):
 
 def _gpu(t0, t1):
     with attrib.lock:
-        rows = [r for ts, r in attrib.gpu_hist if t0 <= ts < t1]
-    acc = collections.Counter()
-    for r in rows:
-        acc.update(r)
-    return {attrib.name_of(k): round(v / len(rows), 1) for k, v in acc.most_common() if v / len(rows) >= 0.5} if rows else {}
+        rows = [(r, w) for ts, r, w in attrib.gpu_hist if t0 <= ts < t1]
+    m = attrib.wmean(rows)
+    return {attrib.name_of(k): round(v, 1) for k, v in sorted(m.items(), key=lambda kv: -kv[1]) if v >= 0.5}
 
 
 MIN_APP_W = 0.05
 
 
 def _apps(t0, t1):
-    """这一分钟 apppower.split 各次结果的平均。某次没出现的 App 当 0。"""
+    """这一分钟 apppower.split 各次结果按时长加权的平均。某次没出现的 App 当 0。"""
     import apppower         # 放在这里导入：apppower 也导入了本模块
     with apppower.hist_lock:
         rows = [r for r in apppower.hist if t0 <= r[0] < t1]
     if not rows:
         return {}, {}
-    n = len(rows)
+    n = sum(r[5] for r in rows)         # 总秒数，下面除它就是按时长加权
     acc = collections.defaultdict(lambda: [0.0, 0.0, 0.0])
     base, other, rails = collections.Counter(), 0.0, 0.0
-    for _, per, fl, oth, rl in rows:
+    for _, per, fl, oth, rl, dt in rows:
         for name, v in per.items():
             for i in range(3):
-                acc[name][i] += v[i]
-        base.update(fl)
-        other += oth
-        rails += rl
+                acc[name][i] += v[i] * dt
+        base.update({k: v * dt for k, v in fl.items()})
+        other += oth * dt
+        rails += rl * dt
     apps = {attrib.name_of(k): [round(x / n, 3) for x in v] for k, v in sorted(acc.items(), key=lambda kv: -sum(kv[1])) if sum(v) / n >= MIN_APP_W}
     b = {k: round(v / n, 3) for k, v in base.items()}
     b["sum"] = round(sum(base.values()) / n, 3)
     b["other"] = round(other / n, 3)
     b["small"] = round(sum(sum(v) for v in acc.values()) / n - sum(sum(v) for v in apps.values()), 3)
     b["rails"] = round(rails / n, 3)
-    b["n"] = n
+    b["n"] = len(rows)
     return apps, b
 
 
@@ -179,25 +177,20 @@ def _app_wake(t0, t1):
     """这一分钟各 App（应用组）的空闲唤醒/秒（把芯片从空闲叫醒的次数），系统进程也在；只记 ≥ 1 次/秒的，_total 是全部应用组合计。"""
     import apppower
     with apppower.hist_lock:
-        rows = [r for ts, r in apppower.wake_hist if t0 <= ts < t1]
+        rows = [(r, w) for ts, r, w in apppower.wake_hist if t0 <= ts < t1]
     if not rows:
         return {}
-    acc = collections.Counter()
-    for r in rows:
-        acc.update(r)
-    n = len(rows)
-    out = {attrib.name_of(k): round(v / n, 1) for k, v in acc.most_common() if v / n >= 1}
-    out["_total"] = round(sum(acc.values()) / n, 1)
+    m = attrib.wmean(rows)
+    out = {attrib.name_of(k): round(v, 1) for k, v in sorted(m.items(), key=lambda kv: -kv[1]) if v >= 1}
+    out["_total"] = round(sum(m.values()), 1)
     return out
 
 
 def _app_cpu(t0, t1):
     with attrib.lock:
-        rows = [r for ts, r in attrib.cpu_hist if t0 <= ts < t1]
-    acc = collections.Counter()
-    for r in rows:
-        acc.update(r)
-    return {k: round(v / len(rows), 1) for k, v in acc.most_common() if v / len(rows) >= MIN_CPU} if rows else {}
+        rows = [(r, w) for ts, r, w in attrib.cpu_hist if t0 <= ts < t1]
+    m = attrib.wmean(rows)
+    return {k: round(v, 1) for k, v in sorted(m.items(), key=lambda kv: -kv[1]) if v >= MIN_CPU}
 
 
 def _slim(rec):

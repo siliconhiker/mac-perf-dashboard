@@ -15,6 +15,7 @@
   "aneModelW": 6.09,
   "_source": "IPC：本机微基准 chips/m1/bench/uarch.json 里各测试的最高值（nop）；ANE：2026-12-14 用 load_coreml 跑满 ANE（32 秒去掉前 5 秒）时 CLPC 模型值的中位数（最高 6.19 W，PMP ANE 同步 6.10 W）"
  },
+ "gpuPeakWatts": 6.1,
  "schema": 1,
  "id": "m1",
  "name": "Apple M1",

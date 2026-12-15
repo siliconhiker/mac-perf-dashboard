@@ -186,6 +186,60 @@ def _save_settings():
         pass
 
 
+# 取证（和 SiLens 一样）：发现异常耗电时，各 App 改为每 5 秒采一次、持续 2 分钟，10 分钟内最多一次。触发条件二选一：
+# 1. 这一周期的整机平均比之前 4 分钟高出 0.8 W 且 15%
+# 2. GPU 分到 App 的功率连续 60 秒超过 0.8 W，而前台 App 分到的不到一半
+FORENSIC = {"until": 0.0, "last": -1e9, "gpu_since": None}
+FORENSIC_PERIOD, FORENSIC_SECONDS, FORENSIC_COOLDOWN = 5.0, 120.0, 600.0
+
+
+def _mean_total(t0, t1):
+    """整机功率在 [t0, t1) 里按点的时长加权的平均"""
+    i, j = power.COLS.index("total"), power.COLS.index("dt")
+    with power.lock:
+        rows = [(r[i], r[j] or 5.0) for r in power.history if t0 <= r[0] < t1 and r[i] is not None]
+    tot = sum(w for _, w in rows)
+    return sum(v * w for v, w in rows) / tot if tot else None
+
+
+def _check_forensic(snap, dt):
+    now = time.monotonic()
+    if FORENSIC["until"]:
+        if now < FORENSIC["until"]:
+            return
+        FORENSIC["until"] = 0.0
+    if now - FORENSIC["last"] < FORENSIC_COOLDOWN:
+        return
+    end = time.time()
+    start = end - dt
+    trigger = False
+    cur, before = _mean_total(start, end), _mean_total(start - 240, start)
+    if cur is not None and before is not None and cur - before >= 0.8 and cur >= before * 1.15:
+        trigger = True
+    apps = [a for a in snap["apps"] if a.get("gpu_w") is not None]
+    gpu_active = sum(a["gpu_w"] for a in apps)
+    if gpu_active > 0.8:
+        fp = collector.frontmost_pid()
+        fc = collector.pid_cid(fp) if fp else None
+        fg = sum(a["gpu_w"] for a in apps if fc is not None and fc in (a.get("cids") or []))
+        if fg < gpu_active / 2:
+            FORENSIC["gpu_since"] = FORENSIC["gpu_since"] or start
+            if end - FORENSIC["gpu_since"] >= 60:
+                trigger = True
+        else:
+            FORENSIC["gpu_since"] = None
+    else:
+        FORENSIC["gpu_since"] = None
+    if trigger:
+        FORENSIC.update(last=now, until=now + FORENSIC_SECONDS, gpu_since=None)
+        IV_CHANGED.set()
+
+
+def _interval():
+    """这一轮的间隔：取证时 5 秒，否则页面上选的"""
+    return FORENSIC_PERIOD if time.monotonic() < FORENSIC["until"] else APP_INTERVAL["s"]
+
+
 def loop(interval):
     global latest
     sampler = collector.Sampler()
@@ -195,13 +249,13 @@ def loop(interval):
         # 启动后的第一份数据只等 3 秒，免得页面空着等一整个窗口。之后按固定的时刻采：间隔的整数倍再错开半个间隔
         # （30 秒就是每分钟的 :15、:45），不随每次采样花的时间往后漂，也离每分钟日志在整分写的那一刻最远。
         # 页面改了间隔会 set IV_CHANGED，这里马上醒来按新间隔重新排
-        interval = APP_INTERVAL["s"]
+        interval = _interval()
         if first:
             time.sleep(min(3.0, interval))
             first = False
         else:
             while True:
-                interval = APP_INTERVAL["s"]
+                interval = _interval()
                 half = interval / 2
                 nxt = (int((time.time() - half) // interval) + 1) * interval + half
                 if not IV_CHANGED.wait(max(0.0, nxt - time.time())):
@@ -216,6 +270,8 @@ def loop(interval):
             for app in snap["apps"]:
                 app["verdict"], app["tone"], app["why"], app["verdict_en"], app["why_en"] = classify(app, pressure, clamp)
             apppower.split(snap, dt)       # 在截断之前算，累计能耗才不漏掉排在后面的 App
+            _check_forensic(snap, dt)
+            snap["forensic"] = time.monotonic() < FORENSIC["until"]
             # 页面能按下面这些指标排序。每个指标都从全部 App 里取前 60，合在一起发给页面（按 CPU 的原顺序），
             # 这样不管选哪种排序，看到的都是全部 App 里这一项最高的，不会因为 CPU 低被提前截掉
             keep, shown = set(), set()       # shown：任一种排序下排进前 35、页面可能显示的行，只给这些查说明
@@ -247,7 +303,7 @@ def loop(interval):
                 if app["name"] != key and not key.startswith("· "):
                     app["proc_name"] = key      # 行里同时给出原来的包名，方便和活动监视器对上
                 attrib.display[key] = app["name"]
-            attrib.record(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"))
+            attrib.record(time.time(), snap["apps"], snap["system"].get("cpu_unattributed_pct"), dt)
             snap["pmu"] = read_pmu(dt)
             snap["hw"] = collector.HW
             snap["interval"] = interval

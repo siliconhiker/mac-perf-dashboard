@@ -186,6 +186,17 @@ def foreground_pids():
     return LAST_FG
 
 
+def frontmost_pid():
+    """当前在最前面的 App 的进程号（lsappinfo front），读不到返回 None。取证判断“GPU 大头不在前台 App”时才调"""
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=3).stdout.strip()
+        out = subprocess.run(["lsappinfo", "info", "-only", "pid", asn], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    m = re.search(r"pid = (\d+)", out)
+    return int(m.group(1)) if m else None
+
+
 LAST_FG = set()     # 最近一次读到的前台 App 进程号，coalition.py 也用它判断哪些应用组用户看得见
 
 
@@ -234,6 +245,19 @@ def pid_ppid(pid):
     info = _BsdInfo()
     n = _proc.proc_pidinfo(pid, 3, 0, ctypes.byref(info), ctypes.sizeof(info))
     return info.ppid if n == ctypes.sizeof(info) else 0
+
+
+class _ShortBsd(ctypes.Structure):       # struct proc_bsdshortinfo（PROC_PIDT_SHORTBSDINFO = 13）
+    _fields_ = [("pid", ctypes.c_uint32), ("ppid", ctypes.c_uint32), ("pgid", ctypes.c_uint32), ("status", ctypes.c_uint32),
+                ("comm", ctypes.c_char * 16), ("flags", ctypes.c_uint32), ("uid", ctypes.c_uint32), ("gid", ctypes.c_uint32),
+                ("ruid", ctypes.c_uint32), ("rgid", ctypes.c_uint32), ("svuid", ctypes.c_uint32), ("svgid", ctypes.c_uint32),
+                ("rfu", ctypes.c_uint32)]
+
+
+def pid_uid(pid):
+    """进程的有效 uid；读不到返回 None。别的用户、系统账户的进程也读得到，不需要 root。"""
+    x = _ShortBsd()
+    return x.uid if _proc.proc_pidinfo(pid, 13, 0, ctypes.byref(x), ctypes.sizeof(x)) == ctypes.sizeof(x) else None
 
 
 def pid_cid(pid):

@@ -30,9 +30,10 @@ COLS = ["ts", "level",
         "e_ghz", "e_cap", "e_busy",
         "p_cores", "e_cores",           # 平均同时有几个核在跑
         "t_p", "t_e", "t_skin", "t_palm", "t_batt",
-        "w_sys", "w_p", "w_e",
+        "w_sys",
         "gpu_busy", "gpu_ghz", "gpu_use",
-        "t_gpu", "t_ane"]                   # GPU、ANE 管芯附近的传感器（每组最大值）   # GPU 不在关断档的时间比例、这段时间的平均频率、按最高频率折算的使用率
+        "t_gpu", "t_ane",
+        "dt"]                               # 这个点覆盖的秒数                   # GPU、ANE 管芯附近的传感器（每组最大值）   # GPU 不在关断档的时间比例、这段时间的平均频率、按最高频率折算的使用率
 
 # SMC 的温度键没有官方文档。分组只按键名的前缀，每组取最大值；页面上会把键名原样标出来。
 TEMPS = {
@@ -102,34 +103,6 @@ def _cluster(states, table_mhz):
     return mean, cap and cap / 1000, busy
 
 
-class _Energy:
-    """可读进程的能耗增量，拆成 P 核和 E 核两部分（rusage 的 ri_energy_nj / ri_penergy_nj）。
-
-    IOReport 里各簇的能耗计数器在本机不带 root 是冻结的，所以用这个代替。读不到的进程
-    （其他用户的，约三成）和内核不在里面，数会偏小。
-    """
-
-    def __init__(self):
-        self.prev = None
-
-    def sample(self):
-        cur = {}
-        for pid in collector.list_pids():
-            ru = collector.rusage(pid)
-            if ru is not None:
-                cur[(pid, ru.proc_start_abstime)] = (ru.energy_nj, ru.penergy_nj)
-        out = None
-        if self.prev is not None:
-            total = p = 0
-            for key, (e, pe) in cur.items():
-                e0, pe0 = self.prev.get(key, (0, 0))       # 新出现的进程，累计值整份算进这个周期
-                total += max(0, e - e0)
-                p += max(0, pe - pe0)
-            out = (p / 1e9, max(0, total - p) / 1e9)
-        self.prev = cur
-        return out
-
-
 def _load_events():
     try:
         with open(EVENTS_FILE) as f:
@@ -152,8 +125,6 @@ def _record(prev_level, level, ts):
 def _run(interval):
     _build()
     proc = subprocess.Popen([HELPER, str(interval)], stdout=subprocess.PIPE, text=True)
-    energy = _Energy()
-    energy.sample()
     hw = collector.HW
     power_total_keys = chips.get("keys", "total", default=["PSTR", "PPBR"])
     tables = {"P": hw.get("freq_p_mhz"), "E": hw.get("freq_e_mhz")}
@@ -191,9 +162,7 @@ def _run(interval):
             row[name] = max(vals.values()) if vals else None
         # 和功耗分解用同一个“整机”，读哪个键由芯片配置定（见 power.py）
         row["w_sys"] = next((smc[k] for k in power_total_keys if k in smc), None)
-        e = energy.sample()
-        if e:
-            row["w_p"], row["w_e"] = e[0] / dt, e[1] / dt
+        row["dt"] = dt
         with lock:
             # 每次变化都记一笔，包括回到 Nominal。从没记录过的话，第一个点没有“之前”可比
             if prev_level is not None and d["level"] is not None and d["level"] != prev_level:
@@ -231,24 +200,36 @@ def clamp_state(rows, e_floor, n_e, min_seconds=CLAMP_SECONDS):
     """系统是否处在“性能被钳制”的状态：P 簇整簇不用，E 簇有活干却一直停在最低档。
 
     平时 P 簇也会停几秒，E 簇没活干时也在最低档。所以分两步：先往回找“P 簇平均不到 0.05 个核
-    在跑、E 簇用到的最高档就是档位表最低档”连续成立的那一段，要够 min_seconds；再要求最近
-    min_seconds 里 E 簇平均至少有 1 个核在跑，也就是有活干却不升频（本机 6 小时的历史里，
+    在跑、E 簇用到的最高档就是档位表最低档”连续成立的那一段，各点时长加起来要够 min_seconds；再要求最近
+    min_seconds 里 E 簇按时长加权平均至少有 1 个核在跑，也就是有活干却不升频（本机 6 小时的历史里，
     平时只有 0.5 个核在跑时 E 簇每 5 秒也都会离开最低档）。返回 None 或
     {"since", "e_ghz", "e_cores"}，since 是那一段的开头。
     """
     c = {n: i for i, n in enumerate(COLS)}
+    dt = lambda r: (r[c["dt"]] if "dt" in c else None) or 5.0
     run = []
     for r in reversed(rows):
         if not ((r[c["p_cores"]] or 0) < 0.05 and r[c["e_cap"]] is not None and r[c["e_cap"]] <= e_floor * 1.01):
             break
+        if run and run[-1][0] - dt(run[-1]) - r[0] > 2:
+            break           # 中间断开（少了点、睡过）就重新计
         run.append(r)
-    if not run or run[0][0] - run[-1][0] < min_seconds:
+    # 累计时长（不是首尾时间戳之差）要满 min_seconds：5 秒的点 12 个、30 秒一行的 2 行就够
+    if sum(dt(r) for r in run) < min_seconds:
         return None
-    recent = [r[c["e_cores"]] or 0 for r in run if r[0] >= run[0][0] - min_seconds]
-    e_cores = sum(recent) / len(recent)
+    # 最近 min_seconds 里 E 核的平均，按时长加权
+    acc = got = 0.0
+    for r in run:
+        take = min(dt(r), min_seconds - got)
+        if take <= 0:
+            break
+        acc += (r[c["e_cores"]] or 0) * take
+        got += take
+    e_cores = acc / got if got else 0.0
     if e_cores < 1.0:
         return None
-    return {"since": run[-1][0], "e_ghz": e_floor, "e_cores": e_cores}
+    since = run[-1][0] - dt(run[-1])
+    return {"since": since, "e_ghz": e_floor, "e_cores": e_cores}
 
 
 def clamp():

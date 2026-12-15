@@ -15,8 +15,16 @@
   P 核只多忙 0.3 个核）。所以 CPU 三路的动态部分其实是“CPU + ANE”，分的时候分子分母都把 ANE 模型能耗加进去；
   ane_w 是 coalition 的 ANE 模型值，ane_share_w 是按比例分到的实测。
 
-底数：日志（run/daily/，每分钟一行）够一天时，每一路取最近 7 天里这一簇最闲的 10% 分钟的中位数，每小时更新；
-日志不够时取看板最近 30 分钟里这一路最低 5% 的读数。先试过“功率对同时在跑的核数做直线拟合、取截距”，
+四条护栏（和 SiLens 的 AppPower 同一套，防止把没归属的功率或底数漂移转嫁给碰巧在跑的 App）：
+1. 读不到 CLPC 时，按簇扣留不属于任何应用组的份额（应用组的 P / E 核时间对各簇实际忙碌时间）
+2. CPU 几乎全闲（忙碌不到周期的 1%）、ANE 也没在跑（< 0.05 W）时，CPU 一侧整个不分
+3. 比例系数 k、k_gpu 封顶 1.5
+4. 每组 GPU 功率不超过 GPU 峰值 × 1.2 × 它的 GPU 时间占比；GPU 在跑不到 1% 时 GPU 一侧不分
+分不下去的记进 unlisted_w（“没列出的进程和内核”）。
+
+底数：逐路降级，绝不拿忙的样本当底数。最近 7 天每分钟日志里这一路确实空闲的分钟累计 ≥ 10 分钟时，
+取按醒着秒数加权的第 25 百分位，每小时更新；不够时用最近 6 小时的 5 秒点里空闲的累计 ≥ 2 分钟，取第 20 百分位；
+再不够用芯片配置的 floorDefaults。先试过“功率对同时在跑的核数做直线拟合、取截距”，
 M5 上截距全是负的：簇空闲时基本断电，功率在接近 0 个核时掉得比直线快，所以用低分位数。
 """
 import glob
@@ -46,16 +54,18 @@ _FD = chips.get("floorDefaults", default=None) or {}
 FLOOR_DEFAULT = {k: float(_FD.get(k, 0.0)) for k in ALL_FLOOR_KEYS}
 FLOOR_DEFAULT_SRC = "default" if _FD else "zero"   # rest、dram、rails_other 给概览卡片的“功率拆解”用，不参与 App 分摊
 RAILS = ("cpu_p", "cpu_e", "sram", "gpu")
-SYSTEM_ROWS = 8                                            # 表里最多列几个系统进程
+CAP_CPU = CAP_GPU = 1.5                                    # 护栏 3
+LOW_CPU_BUSY, LOW_ANE_W, LOW_GPU_BUSY = 0.01, 0.05, 0.01   # 护栏 2、4
+GPU_PEAK = chips.get("gpuPeakWatts", default=None)
 energy_wh, energy_since = {}, time.time()                  # 每个 App 的累计能耗，看板重启后清零
-# 每次 split 的逐 App 功耗，给 dailylog 每分钟取平均：(时间, {App 的 key: (CPU W, GPU W, ANE W)}, {底数各路 W}, 未列出 W, 四路实测 W)
+# 每次 split 的逐 App 功耗，给 dailylog 每分钟按时长加权平均：(时间, {App 的 key: (CPU W, GPU W, ANE W)}, {底数各路 W}, 未列出 W, 四路实测 W, dt)
 hist, hist_lock = [], threading.Lock()
 _floor_cache = {"ts": 0.0, "v": dict(FLOOR_DEFAULT), "src": FLOOR_DEFAULT_SRC,
                 "per": {k: FLOOR_DEFAULT_SRC for k in ACTIVE_FLOOR_KEYS}}
 _coal = coalition.Sampler()
 
 
-def _is_idle(k, p_cores, e_cores, gpu_u, off):
+def _is_idle(k, p_cores, e_cores, gpu_u, off, screen_on=None):
     """这一时刻对于某一路电源轨是否算“真正空闲”。
     必须先过空闲门槛再统计底数，否则连续高负载跑几十分钟时，低分位数也会把工作功耗误算进底数。"""
     if k == "cpu_p":
@@ -70,13 +80,27 @@ def _is_idle(k, p_cores, e_cores, gpu_u, off):
         # 未适配芯片（如 M4）的全部电源轨之和：CPU 与 GPU 都空闲时才算它的空闲底数
         return (p_cores is not None and e_cores is not None and gpu_u is not None
                 and p_cores < 0.25 and e_cores < 0.90 and gpu_u < 0.12)
-    # rest 和 dram：要求屏幕亮着（off > 1.5 W，避免息屏低功耗拉低亮屏底数）且 CPU/GPU 均空闲（避免 VRM 负载损耗和内存流量混入）
-    return ((off or 0) > 1.5 and p_cores is not None and e_cores is not None and gpu_u is not None
+    # rest 和 dram：要求屏幕亮着（有一块屏醒着；没有这一列的旧日志退回“其他 > 1.5 W”）且 CPU/GPU 均空闲
+    # （避免 VRM 负载损耗和内存流量混入）。不用“其他 > 1.5 W”是因为 M5 在 0%–30% 亮度下“其他”只有 0.86–1.12 W
+    on = screen_on > 0.5 if screen_on is not None else (off or 0) > 1.5
+    return (on and p_cores is not None and e_cores is not None and gpu_u is not None
             and p_cores < 0.25 and e_cores < 0.90 and gpu_u < 0.12)
 
 
+def _wq(vs, q):
+    """按时长加权的分位数：vs 是 [(值, 秒)]，从小到大累加秒数，第一个累计到总时长 q 的值"""
+    vs = sorted((v, w) for v, w in vs if w and w > 0)
+    tot = sum(w for _, w in vs)
+    acc = 0.0
+    for v, w in vs:
+        acc += w
+        if acc >= q * tot:
+            return v
+    return vs[-1][0] if vs else None
+
+
 def _floors_from_log():
-    """最近 7 天日志里，每一路只从“这一路确实空闲”的分钟里取第 25 百分位（至少 10 分钟才采信）。"""
+    """最近 7 天日志里，每一路只从“这一路确实空闲”的分钟里取按醒着秒数加权的第 25 百分位（累计至少 10 分钟才采信）。"""
     rows = []
     for p in sorted(glob.glob(os.path.join(dailylog.DIR, "*.jsonl*")))[-8:]:
         try:
@@ -95,16 +119,15 @@ def _floors_from_log():
             if v is None:
                 continue
             gpu_u = th.get("gpu_use") if th.get("gpu_use") is not None else th.get("gpu_busy")
-            if _is_idle(k, th.get("p_cores"), th.get("e_cores"), gpu_u, pw.get("off")):
-                vs.append(v)
-        if len(vs) >= 10:
-            vs.sort()
-            out[k] = vs[len(vs) // 4]
+            if _is_idle(k, th.get("p_cores"), th.get("e_cores"), gpu_u, pw.get("off"), pw.get("screen_on")):
+                vs.append((v, min(60.0, pw.get("sec") or 60.0)))       # 老行没有 sec，按 60 秒
+        if sum(w for _, w in vs) >= 600:
+            out[k] = _wq(vs, 0.25)
     return out
 
 
 def _floors_from_recent(now, need):
-    """用内存里最近 6 小时的 5 秒点（按时间戳配对 thermal 空闲状态），每路至少 24 个真正空闲点（约 2 分钟）才采信。"""
+    """用内存里最近 6 小时的 5 秒点（按时间戳配对 thermal 空闲状态），每路真正空闲的点累计至少 2 分钟才采信，按时长加权取第 20 百分位。"""
     if not need:
         return {}
     with power.lock:
@@ -113,7 +136,7 @@ def _floors_from_recent(now, need):
         trows = [r for r in thermal.history if r[0] >= now - WINDOW - 10]
     if len(prows) < 24 or len(trows) < 24:
         return {}
-    ip = {k: power.COLS.index(k) for k in ("off",) + ACTIVE_FLOOR_KEYS if k in power.COLS}
+    ip = {k: power.COLS.index(k) for k in ("off", "screen_on", "dt") + ACTIVE_FLOOR_KEYS if k in power.COLS}
     it = {k: thermal.COLS.index(k) for k in ("p_cores", "e_cores", "gpu_busy", "gpu_use")}
     buckets = {k: [] for k in need}
     j, nt = 0, len(trows)
@@ -127,24 +150,25 @@ def _floors_from_recent(now, need):
         pc, ec = tr[it["p_cores"]], tr[it["e_cores"]]
         gu = tr[it["gpu_use"]] if tr[it["gpu_use"]] is not None else tr[it["gpu_busy"]]
         off = pr[ip["off"]] if "off" in ip else None
+        so = pr[ip["screen_on"]] if "screen_on" in ip else None
+        w = (pr[ip["dt"]] if "dt" in ip else None) or 5.0
         for k in need:
             if k not in ip:
                 continue
             v = pr[ip[k]]
-            if v is not None and _is_idle(k, pc, ec, gu, off):
-                buckets[k].append(v)
+            if v is not None and _is_idle(k, pc, ec, gu, off, so):
+                buckets[k].append((v, w))
     out = {}
     for k, vs in buckets.items():
-        if len(vs) >= 24:
-            vs.sort()
-            out[k] = vs[len(vs) // 5]
+        if sum(w for _, w in vs) >= 120:
+            out[k] = _wq(vs, 0.20)
     return out
 
 
 def _floors():
     """各路的底数（W），逐路按空闲样本质量降级（绝不拿高负载样本冒充底数）：
-    - log：7 天日志里这一路有 ≥10 个真正空闲的分钟；
-    - recent：内存最近 6 小时里这一路有 ≥24 个真正空闲的 5 秒点（约 2 分钟）；
+    - log：7 天日志里这一路真正空闲的分钟累计 ≥ 10 分钟；
+    - recent：内存最近 6 小时里这一路真正空闲的 5 秒点累计 ≥ 2 分钟；
     - default / zero：空闲样本不足，回退到芯片配置的 floorDefaults（没有则按 0）。
     整体 floor_src 为 log / recent / mixed（部分实测部分默认）/ default / zero。"""
     now = time.time()
@@ -180,7 +204,7 @@ def _recent(sec):
     with power.lock:
         rows = [r for r in power.history if r[0] >= now - sec]
     out = {}
-    for c in ("total", "m_cpu", "gpu_model") + RAILS:
+    for c in ("total", "m_cpu", "gpu_model", "m_ane") + RAILS:
         i = power.COLS.index(c)
         vs = [r[i] for r in rows if r[i] is not None]
         out[c] = sum(vs) / len(vs) if vs else None
@@ -189,7 +213,7 @@ def _recent(sec):
 
 def _system_row(name, c, clamp=None):
     """系统账户的应用组：做成和 App 一样的一行，页面不用另写一套。判定按应用组数据走 classify.classify_group。"""
-    row = {"name": name.lstrip("· "), "key": name, "path": "", "system": True, "visible": c["visible"], "nproc": None,
+    row = {"name": name.lstrip("· "), "key": name, "path": "", "system": c.get("klass", "system") != "user", "visible": c["visible"], "nproc": None,
             "cpu_pct": c["cpu_pct"], "p_share": None, "p_cpu_pct": 0.0, "mem_gb": c["mem_gb"],
             "sched_wait": None, "p_wakeups_s": 0.0, "wakeups_s": c["wakeups_s"], "power_w": c["cpu_model_w"],
             "ipc": c["ins"] / c["cyc"] if c["cyc"] > 1e6 else None,
@@ -202,7 +226,7 @@ def _system_row(name, c, clamp=None):
     return row
 
 
-wake_hist = []      # (时间, {应用组名: 空闲唤醒/秒})，和 hist 共用 hist_lock
+wake_hist = []      # (时间, {应用组名: 空闲唤醒/秒}, 秒数)，和 hist 共用 hist_lock
 
 
 def groups_summary(coal, cpu_total):
@@ -228,22 +252,99 @@ def groups_summary(coal, cpu_total):
     return out
 
 
+def alloc(dt, watts, floors, busy_p, busy_e, groups, m_cpu=None, m_gpu=None, m_ane=None, gpu_busy=None, gpu_peak=None):
+    """纯计算，和 SiLens 的 AppPower.run 一字一句对应（两边用同一组单测用例）。
+    watts、floors：{cpu_p, cpu_e, sram, gpu: W}；busy_p、busy_e：两簇忙碌秒数；
+    groups：{key: {cpu_model_w, gpu_model_w, ane_w, p_time, e_time, gpu_time（秒）, listed}}，时间是这一周期的总量。
+    返回 (shares {key: (cpu W 不含 ANE, ane W, gpu W)}，只含 listed，floor {路: W}，unlisted W，rails W，信息 dict)。"""
+    ok = lambda x: x if x is not None and x == x and x > 0 else 0.0
+    dt = max(dt or 0.0, 1e-9)
+    floor = {r: min(ok(floors.get(r)), ok(watts.get(r))) for r in RAILS}
+    dyn = {r: max(0.0, ok(watts.get(r)) - ok(floors.get(r))) for r in RAILS}
+    rails = sum(ok(watts.get(r)) for r in RAILS)
+    dyn_cpu = dyn["cpu_p"] + dyn["cpu_e"] + dyn["sram"]
+    gs = groups.values()
+    s_cpu, s_ane, s_gpu = (sum(ok(g[f]) for g in gs) for f in ("cpu_model_w", "ane_w", "gpu_model_w"))
+    s_tp, s_te = sum(ok(g["p_time"]) for g in gs), sum(ok(g["e_time"]) for g in gs)
+    busy_p, busy_e = ok(busy_p), ok(busy_e)
+    W = s_cpu + s_ane
+    k, cpu_idle, capped_cpu = 0.0, False, False
+    ane_quiet = s_ane < LOW_ANE_W and (m_ane is None or ok(m_ane) < LOW_ANE_W)
+    if busy_p + busy_e < LOW_CPU_BUSY * dt and ane_quiet:
+        cpu_idle = True                                              # 护栏 2
+    elif W > 0:
+        if m_cpu is not None:
+            k = dyn_cpu / (max(s_cpu, ok(m_cpu)) + s_ane)
+        else:                                                        # 护栏 1：按簇扣留
+            attr_e = min(1.0, s_te / busy_e) if busy_e > 0 else 0.0
+            hold_e = (1 - attr_e) * dyn["cpu_e"]
+            hold_p = (max(0.0, 1 - s_tp / busy_p) if busy_p > 0 else 0.0) * dyn["cpu_p"] * (s_cpu / W)
+            pe = dyn["cpu_p"] + dyn["cpu_e"]
+            hold_s = dyn["sram"] * (hold_p + hold_e) / pe if pe > 0 else dyn["sram"]
+            k = max(0.0, dyn_cpu - hold_p - hold_e - hold_s) / W
+        if k > CAP_CPU:
+            k, capped_cpu = CAP_CPU, True                            # 护栏 3
+    kg, capped_gpu = 0.0, False
+    gb = gpu_busy if gpu_busy is not None else min(1.0, sum(ok(g["gpu_time"]) for g in gs) / dt)
+    if gb >= LOW_GPU_BUSY and s_gpu > 0:
+        kg = dyn["gpu"] / max(s_gpu, ok(m_gpu))
+        if kg > CAP_GPU:
+            kg, capped_gpu = CAP_GPU, True
+    shares, given = {}, 0.0
+    for key, g in groups.items():
+        ane, cpu, gpu = k * ok(g["ane_w"]), k * ok(g["cpu_model_w"]), kg * ok(g["gpu_model_w"])
+        if gpu_peak:
+            gpu = min(gpu, gpu_peak * 1.2 * min(1.0, ok(g["gpu_time"]) / dt))    # 护栏 4
+        if not g.get("listed", True):
+            continue
+        c0, a0, g0 = shares.get(key, (0.0, 0.0, 0.0))
+        shares[key] = (c0 + cpu, a0 + ane, g0 + gpu)
+        given += cpu + ane + gpu
+    info = {"k": k, "k_gpu": kg, "cpu_idle": cpu_idle, "capped_cpu": capped_cpu, "capped_gpu": capped_gpu}
+    return shares, floor, max(0.0, dyn_cpu + dyn["gpu"] - given), rails, info
+
+
+def _gpu_busy(sec):
+    """thermal 最近 sec 秒里 GPU 在跑的时间比例（按点的时长加权）；没有数时 None"""
+    now = time.time()
+    with thermal.lock:
+        rows = [r for r in thermal.history if r[0] >= now - sec]
+    i = thermal.COLS.index("gpu_busy")
+    j = thermal.COLS.index("dt") if "dt" in thermal.COLS else None
+    vs = [(r[i], (r[j] if j is not None else None) or 5.0) for r in rows if r[i] is not None]
+    tot = sum(w for _, w in vs)
+    return sum(v * w for v, w in vs) / tot if tot else None
+
+
 def split(snap, interval):
     """给 snap["apps"] 每一行加上 cpu_w、gpu_w、ane_w、gpu_pct、power_total_w、power_share、energy_wh、
-    cpu_model_w、gpu_model_w，再补上最费电的几个系统进程行；snap["power_split"] 放底数、未列出的部分和合计。
+    cpu_model_w、gpu_model_w，再补上全部系统账户的行；snap["power_split"] 放底数、未列出的部分和合计。
     在截断 App 列表之前调用，累计能耗才不漏。"""
     apps = snap["apps"]
     w, fl = _recent(interval), _floors()
-    dyn = {k: max(0.0, (w[k] or 0.0) - fl[k]) if w[k] is not None else 0.0 for k in RAILS}
-    dyn_cpu = dyn["cpu_p"] + dyn["cpu_e"] + dyn["sram"]
-    coal, _ = _coal.sample()
+    coal, _ = _coal.sample(interval)
     keys = {a["key"] for a in apps}
     if coal:
-        sysrows = sorted((n for n in coal if n not in keys), key=lambda n: -(coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"]))
-        apps += [_system_row(n, coal[n], snap.get("clamp")) for n in sysrows[:SYSTEM_ROWS] if coal[n]["cpu_model_w"] + coal[n]["gpu_model_w"] > 0.001]
-        apps.sort(key=lambda r: -r["cpu_pct"])      # 和 collector 一样按 CPU 排，后面截断前 60 行时系统进程行才不会被整批截掉
-        den_cpu = max(sum(c["cpu_model_w"] for c in coal.values()), w["m_cpu"] or 0.0) + sum(c["ane_w"] for c in coal.values())
-        den_gpu = max(sum(c["gpu_model_w"] for c in coal.values()), w["gpu_model"] or 0.0)
+        # 系统账户和读不到名字（但够大）的组全部成行（不再只列前 8 个）；其他用户、太小的无名组不成行
+        extra = [n for n, c in coal.items() if n not in keys and c["listed"]]
+        apps += [_system_row(n, coal[n], snap.get("clamp")) for n in extra]
+        apps.sort(key=lambda r: -r["cpu_pct"])      # 和 collector 一样按 CPU 排
+    # 两簇忙碌秒数：每核占用 × dt
+    cores = (snap.get("system") or {}).get("cores") or []
+    busy_p = sum(c["util"] for c in cores if c["kind"] == "P") * interval
+    busy_e = sum(c["util"] for c in cores if c["kind"] == "E") * interval
+    if coal:
+        # 模型功率本来就是 W；P / E / GPU 时间是“秒/秒”，乘 dt 换成这一周期的秒数
+        groups = {n: {"cpu_model_w": c["cpu_model_w"], "gpu_model_w": c["gpu_model_w"], "ane_w": c["ane_w"],
+                      "p_time": c["p_time"] * interval, "e_time": c["e_time"] * interval,
+                      "gpu_time": c["gpu_time"] * interval, "listed": c["listed"]} for n, c in coal.items()}
+        shares, floor_r, unlisted, rails, info = alloc(interval, {r: w[r] for r in RAILS}, fl, busy_p, busy_e, groups,
+                                                       m_cpu=w["m_cpu"], m_gpu=w["gpu_model"], m_ane=w["m_ane"],
+                                                       gpu_busy=_gpu_busy(interval), gpu_peak=GPU_PEAK)
+    else:
+        shares, floor_r, unlisted, rails, info = {}, {r: min(fl[r], w[r] or 0.0) for r in RAILS}, 0.0, sum(w[r] or 0.0 for r in RAILS), {}
+    dyn = {k: max(0.0, (w[k] or 0.0) - fl[k]) if w[k] is not None else 0.0 for k in RAILS}
+    dyn_cpu = dyn["cpu_p"] + dyn["cpu_e"] + dyn["sram"]
     gtime = attrib.recent_gpu(interval) if not coal else {}
     gsum = sum(gtime.values())
     m_sum = sum(a.get("power_w") or 0.0 for a in apps)
@@ -259,14 +360,16 @@ def split(snap, interval):
                 if c["mem_gb"] > a["mem_gb"]:
                     a["mem_gb"] = c["mem_gb"]
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = c["cpu_model_w"], c["gpu_model_w"], c["ane_w"], c["gpu_pct"]
-            k = dyn_cpu / den_cpu if den_cpu > 0 else 0.0     # CPU 和 ANE 共用这几路，按两者模型能耗之和分
-            a["cpu_w"], a["ane_share_w"] = k * c["cpu_model_w"], k * c["ane_w"]
-            a["cpu_w"] += a["ane_share_w"]
-            a["gpu_w"] = dyn["gpu"] * c["gpu_model_w"] / den_gpu if den_gpu > 0 else 0.0
+            cw, aw, gw = shares.get(a["key"], (0.0, 0.0, 0.0))
+            a["ane_share_w"] = aw
+            a["cpu_w"] = cw + aw            # cpu_w 里含 ANE（页面这样显示），下面记日志时再拆开
+            a["gpu_w"] = gw
             # 唤醒只看空闲唤醒（把芯片从空闲叫醒的次数），按应用组算，系统进程也有；磁盘读写也按组
             a["idle_wakeups_s"], a["disk_r_mb_s"], a["disk_w_mb_s"] = c["idle_wakeups_s"], c["disk_r_mb_s"], c["disk_w_mb_s"]
             a["visible"] = c["visible"]
-        elif coal:  # 这个应用组刚在当前窗口内启动（coal 还没有上一拍基线），或未归入独立组：先不重复分摊功耗
+            a["cids"], a["klass"] = c["cids"], c["klass"]
+            a["log"] = c["log"]
+        elif coal:  # 这一行这一周期没有应用组账（刚建基线，或进程不在任何应用组）：不分功耗
             a["cpu_model_w"], a["gpu_model_w"], a["ane_w"], a["gpu_pct"] = a.get("power_w"), None, None, gtime.get(a["key"], 0.0)
             a["cpu_w"] = a["gpu_w"] = 0.0
             a["power_total_w"] = a["power_share"] = a["energy_wh"] = None
@@ -279,29 +382,37 @@ def split(snap, interval):
             a["gpu_w"] = dyn["gpu"] * g / gsum if gsum > 0 else 0.0
         a["power_total_w"] = a["cpu_w"] + a["gpu_w"]
         a["power_share"] = a["power_total_w"] / w["total"] if w["total"] else None
-        energy_wh[a["name"]] = energy_wh.get(a["name"], 0.0) + a["power_total_w"] * interval / 3600
-        a["energy_wh"] = energy_wh[a["name"]]
+        if a.get("log", True):
+            energy_wh[a["name"]] = energy_wh.get(a["name"], 0.0) + a["power_total_w"] * interval / 3600
+            a["energy_wh"] = energy_wh[a["name"]]
+        else:
+            a["energy_wh"] = None       # 临时行（未知应用组）不累计
         tot += a["power_total_w"]
-    rails = sum(w[k] or 0.0 for k in RAILS)
-    floor = sum(min(fl[k], w[k] or 0.0) for k in RAILS)
+    if not coal:
+        unlisted = max(0.0, dyn_cpu + dyn["gpu"] - tot)
+    floor = sum(floor_r.values())
     per = {}
     for a in apps:
-        if a.get("power_total_w") is None:
+        if a.get("power_total_w") is None or not a.get("log", True):
             continue
         ane = a.get("ane_share_w") or 0.0
         c, g, n = per.get(a["key"], (0.0, 0.0, 0.0))
         per[a["key"]] = (c + a["cpu_w"] - ane, g + a["gpu_w"], n + ane)   # cpu_w 里含 ANE，这里拆开记
+    # 没写进日志的临时行也算“没列出”：每分钟日志里 应用 + 底数 + 未列出 = 四路实测
+    temp = sum(a["power_total_w"] for a in apps if a.get("power_total_w") is not None and not a.get("log", True))
     with hist_lock:
-        hist.append((time.time(), per, {k: min(fl[k], w[k] or 0.0) for k in RAILS}, max(0.0, rails - floor - tot), rails))
+        hist.append((time.time(), per, dict(floor_r), max(0.0, rails - floor - tot) + temp, rails, interval))
         del hist[:-40]
         if coal:    # 每分钟日志的 app_wake 用：各应用组的空闲唤醒/秒，和全部应用组的合计
-            wake_hist.append((time.time(), {k: c["idle_wakeups_s"] for k, c in coal.items()}))
+            wake_hist.append((time.time(), {k: c["idle_wakeups_s"] for k, c in coal.items() if c["log"]}, interval))
             del wake_hist[:-40]
     if coal:
         snap["system"]["groups"] = groups_summary(coal, snap["system"].get("cpu_total_pct") or 0.0)
     snap["power_split"] = {
         "rails_w": rails, "floor_w": floor, "floors": fl, "floor_src": _floor_cache["src"],
         "floor_per": dict(_floor_cache.get("per") or {}), "listed_w": tot,
-        "other_w": max(0.0, rails - floor - tot),      # 没列出来的系统进程、内核、一闪而过的进程
+        "other_w": max(0.0, rails - floor - tot),      # 页面上的“没列出的进程和内核”：分不下去的
+        "unlisted_w": unlisted,                         # 对数用：只含分摊时分不下去的（和 SiLens 的“未列出”同义）
+        "guard": info,
         "total_w": w["total"], "energy_since": energy_since, "by": "coalition" if coal else "fallback",
     }

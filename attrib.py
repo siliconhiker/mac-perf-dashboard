@@ -16,8 +16,8 @@ import threading
 import time
 
 HISTORY_SECONDS = 6 * 3600
-cpu_hist = collections.deque()      # (ts, {App 名: CPU %})
-gpu_hist = collections.deque()      # (ts, {App 名: GPU 时间 %})，和 cpu_hist 同一个时刻、同一套名字
+cpu_hist = collections.deque()      # (ts, {App 名: CPU %}, 这一份覆盖的秒数)
+gpu_hist = collections.deque()      # (ts, {App 名: GPU 时间 %}, 秒数)，和 cpu_hist 同一个时刻、同一套名字
 lock = threading.Lock()
 display = {}                        # App 的 key -> App 表里显示的名字，server.py 每个采样周期更新
 
@@ -26,18 +26,30 @@ def name_of(key):
     return display.get(key) or key.lstrip("· ")
 
 
-def record(ts, apps, unattributed):
-    """server.py 每个 App 采样周期（--interval，默认 30 秒）调用一次，CPU 和 GPU 时间都取 App 表这一份。"""
+def wmean(rows):
+    """[(dict, 秒数)] -> 按秒数加权的平均（某份里没有的键当 0）。取证时 5 秒一份和平时 30 秒一份混在一起，不能按份数平均"""
+    tot = sum(w for _, w in rows)
+    if not tot:
+        return {}
+    acc = collections.Counter()
+    for r, w in rows:
+        for k, v in r.items():
+            acc[k] += v * w
+    return {k: v / tot for k, v in acc.items()}
+
+
+def record(ts, apps, unattributed, dt=30.0):
+    """server.py 每个 App 采样周期（平时 --interval，取证时 5 秒）调用一次，CPU 和 GPU 时间都取 App 表这一份。"""
     g = {a["name"]: round(a["gpu_pct"], 2) for a in apps if (a.get("gpu_pct") or 0) >= 0.2}
     with lock:
-        gpu_hist.append((ts, g))
+        gpu_hist.append((ts, g, dt))
         while gpu_hist and gpu_hist[0][0] < ts - HISTORY_SECONDS:
             gpu_hist.popleft()
     row = {a["name"]: round(a["cpu_pct"], 2) for a in apps if a["cpu_pct"] >= 0.3}
     if unattributed is not None:
         row["未归到 App"] = round(unattributed, 2)
     with lock:
-        cpu_hist.append((ts, row))
+        cpu_hist.append((ts, row, dt))
         while cpu_hist and cpu_hist[0][0] < ts - HISTORY_SECONDS:
             cpu_hist.popleft()
 
@@ -46,21 +58,13 @@ def recent_gpu(sec):
     """最近 sec 秒里各 App 占 GPU 时间的平均比例（%），按 App 名。"""
     t1 = time.time()
     with lock:
-        rows = [r for ts, r in gpu_hist if ts >= t1 - sec]
-    acc = collections.Counter()
-    for r in rows:
-        acc.update(r)
-    return {k: v / len(rows) for k, v in acc.items()} if rows else {}
+        rows = [(r, w) for ts, r, w in gpu_hist if ts >= t1 - sec]
+    return wmean(rows)
 
 
 def _means(hist, t0, t1):
-    rows = [r for ts, r in hist if t0 <= ts < t1]
-    if not rows:
-        return {}, 0
-    tot = collections.Counter()
-    for r in rows:
-        tot.update(r)
-    return {k: v / len(rows) for k, v in tot.items()}, len(rows)
+    rows = [(r, w) for ts, r, w in hist if t0 <= ts < t1]
+    return wmean(rows), len(rows)
 
 
 def _log_means(field, t0, t1):

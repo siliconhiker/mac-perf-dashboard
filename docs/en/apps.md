@@ -14,7 +14,7 @@ The App table contains **13 responsive columns** with fixed proportional column 
 - **3-color row labels**:
   - **Blue (Visible App)**: Coalition contains a foreground app with a Dock icon (`lsappinfo` `type="Foreground"`).
   - **Gray (Background Process)**: Current-user menu-bar extras, agents, or CLI tools.
-  - **Green (System Account)**: Top power-drawing non-user coalitions (up to 8, e.g., `WindowServer`). Gray and green rows together form "User-Invisible" in Overview.
+  - **Green (System Account)**: Every coalition owned by a system account (uid < 500 or nobody, e.g. `WindowServer`); other logged-in users are merged into one “Other users” row, and small unnamed groups get no row. Gray and green rows together form "User-Invisible" in Overview.
 - **System-Wide Clamping Banner**: Whenever `thermal.clamp()` detects the P-cluster disabled and E-cluster pinned to its lowest DVFS floor under load for ≥ 60 s, a warning banner appears above the table and rationale tooltips adjust accordingly (see [thermal.md](thermal.md#system-wide-performance-clamping-detection-thermalclamp)).
 - **Sorting & anti-jitter**: 8 sort modes (CPU, GPU, Power, Cumulative Energy, Memory, Wait, Idle Wakeups, P-core CPU) fetch the top 60 apps server-side per metric; the frontend applies EMA smoothing to prevent row jumping and displays the top 25 rows.
 

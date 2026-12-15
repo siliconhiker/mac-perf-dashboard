@@ -50,7 +50,9 @@ COLS = ["ts", "total", "main", "off",
         "net_in", "net_out",                        # 网络下行、上行，MB/s；net 是两者之和
         "ssd",                                      # SSD 闪存的电源轨（配置里有 ssd 这一块的芯片才有，M1 是 PR6b）
         "pmp_soc", "pmp_disp", "pmp_gsram", "pmp_media",  # 片上各域的能耗模型（IOReport PMP / Energy Counters，M1 上不带 root 是活的），只作对照
-        "ac_in"]                                    # 适配器输入功率（PDTR，充电时包含进电池的功率，用于估算输入与充电转换损耗）
+        "ac_in",                                    # 适配器输入功率（PDTR，充电时包含进电池的功率，用于估算输入与充电转换损耗）
+        "screen_on",                                # 有没有一块屏醒着（内置屏或外接屏），1 / 0。底数判“屏幕亮着”用它
+        "dt"]                                       # 这个点覆盖的秒数
 # 各款芯片用同一套列。改列不会丢历史：5 秒点只在内存里，每分钟日志按列名存
 
 history = collections.deque()
@@ -126,6 +128,8 @@ def _run(interval):
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")
+        row["screen_on"] = d.get("screen_on")
+        row["dt"] = d.get("dt")
         if prev:
             mb = d["dt"] * 1e6
             row["disk_r"] = max(0, d["disk_r"] - prev["disk_r"]) / mb

@@ -26,6 +26,22 @@
 extern int DisplayServicesGetBrightness(uint32_t, float *);
 extern int DisplayServicesSetBrightness(uint32_t, float);
 extern uint32_t CGMainDisplayID(void);
+extern int CGGetOnlineDisplayList(uint32_t, uint32_t *, uint32_t *);
+extern int CGDisplayIsBuiltin(uint32_t);
+extern int CGDisplayIsAsleep(uint32_t);
+
+// 内置屏的显示器号。外接屏当主屏时 CGMainDisplayID 指向外接屏，读亮度要明确找内置屏（和 SiLens 的 Displays.builtin 一样）。
+// 没有内置屏（合盖接外接屏）时返回 0。顺带数出有没有一块屏醒着
+static uint32_t builtin_display(int *any_on) {
+    uint32_t ids[16], n = 0, b = 0;
+    *any_on = 0;
+    if (CGGetOnlineDisplayList(16, ids, &n) != 0) return 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!CGDisplayIsAsleep(ids[i])) *any_on = 1;
+        if (CGDisplayIsBuiltin(ids[i])) b = ids[i];
+    }
+    return b;
+}
 
 typedef struct IOReportSubscription *IOReportSubscriptionRef;
 extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
@@ -390,8 +406,9 @@ static int energy_loop(const char *path, double interval) {
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "--brightness")) {
         float b = -1;
-        uint32_t d = CGMainDisplayID();
-        if (DisplayServicesGetBrightness(d, &b)) return 1;
+        int on;
+        uint32_t d = builtin_display(&on);
+        if (!d || DisplayServicesGetBrightness(d, &b)) return 1;
         printf("%.4f\n", b);
         return argc >= 3 ? DisplayServicesSetBrightness(d, atof(argv[2])) : 0;
     }
@@ -477,8 +494,11 @@ int main(int argc, char **argv) {
         if (pmp_prev) CFRelease(pmp_prev);
         pmp_prev = pmp_cur;
         float br = -1;
-        if (DisplayServicesGetBrightness(CGMainDisplayID(), &br) == 0) printf(",\"bright\":%.4f", br);
+        int screen_on = 0;
+        uint32_t bd = builtin_display(&screen_on);
+        if (bd && DisplayServicesGetBrightness(bd, &br) == 0) printf(",\"bright\":%.4f", br);
         else printf(",\"bright\":null");
+        printf(",\"screen_on\":%d", screen_on);
         long long rd, wr;
         unsigned ni, no;
         disk_bytes(&rd, &wr);
