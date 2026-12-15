@@ -204,10 +204,13 @@ def _recent(sec):
     with power.lock:
         rows = [r for r in power.history if r[0] >= now - sec]
     out = {}
+    j = power.COLS.index("dt") if "dt" in power.COLS else None
     for c in ("total", "m_cpu", "gpu_model", "m_ane") + RAILS:
         i = power.COLS.index(c)
-        vs = [r[i] for r in rows if r[i] is not None]
-        out[c] = sum(vs) / len(vs) if vs else None
+        # 按点的时长加权（和 SiLens 一样）：刚插拔电源、睡眠醒来时会有短点
+        vs = [(r[i], (r[j] if j is not None else None) or 5.0) for r in rows if r[i] is not None]
+        tot = sum(w for _, w in vs)
+        out[c] = sum(v * w for v, w in vs) / tot if tot else None
     return out
 
 
