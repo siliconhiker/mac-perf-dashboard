@@ -61,6 +61,8 @@ python3 server.py
 | **Apple M1** | 已验证 | MacBook Air 2020（`MacBookAir10,1`），含独立 SSD 闪存轨、PMP 片上分域模型与全套基准 |
 | **其他 Apple Silicon** | 通用支持 | Overview、App 表格、热压力与频率正常显示；功耗给整机/主轨/各轨之和，运行 `python3 tools/chip_probe.py` 约 3 分钟可生成配置草稿（见 [适配新芯片](docs/porting.md)） |
 
+网站 [siliconhiker.com](https://siliconhiker.com) 的芯片看板（Apple M5、Apple M1 两页）放着一份「性能剖析」的静态副本，取自 `chips/<芯片>/perf.html` 和 `chips/<芯片>/bench/*.json`。改了这两处（改文字或重测了参考结果），回到网站仓库跑一次 `python3 scripts/chip_perf.py /path/to/mac-perf-dashboard` 再构建发布，网站才会跟着变（说明见网站仓库 `docs/boards.md`）。
+
 ## M1 与 M5 实测功耗与降频对比
 
 两台无风扇 MacBook Air 均使用统一负载（`tools/powerbench`）与免 root SMC 电源轨实测：
