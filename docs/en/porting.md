@@ -68,8 +68,7 @@ chips/m5/
 | `platforms` | SoC platform names used for matching | Required |
 | `verifiedModels` | Verified `hw.model` strings | Treated as "Unverified Model" |
 | `keys.total` | Priority list of system-total SMC keys | `PSTR`, then `PPBR` |
-| `keys.main`, `keys.acInput`, `keys.battery` | Main rail, adapter input, battery discharge keys | `PMVC`, `PDTR`, `PPBR` |
-| `acDetect.batteryBelowWatts` | Fallback AC detection when battery discharge falls below threshold | Uses adapter input only |
+| `keys.main`, `keys.acInput`, `keys.battery` | Main rail, adapter input, battery-side power (zero offset, reference only) | `PMVC`, `PDTR`, `PPBR` |
 | `blocks` | Rail-to-component mapping (`cpu_p`, `cpu_e`, `sram`, `gpu`, `ssd` single key; `dram` multi-key) | Block omitted; rail remains in `rails_other` |
 | `blocks[].note`, `notes.*` | Explanatory copy for the breakdown table | Generic sentence |
 | `screen.<model>.points` | Calibrated display curve `[brightness, watts]` | Hides display expected comparison |

@@ -70,8 +70,7 @@ chips/m5/
 | `platforms` | SoC 平台名，匹配用 | 必填 |
 | `verifiedModels` | 核对过的机型 | 一律按“机型未验证”显示 |
 | `keys.total` | 整机功率按顺序试哪些键 | `PSTR`，没有再用 `PPBR` |
-| `keys.main`、`keys.acInput`、`keys.battery` | 主电源轨、适配器输入、电池放电 | `PMVC`、`PDTR`、`PPBR` |
-| `acDetect.batteryBelowWatts` | 电池放电功率低于这个数也算接着电源 | 只看适配器输入 |
+| `keys.main`、`keys.acInput`、`keys.battery` | 主电源轨、适配器输入、电池端功率（有零点偏置，只作对照） | `PMVC`、`PDTR`、`PPBR` |
 | `blocks` | 每一块对应哪些 SMC 键：`cpu_p`、`cpu_e`、`sram`、`gpu`、`ssd` 各一个键，`dram` 可以多个 | 这一块不画，它的功率留在“其他部件”里 |
 | `blocks[].note`、`notes.*` | “每一块是怎么来的”那张表里的说明 | 用通用的一句话 |
 | `screen.<机型>.points` | 屏幕标定曲线，`[亮度, 瓦]` | 不显示亮度对照 |

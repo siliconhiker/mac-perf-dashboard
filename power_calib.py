@@ -48,9 +48,9 @@ def main():
                 cur_ok, cur_all = [], []
                 while time.time() - t0 < args.hold:
                     d = json.loads(proc.stdout.readline())
-                    parts = power.split(d["smc"], usb=d.get("usb_out_w"))
+                    parts = power.split(d["smc"], usb=d.get("usb_out_w"), external=d.get("external"))
                     if parts is None or parts["ac"]:
-                        sys.exit("要用电池跑：接着电源时读不到电池放电功率。")
+                        sys.exit("要用电池跑：接着电源时整机读数里多出输入端的转换损耗。")
                     if d.get("usb_out_w"):
                         sys.exit("先拔掉 USB-C 口上的设备：向外供电的升压损耗会算进屏幕这一块。")
                     main_w = parts["main"]

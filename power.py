@@ -35,9 +35,8 @@ MEM_RAILS = tuple(chips.block_keys("dram"))
 TOTAL_KEYS = chips.get("keys", "total", default=["PSTR", "PPBR"])
 MAIN_KEY = chips.get("keys", "main", default="PMVC")
 AC_KEY = chips.get("keys", "acInput", default="PDTR")
-BATT_KEY = chips.get("keys", "battery", default="PPBR")
-# 有的机器接着电源时适配器输入读数会短暂是 0，这时靠“电池放电功率很小”补判；M1 上这个键有 2 W 上下的零点偏置，不能这么用
-AC_BATT_BELOW = chips.get("acDetect", "batteryBelowWatts")
+# 电池端功率键（PPBR）只作对照：M1 上有 2 W 上下的零点偏置，M5 接电源、电池不充不放时也读 0.6–1.3 W，
+# 都不能拿来判断接没接电源。适配器输入读数短暂为 0 时，改用 power_helper 给的 ExternalConnected 补判
 
 COLS = ["ts", "total", "main", "off",
         "cpu_p", "cpu_e", "sram", "gpu", "rails_other", "rest",
@@ -72,14 +71,14 @@ def is_rail(key):
     return key[0] == "P" and key[1] in "PR" and key[3] in "bl" and key != "PPBR"
 
 
-def split(smc, clpc=None, usb=0.0, pmp=None):
+def split(smc, clpc=None, usb=0.0, pmp=None, external=None):
     """一组 SMC 读数（加上 CLPC、PMP 模型，如果有）-> 分解后的各块（W）。读不到整机或主轨就返回 None。"""
     main = smc.get(MAIN_KEY)
     # 整机读哪个键由配置定，依据在各芯片配置的 notes.total 里（M5：拿电量计的库仑计对过，PSTR 最接近；
     # M1：PPBR 有零点偏置，PSTR 和电量计、适配器输入都对得上）。接电源（电池不充不放）时 PSTR 是适配器输入一侧的数。
     # 正在充电时没有系统地测过
     ac_in = smc.get(AC_KEY, 0.0) or 0.0
-    ac = ac_in > 0.5 or (AC_BATT_BELOW is not None and smc.get(BATT_KEY, 0) < AC_BATT_BELOW)
+    ac = ac_in > 0.5 or bool(external)
     total = next((smc[k] for k in TOTAL_KEYS if k in smc), None)
     if total is None:
         return None
@@ -124,7 +123,7 @@ def _run(interval):
         row = dict.fromkeys(COLS)
         row["ts"] = d["ts"]
         pmp = d.get("pmp")
-        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"), pmp)
+        parts = split(d["smc"], d.get("clpc"), d.get("usb_out_w"), pmp, d.get("external"))
         if parts:
             row.update(parts)
         row["bright"] = d.get("bright")

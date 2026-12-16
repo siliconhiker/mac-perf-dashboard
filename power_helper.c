@@ -132,9 +132,14 @@ static void smc_accumulate(void) {
 
 // ---- USB-C 口向外供电 ---------------------------------------------------------
 // AppleSmartBattery 的 PowerOutDetails：每个正在向外供电的口一项，Watts 是 mW。没接设备时数组是空的。
-static double usb_out_watts(void) {
+static io_service_t battery_service(void) {
     static io_service_t batt;
     if (!batt) batt = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"));
+    return batt;
+}
+
+static double usb_out_watts(void) {
+    io_service_t batt = battery_service();
     if (!batt) return 0;
     CFArrayRef arr = IORegistryEntryCreateCFProperty(batt, CFSTR("PowerOutDetails"), NULL, 0);
     double w = 0;
@@ -147,6 +152,18 @@ static double usb_out_watts(void) {
         }
     if (arr) CFRelease(arr);
     return w;
+}
+
+// AppleSmartBattery 的 ExternalConnected：接着电源（含充电）为 1，用电池为 0，读不到（台式机）为 -1。
+// 适配器输入 PDTR 偶尔短暂读到 0 时靠它补判接电源。以前用“电池端 PPBR 小于 0.5 W”补判，
+// 但 M5 的 PPBR 接电源、电池不充不放时也读 0.6–1.3 W（零点偏置），永远判不出来
+static int external_connected(void) {
+    io_service_t batt = battery_service();
+    if (!batt) return -1;
+    CFTypeRef v = IORegistryEntryCreateCFProperty(batt, CFSTR("ExternalConnected"), NULL, 0);
+    int r = v && CFGetTypeID(v) == CFBooleanGetTypeID() ? CFBooleanGetValue(v) : -1;
+    if (v) CFRelease(v);
+    return r;
 }
 
 // ---- 磁盘和网络的累计字节数 ----------------------------------------------------
@@ -504,6 +521,8 @@ int main(int argc, char **argv) {
         disk_bytes(&rd, &wr);
         net_bytes(&ni, &no);
         printf(",\"usb_out_w\":%.3f", usb_n ? usb_sum / usb_n : 0.0);
+        int ext = external_connected();
+        if (ext >= 0) printf(",\"external\":%d", ext);
         double mem_rd, mem_wr;
         if (bw_rate(dt, &mem_rd, &mem_wr)) printf(",\"mem_rd\":%.3f,\"mem_wr\":%.3f", mem_rd, mem_wr);
         printf(",\"disk_r\":%lld,\"disk_w\":%lld,\"net_in\":%u,\"net_out\":%u,\"smc\":{", rd, wr, ni, no);
