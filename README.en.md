@@ -61,6 +61,8 @@ The dashboard auto-detects your SoC platform at startup and loads the matching p
 | **Apple M1** | Verified | MacBook Air 2020 (`MacBookAir10,1`) — includes dedicated SSD NAND rail, PMP per-domain counters, and full reference data |
 | **Other Apple Silicon** | Generic fallback | Overview, Apps, thermal pressure, and frequencies work out of the box; power shows total/main/rail-sum. Run `python3 tools/chip_probe.py` (~3 min) to draft a profile (see [Porting Guide](docs/en/porting.md)) |
 
+The chip boards on [siliconhiker.com](https://siliconhiker.com) (Apple M5 and Apple M1) carry a static copy of the Performance Profiling section, taken from `chips/<chip>/perf.html` and `chips/<chip>/bench/*.json`. After changing either (editing the text or re-measuring the reference results), run `python3 scripts/chip_perf.py /path/to/mac-perf-dashboard` in the website repo, then build and publish, or the website won't change (see `docs/boards.md` in the website repo).
+
 ## M1 vs M5 Measured Power & Throttling
 
 Both fanless MacBook Airs were benchmarked with identical workloads (`tools/powerbench`) using rootless SMC power rails:
