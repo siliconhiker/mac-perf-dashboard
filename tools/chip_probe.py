@@ -225,7 +225,7 @@ def main():
         "schema": 1, "id": slug, "name": chips.BRAND, "platforms": [chips.PLATFORM],
         "verifiedModels": [], "draftFor": chips.MODEL,
         "verifiedOn": f"还没有核对。chip_probe 在 {chips.MODEL} 上生成的草稿，{today}",
-        "keys": {"total": ["PSTR", "PPBR"] if have_total else ["PPBR"], "main": "PMVC", "acInput": "PDTR", "battery": "PPBR"},
+        "keys": {"total": ["PSTR"] if have_total else ["PPBR"], "main": "PMVC", "acInput": "PDTR", "battery": "PPBR"},
         "railPattern": "P[PR].[bl]", "railExclude": ["PPBR"],
         "blocks": blocks,
         "notes": {},
